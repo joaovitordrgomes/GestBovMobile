@@ -1,0 +1,439 @@
+package br.com.alura.gestbov
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.AnimaisScreen
+import br.com.alura.gestbov.ui.CadastroAnimaisScreen
+import br.com.alura.gestbov.ui.GestBovViewModel
+import br.com.alura.gestbov.ui.theme.Background
+import br.com.alura.gestbov.ui.theme.Border
+import br.com.alura.gestbov.ui.theme.DarkGreen
+import br.com.alura.gestbov.ui.theme.GestBovTheme
+import br.com.alura.gestbov.ui.theme.LightGreen
+import br.com.alura.gestbov.ui.theme.PrimaryGreen
+import br.com.alura.gestbov.ui.theme.Surface
+import br.com.alura.gestbov.ui.theme.TextPrimary
+import br.com.alura.gestbov.ui.theme.TextSecondary
+
+
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO }
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: GestBovViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            GestBovTheme {
+                val pronto by viewModel.pronto.collectAsState()
+                val sessao by viewModel.sessao.collectAsState()
+                val erroLogin by viewModel.erroLogin.collectAsState()
+                val carregando by viewModel.carregando.collectAsState()
+                val animais by viewModel.animais.collectAsState()
+
+                var tela by rememberSaveable { mutableStateOf(Tela.INICIAL) }
+
+                // Saiu (ou a sessão expirou): o próximo login começa na tela inicial.
+                LaunchedEffect(sessao == null) {
+                    if (sessao == null) tela = Tela.INICIAL
+                }
+
+                val usuario = sessao?.usuario
+
+                when {
+                    !pronto -> Box(Modifier.fillMaxSize().background(Background))
+
+                    usuario == null -> LoginScreen(
+                        erroLogin = erroLogin,
+                        carregando = carregando,
+                        onLoginClick = viewModel::login,
+                        onCampoEditado = viewModel::limparErro
+                    )
+
+                    else -> when (tela) {
+                        Tela.INICIAL -> TelaInicialScreen(
+                            nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: usuario.email.substringBefore('@'))
+                                .substringBefore(' '),
+                            onAbrirAnimais = { tela = Tela.ANIMAIS },
+                            onSair = viewModel::logout
+                        )
+
+                        Tela.ANIMAIS -> {
+                            BackHandler { tela = Tela.INICIAL }
+                            AnimaisScreen(
+                                animais = animais,
+                                onVoltar = { tela = Tela.INICIAL },
+                                onCadastrar = { tela = Tela.CADASTRO },
+                                onSalvarEdicao = viewModel::salvarEdicao,
+                                onExcluir = viewModel::excluirAnimal,
+                                nomeFazenda = usuario.fazenda?.nome
+                            )
+                        }
+
+                        Tela.CADASTRO -> {
+                            BackHandler { tela = Tela.ANIMAIS }
+                            CadastroAnimaisScreen(
+                                brincosExistentes = animais.map { it.brinco }.toSet(),
+                                lotesExistentes = animais.map { it.lote }.distinct().sorted(),
+                                onVoltar = { tela = Tela.ANIMAIS },
+                                onSalvar = viewModel::cadastrarAnimais,
+                                femeasExistentes = animais
+                                    .filter { it.sexo == Sexo.FEMEA }
+                                    .map { it.brinco }
+                                    .toSet(),
+                                machosExistentes = animais
+                                    .filter { it.sexo == Sexo.MACHO }
+                                    .map { it.brinco }
+                                    .toSet()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(
+    modifier: Modifier = Modifier,
+    erroLogin: String? = null,
+    carregando: Boolean = false,
+    onLoginClick: (email: String, password: String, keepSignedIn: Boolean) -> Unit = { _, _, _ -> },
+    onCampoEditado: () -> Unit = {}
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Background)
+            .statusBarsPadding()
+            .imePadding() // sobe junto com o teclado
+    ) {
+        // Área da logo: ocupa todo o espaço que sobrar
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.logo),
+                contentDescription = "Logo GestBov",
+                modifier = Modifier
+                    .padding(top = 90.dp)
+                    .width(210.dp)
+                    .height(170.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+
+        // Card colado no rodapé
+        CardLogin(
+            erroLogin = erroLogin,
+            carregando = carregando,
+            onLoginClick = onLoginClick,
+            onCampoEditado = onCampoEditado
+        )
+    }
+}
+
+@Composable
+fun CardLogin(
+    modifier: Modifier = Modifier,
+    erroLogin: String? = null,
+    carregando: Boolean = false,
+    onLoginClick: (email: String, password: String, keepSignedIn: Boolean) -> Unit = { _, _, _ -> },
+    onForgotPasswordClick: () -> Unit = {},
+    onCampoEditado: () -> Unit = {}
+) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var keepSignedIn by rememberSaveable { mutableStateOf(false) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Surface,
+        unfocusedContainerColor = Surface,
+        focusedBorderColor = PrimaryGreen,
+        unfocusedBorderColor = Border,
+        focusedLabelColor = PrimaryGreen,
+        unfocusedLabelColor = TextSecondary,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        cursorColor = PrimaryGreen,
+        focusedLeadingIconColor = PrimaryGreen,
+        unfocusedLeadingIconColor = PrimaryGreen,
+        focusedTrailingIconColor = TextSecondary,
+        unfocusedTrailingIconColor = TextSecondary,
+        focusedPlaceholderColor = TextSecondary,
+        unfocusedPlaceholderColor = TextSecondary
+    )
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 435.dp),
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = LightGreen,
+            contentColor = TextPrimary
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, top = 28.dp)
+                .navigationBarsPadding() // não fica embaixo dos botões do sistema
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Entrar",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Acesse sua conta para gerenciar o rebanho.",
+                    fontSize = 14.sp,
+                    color = TextSecondary
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Email",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it; onCampoEditado() },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("seu@email.com") },
+                    leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
+                    colors = fieldColors
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Senha",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        // a API aceita senha de até 72 bytes
+                        if (it.toByteArray(Charsets.UTF_8).size <= 72) password = it
+                        onCampoEditado()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Digite sua senha") },
+                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff
+                                else Icons.Outlined.Visibility,
+                                contentDescription = if (passwordVisible) "Ocultar senha"
+                                else "Mostrar senha"
+                            )
+                        }
+                    },
+                    visualTransformation = if (passwordVisible) VisualTransformation.None
+                    else PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    isError = erroLogin != null,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!carregando && email.isNotBlank() && password.isNotBlank())
+                                onLoginClick(email.trim(), password, keepSignedIn)
+                        }
+                    ),
+                    colors = fieldColors
+                )
+                if (erroLogin != null) {
+                    Text(
+                        text = erroLogin,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Área inteira clicável (checkbox + texto)
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = keepSignedIn,
+                            onValueChange = { keepSignedIn = it },
+                            role = Role.Checkbox
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = keepSignedIn,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = PrimaryGreen,
+                            uncheckedColor = TextSecondary,
+                            checkmarkColor = Surface
+                        )
+                    )
+                    Text(
+                        text = "Manter conectado",
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                }
+
+                TextButton(
+                    onClick = onForgotPasswordClick,
+                    colors = ButtonDefaults.textButtonColors(contentColor = DarkGreen)
+                ) {
+                    Text(
+                        text = "Esqueci a senha?",
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onLoginClick(email.trim(), password, keepSignedIn) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(14.dp),
+                enabled = email.isNotBlank() && password.isNotBlank() && !carregando,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryGreen,
+                    contentColor = Surface,
+                    disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
+                    disabledContentColor = Surface
+                )
+            ) {
+                if (carregando) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = Surface,
+                        strokeWidth = 2.5.dp
+                    )
+                } else {
+                    Text("Entrar", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (carregando) {
+                Text(
+                    text = "Conectando ao servidor… na primeira vez do dia pode levar até 1 minuto.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, showSystemUi = true)
+@Composable
+private fun LoginScreenPreview() {
+    GestBovTheme {
+        LoginScreen()
+    }
+}

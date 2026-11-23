@@ -1,0 +1,36 @@
+package br.com.alura.gestbov.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AnimalDao {
+
+    /** Ordena por tamanho e depois alfabeticamente: 2, 10, 100 (e não 10, 100, 2). */
+    @Query(
+        "SELECT * FROM animais WHERE fazendaId = :fazendaId " +
+            "ORDER BY LENGTH(brinco), brinco COLLATE NOCASE"
+    )
+    fun observar(fazendaId: String): Flow<List<Animal>>
+
+    /**
+     * Insere vários de uma vez, numa única transação.
+     * Brincos repetidos são ignorados e voltam como -1 na lista de retorno
+     * (mesma posição da lista enviada).
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun inserirIgnorandoDuplicados(animais: List<Animal>): List<Long>
+
+    @Update
+    suspend fun atualizar(animal: Animal)
+
+    @Delete
+    suspend fun excluir(animal: Animal)
+}
+
+

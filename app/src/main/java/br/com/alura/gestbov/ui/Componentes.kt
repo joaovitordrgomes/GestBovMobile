@@ -1,0 +1,587 @@
+package br.com.alura.gestbov.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.Border
+import br.com.alura.gestbov.ui.theme.DarkGreen
+import br.com.alura.gestbov.ui.theme.LightGreen
+import br.com.alura.gestbov.ui.theme.PrimaryGreen
+import br.com.alura.gestbov.ui.theme.Surface
+import br.com.alura.gestbov.ui.theme.TextPrimary
+import br.com.alura.gestbov.ui.theme.TextSecondary
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+// ------------------------------------------------------------------ opções
+
+val RACAS = listOf(
+    "Nelore", "Angus", "Brahman", "Hereford", "Girolando",
+    "Gir", "Guzerá", "Senepol", "Tabapuã", "Cruzado"
+)
+
+fun categoriasPara(sexo: String): List<String> =
+    if (sexo == Sexo.FEMEA) listOf("Bezerra", "Novilha", "Vaca")
+    else listOf("Bezerro", "Garrote", "Boi", "Touro")
+
+// --------------------------------------------------------------- formatação
+
+private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
+
+fun formatarPeso(kg: Double?): String =
+    if (kg == null) "—" else String.format(PT_BR, "%.1f kg", kg)
+
+/** "512,5" ou "512.5" -> 512.5. Vazio, inválido ou <= 0 -> null. */
+fun String.toPesoOrNull(): Double? =
+    trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+
+// ------------------------------------------------------------------- datas
+
+private val FORMATO_DATA = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR"))
+    .apply { isLenient = false }
+
+/** "23/11/2026" -> epoch millis (meia-noite local). Vazio ou inválido -> null. */
+fun String.toDataOrNull(): Long? {
+    val texto = trim()
+    if (texto.length != 10) return null
+    val pos = ParsePosition(0)
+    val data = FORMATO_DATA.parse(texto, pos) ?: return null
+    if (pos.index != texto.length) return null
+    return Calendar.getInstance().apply {
+        time = data
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+fun Long.toDataTexto(): String {
+    val c = Calendar.getInstance().apply {
+        timeInMillis = this@toDataTexto
+    }
+
+    return "%02d/%02d/%04d".format(
+        Locale.forLanguageTag("pt-BR"),
+        c.get(Calendar.DAY_OF_MONTH),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.YEAR)
+    )
+}
+
+/** Idade em meses corridos (0 = completou este mês). */
+fun idadeEmMeses(nascimento: Long?): Int? {
+    if (nascimento == null) return null
+    val nasc = Calendar.getInstance().apply { timeInMillis = nascimento }
+    val hoje = Calendar.getInstance()
+    var meses = (hoje.get(Calendar.YEAR) - nasc.get(Calendar.YEAR)) * 12 +
+            (hoje.get(Calendar.MONTH) - nasc.get(Calendar.MONTH))
+    if (hoje.get(Calendar.DAY_OF_MONTH) < nasc.get(Calendar.DAY_OF_MONTH)) meses--
+    return meses.coerceAtLeast(0)
+}
+
+/** "Idade em meses" -> data de nascimento equivalente (meia-noite de hoje menos N meses). */
+fun mesesParaData(meses: Int): Long =
+    Calendar.getInstance().apply {
+        add(Calendar.MONTH, -meses)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+/** Data local em texto -> meia-noite UTC do mesmo calendário (para o DatePicker). */
+private fun dataTextoParaUtcMillis(texto: String): Long? {
+    val millis = texto.toDataOrNull() ?: return null
+    val c = Calendar.getInstance().apply { timeInMillis = millis }
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        set(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+/** Meia-noite UTC do DatePicker -> "dd/MM/yyyy" (mesmo dia de calendário). */
+private fun utcMillisParaDataTexto(millis: Long?): String {
+    if (millis == null) return ""
+    val c = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
+    return "%02d/%02d/%04d".format(
+        Locale.forLanguageTag("pt-BR"),
+        c.get(Calendar.DAY_OF_MONTH),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.YEAR)
+    )
+}
+
+/** Meia-noite UTC de hoje (data local de hoje, para o DatePicker). */
+private fun hojeUtcMillis(): Long {
+    val hoje = Calendar.getInstance()
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        set(hoje.get(Calendar.YEAR), hoje.get(Calendar.MONTH), hoje.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+// ------------------------------------------------------------------ campos
+
+@Composable
+fun gestbovFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Surface,
+    unfocusedContainerColor = Surface,
+    focusedBorderColor = PrimaryGreen,
+    unfocusedBorderColor = Border,
+    focusedLabelColor = PrimaryGreen,
+    unfocusedLabelColor = TextSecondary,
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    cursorColor = PrimaryGreen,
+    focusedLeadingIconColor = PrimaryGreen,
+    unfocusedLeadingIconColor = PrimaryGreen,
+    focusedTrailingIconColor = TextSecondary,
+    unfocusedTrailingIconColor = TextSecondary,
+    focusedPlaceholderColor = TextSecondary,
+    unfocusedPlaceholderColor = TextSecondary
+)
+
+/** Campo no mesmo estilo da tela de login: rótulo em cima, campo arredondado embaixo. */
+@Composable
+fun CampoRotulado(
+    valor: String,
+    onChange: (String) -> Unit,
+    rotulo: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    teclado: KeyboardType = KeyboardType.Text,
+    capitalizacao: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    imeAction: ImeAction = ImeAction.Next,
+    aoConfirmar: (() -> Unit)? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    isError: Boolean = false,
+    ajuda: String? = null
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = rotulo,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary
+        )
+        OutlinedTextField(
+            value = valor,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = placeholder?.let { { Text(it) } },
+            singleLine = singleLine,
+            minLines = minLines,
+            isError = isError,
+            shape = RoundedCornerShape(10.dp),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = teclado,
+                capitalization = capitalizacao,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(onDone = { aoConfirmar?.invoke() }),
+            colors = gestbovFieldColors()
+        )
+        if (ajuda != null) {
+            Text(
+                text = ajuda,
+                fontSize = 12.sp,
+                color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
+            )
+        }
+    }
+}
+
+/**
+ * Campo de data (dd/MM/yyyy) com botão de calendário que abre o seletor
+ * nativo do Material. Aceita digitação livre com validação em `isError`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CampoData(
+    valor: String,
+    onChange: (String) -> Unit,
+    rotulo: String,
+    modifier: Modifier = Modifier,
+    mostrarRotulo: Boolean = true,
+    placeholder: String = "dd/mm/aaaa",
+    isError: Boolean = false,
+    ajuda: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+    comPicker: Boolean = true
+) {
+    var mostrarPicker by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (mostrarRotulo) {
+            Text(
+                text = rotulo,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary
+            )
+        }
+        OutlinedTextField(
+            value = valor,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            isError = isError,
+            shape = RoundedCornerShape(10.dp),
+            trailingIcon = if (comPicker) {
+                {
+                    IconButton(onClick = { mostrarPicker = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.CalendarToday,
+                            contentDescription = "Escolher data"
+                        )
+                    }
+                }
+            } else null,
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            colors = gestbovFieldColors()
+        )
+        if (ajuda != null) {
+            Text(
+                text = ajuda,
+                fontSize = 12.sp,
+                color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
+            )
+        }
+    }
+
+    if (mostrarPicker) {
+        val estado = rememberDatePickerState(
+            initialSelectedDateMillis = dataTextoParaUtcMillis(valor) ?: hojeUtcMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { mostrarPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    onChange(utcMillisParaDataTexto(estado.selectedDateMillis))
+                    mostrarPicker = false
+                }) { Text("OK", color = DarkGreen, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarPicker = false }) { Text("Cancelar") }
+            }
+        ) {
+            DatePicker(state = estado)
+        }
+    }
+}
+
+@Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = Surface,
+    labelColor = TextPrimary,
+    selectedContainerColor = PrimaryGreen,
+    selectedLabelColor = Surface
+)
+
+/** Linha rolável de sugestões: tocar preenche o campo acima. */
+@Composable
+fun ChipsSugestao(
+    opcoes: List<String>,
+    selecionado: String,
+    onSelecionar: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (opcoes.isEmpty()) return
+    LazyRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(opcoes) { opcao ->
+            FilterChip(
+                selected = selecionado.trim().equals(opcao, ignoreCase = true),
+                onClick = { onSelecionar(opcao) },
+                label = { Text(opcao) },
+                colors = chipColors()
+            )
+        }
+    }
+}
+
+/** Chip simples (Todos / Machos / Fêmeas, modos de adição etc.). */
+@Composable
+fun ChipOpcao(
+    texto: String,
+    selecionado: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FilterChip(
+        selected = selecionado,
+        onClick = onClick,
+        label = { Text(texto) },
+        modifier = modifier,
+        colors = chipColors()
+    )
+}
+
+@Composable
+fun TituloSecao(texto: String, modifier: Modifier = Modifier) {
+    Text(
+        text = texto,
+        style = MaterialTheme.typography.titleMedium,
+        color = DarkGreen,
+        modifier = modifier
+    )
+}
+
+/** Botão redondo branco com borda, igual ao botão "Sair" da tela inicial. */
+@Composable
+fun BotaoCircular(
+    icone: ImageVector,
+    descricao: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(44.dp)
+            .background(Surface, CircleShape)
+            .border(1.5.dp, Border, CircleShape)
+    ) {
+        Icon(
+            imageVector = icone,
+            contentDescription = descricao,
+            tint = DarkGreen,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/** Etiqueta de situação no estilo do site (ex.: "Ativo"). */
+@Composable
+fun Badge(
+    texto: String,
+    fundo: Color,
+    cor: Color,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = texto,
+        modifier = modifier
+            .background(fundo, RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = cor,
+        maxLines = 1
+    )
+}
+
+/**
+ * Seleção no estilo do site: rótulo em cima, campo com seta e lista suspensa.
+ * O texto é editável (permite valores fora da lista), mas a seta abre as opções.
+ */
+@Composable
+fun SelecaoDropdown(
+    valor: String,
+    onChange: (String) -> Unit,
+    rotulo: String,
+    opcoes: List<String>,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Selecione",
+    teclado: KeyboardType = KeyboardType.Text,
+    capitalizacao: KeyboardCapitalization = KeyboardCapitalization.Words,
+    imeAction: ImeAction = ImeAction.Next,
+    limparLabel: String? = null,
+    ajuda: String? = null
+) {
+    var expandido by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = rotulo,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary
+        )
+        Box {
+            OutlinedTextField(
+                value = valor,
+                onValueChange = onChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(placeholder) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                trailingIcon = {
+                    IconButton(onClick = { expandido = !expandido }) {
+                        Icon(
+                            imageVector = if (expandido) Icons.Outlined.ExpandLess
+                            else Icons.Outlined.ExpandMore,
+                            contentDescription = "Mostrar opções de $rotulo",
+                            tint = TextSecondary
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = teclado,
+                    capitalization = capitalizacao,
+                    imeAction = imeAction
+                ),
+                colors = gestbovFieldColors()
+            )
+
+            DropdownMenu(
+                expanded = expandido,
+                onDismissRequest = { expandido = false }
+            ) {
+                if (limparLabel != null) {
+                    DropdownMenuItem(
+                        text = { Text(limparLabel) },
+                        onClick = {
+                            onChange("")
+                            expandido = false
+                        }
+                    )
+                }
+                opcoes.forEach { opcao ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = opcao,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                if (opcao.equals(valor.trim(), ignoreCase = true)) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = PrimaryGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        onClick = {
+                            onChange(opcao)
+                            expandido = false
+                        }
+                    )
+                }
+            }
+        }
+        if (ajuda != null) {
+            Text(
+                text = ajuda,
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+        }
+    }
+}
+
+/** Campo fixo (não editável), no mesmo estilo dos demais — ex.: "Data de entrada". */
+@Composable
+fun CampoSomenteLeitura(
+    rotulo: String,
+    valor: String,
+    modifier: Modifier = Modifier,
+    icone: ImageVector? = null,
+    ajuda: String? = null
+) {
+    val forma = RoundedCornerShape(10.dp)
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = rotulo,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(LightGreen, forma)
+                .border(1.dp, Border, forma)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (icone != null) {
+                Icon(
+                    imageVector = icone,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = valor,
+                fontSize = 14.5.sp,
+                color = TextPrimary,
+                maxLines = 1
+            )
+        }
+        if (ajuda != null) {
+            Text(
+                text = ajuda,
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+        }
+    }
+}

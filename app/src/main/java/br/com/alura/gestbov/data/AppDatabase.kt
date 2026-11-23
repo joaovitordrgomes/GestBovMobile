@@ -1,0 +1,89 @@
+package br.com.alura.gestbov.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [Animal::class, Lote::class],
+    version = 4,
+    exportSchema = false
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun animalDao(): AnimalDao
+    abstract fun loteDao(): LoteDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS lotes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                fazendaId TEXT NOT NULL,
+                nome TEXT NOT NULL
+            )
+            """
+                )
+
+                db.execSQL(
+                    """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            index_lotes_fazendaId_nome
+            ON lotes(fazendaId, nome)
+            """
+                )
+
+                // Recupera os lotes que já existem nos animais.
+                db.execSQL(
+                    """
+            INSERT OR IGNORE INTO lotes (fazendaId, nome)
+            SELECT DISTINCT fazendaId, TRIM(lote)
+            FROM animais
+            WHERE TRIM(lote) != ''
+            """
+                )
+            }
+        }
+
+        /**
+         * v3 -> v4: campos novos do site (nome, pasto, protocolo de entrada,
+         * observações e data de nascimento). ALTER TABLE preserva todos os dados.
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE animais ADD COLUMN nome TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE animais ADD COLUMN pasto TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "ALTER TABLE animais ADD COLUMN protocoloEntrada TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL("ALTER TABLE animais ADD COLUMN observacoes TEXT NOT NULL DEFAULT ''")
+                // dataNascimento é opcional (Long?): coluna anulável, sem DEFAULT.
+                db.execSQL("ALTER TABLE animais ADD COLUMN dataNascimento INTEGER")
+            }
+        }
+
+        fun get(context: Context): AppDatabase =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "gestbov.db"
+                )
+                    // Migrações registradas preservam os dados do usuário.
+                    // O fallback (drop) só entra se faltar caminho — ex.: v1 -> v4,
+                    // esquema antigo de antes das migrações existirem.
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
+            }
+    }
+}

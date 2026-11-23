@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Android SDK
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+
+# Kotlin
+*.class
+
+# Backups locais
+_backup/
+
+# Arquivos locais/sensíveis
+sites chaves.txt
+Microsoft.Common.CurrentVersion
+
+# Logs
+*.log
+
+# APKs
+*.apk
+*.aab
