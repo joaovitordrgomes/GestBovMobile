@@ -39,5 +39,7 @@ data class Animal(
     val protocoloEntrada: String = "",
     val observacoes: String = "",
     val dataNascimento: Long? = null, // epoch millis; null = desconhecida
-    val criadoEm: Long = System.currentTimeMillis()
+    val criadoEm: Long = System.currentTimeMillis(),
+    /** id do animal no banco da fazenda (null = ainda não sincronizado com a base). */
+    val remotoId: String? = null
 )

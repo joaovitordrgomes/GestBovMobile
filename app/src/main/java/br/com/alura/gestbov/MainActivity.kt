@@ -131,6 +131,8 @@ class MainActivity : ComponentActivity() {
 
                         Tela.ANIMAIS -> {
                             BackHandler { tela = Tela.INICIAL }
+                            // Ao abrir a lista: puxa o rebanho da fazenda no banco.
+                            LaunchedEffect(Unit) { viewModel.sincronizar() }
                             AnimaisScreen(
                                 animais = animais,
                                 onVoltar = { tela = Tela.INICIAL },
@@ -146,6 +148,11 @@ class MainActivity : ComponentActivity() {
                             CadastroAnimaisScreen(
                                 brincosExistentes = animais.map { it.brinco }.toSet(),
                                 lotesExistentes = animais.map { it.lote }.distinct().sorted(),
+                                pastosExistentes = animais
+                                    .map { it.pasto }
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                    .sorted(),
                                 onVoltar = { tela = Tela.ANIMAIS },
                                 onSalvar = viewModel::cadastrarAnimais,
                                 femeasExistentes = animais

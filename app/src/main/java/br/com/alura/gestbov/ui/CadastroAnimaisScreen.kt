@@ -167,6 +167,7 @@ fun CadastroAnimaisScreen(
             !salvando
 
     val lotes = lotesExistentes.limparLotes()
+    val pastos = pastosExistentes.limparLotes()
 
     val dataEntrada = remember {
         SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(Date())
@@ -320,6 +321,14 @@ fun CadastroAnimaisScreen(
                             )
                         }
 
+                        CampoRotulado(
+                            valor = nome,
+                            onChange = { nome = it },
+                            rotulo = "Nome",
+                            placeholder = "Apelido do animal (opcional)",
+                            imeAction = ImeAction.Next
+                        )
+
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CampoRotulado(
                                 valor = rfid,
@@ -367,7 +376,6 @@ fun CadastroAnimaisScreen(
                                         }
                                     }
                                 )
-
                                 ChipOpcao(
                                     "Fêmea",
                                     sexo == Sexo.FEMEA,
@@ -406,21 +414,89 @@ fun CadastroAnimaisScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+
+                        // Data de nascimento: entra como data ou como idade, como no site
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Data de nascimento",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ChipOpcao(
+                                    "Data",
+                                    !modoIdade,
+                                    { modoIdade = false }
+                                )
+                                ChipOpcao(
+                                    "Idade (meses)",
+                                    modoIdade,
+                                    { modoIdade = true }
+                                )
+                            }
+
+                            if (modoIdade) {
+                                CampoRotulado(
+                                    valor = idadeMesesTexto,
+                                    onChange = { idadeMesesTexto = it },
+                                    rotulo = "Idade na entrada (meses)",
+                                    placeholder = "Ex.: 24",
+                                    teclado = KeyboardType.Number,
+                                    isError = idadeInvalida,
+                                    ajuda = if (idadeInvalida) {
+                                        "Informe um número de 0 a 999."
+                                    } else {
+                                        "A data de nascimento é calculada a partir da idade."
+                                    },
+                                    imeAction = ImeAction.Next
+                                )
+                            } else {
+                                CampoData(
+                                    valor = dataNascimentoTexto,
+                                    onChange = { dataNascimentoTexto = it },
+                                    rotulo = "Data de nascimento",
+                                    mostrarRotulo = false,
+                                    isError = dataNascInvalida,
+                                    ajuda = if (dataNascInvalida) {
+                                        "Use o formato dd/mm/aaaa."
+                                    } else {
+                                        "Opcional."
+                                    },
+                                    imeAction = ImeAction.Next
+                                )
+                            }
+                        }
                     }
                 }
 
                 // MANEJO
                 item(key = "manejo") {
                     SecaoFormulario("Manejo") {
-                        SelecaoDropdown(
-                            valor = lote,
-                            onChange = { lote = it },
-                            rotulo = "Lote",
-                            opcoes = lotes,
-                            placeholder = "Selecione ou digite um lote",
-                            limparLabel = "—",
-                            imeAction = ImeAction.Next
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SelecaoDropdown(
+                                valor = lote,
+                                onChange = { lote = it },
+                                rotulo = "Lote",
+                                opcoes = lotes,
+                                placeholder = "Selecione ou digite",
+                                limparLabel = "—",
+                                imeAction = ImeAction.Next,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            SelecaoDropdown(
+                                valor = pasto,
+                                onChange = { pasto = it },
+                                rotulo = "Pasto",
+                                opcoes = pastos,
+                                placeholder = "Selecione ou digite",
+                                limparLabel = "—",
+                                imeAction = ImeAction.Next,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CampoRotulado(
@@ -454,6 +530,20 @@ fun CadastroAnimaisScreen(
                     }
                 }
 
+                // SANIDADE
+                item(key = "sanidade") {
+                    SecaoFormulario("Sanidade") {
+                        CampoRotulado(
+                            valor = protocolo,
+                            onChange = { protocolo = it },
+                            rotulo = "Protocolo de entrada",
+                            placeholder = "Ex.: vermifugação, vacina, quarentena",
+                            capitalizacao = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        )
+                    }
+                }
+
                 // GENEALOGIA
                 item(key = "genealogia") {
                     SecaoFormulario("Genealogia") {
@@ -482,6 +572,21 @@ fun CadastroAnimaisScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                }
+
+                // OBSERVAÇÕES
+                item(key = "observacoes") {
+                    SecaoFormulario("Observações") {
+                        CampoRotulado(
+                            valor = observacoes,
+                            onChange = { observacoes = it },
+                            rotulo = "Observações",
+                            placeholder = "Opcional (saúde, comportamento, tratos...)",
+                            singleLine = false,
+                            minLines = 3,
+                            imeAction = ImeAction.Done
+                        )
                     }
                 }
             }
@@ -728,7 +833,7 @@ private fun DicaCamposMantidos() {
             modifier = Modifier.size(16.dp)
         )
         Text(
-            text = "Raça, sexo, categoria, lote e origem ficam mantidos para o próximo animal.",
+            text = "Raça, sexo, categoria, lote, pasto, origem e protocolo ficam mantidos para o próximo animal.",
             fontSize = 12.sp,
             color = DarkGreen,
             maxLines = 2,

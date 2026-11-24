@@ -44,6 +44,7 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 fun EditarAnimalSheet(
     animal: Animal,
     lotesExistentes: List<String>,
+    pastosExistentes: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSalvar: (Animal, (String?) -> Unit) -> Unit,
     onExcluir: () -> Unit
@@ -51,10 +52,12 @@ fun EditarAnimalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var brinco by remember { mutableStateOf(animal.brinco) }
+    var nome by remember { mutableStateOf(animal.nome) }
     var raca by remember { mutableStateOf(animal.raca) }
     var sexo by remember { mutableStateOf(animal.sexo) }
     var categoria by remember { mutableStateOf(animal.categoria) }
     var lote by remember { mutableStateOf(animal.lote) }
+    var pasto by remember { mutableStateOf(animal.pasto) }
     var peso by remember { mutableStateOf(animal.pesoAtual?.toString() ?: "") }
     var origem by remember { mutableStateOf(animal.origem ?: "") }
     var rfid by remember { mutableStateOf(animal.rfid ?: "") }
@@ -63,12 +66,20 @@ fun EditarAnimalSheet(
     var rgn by remember { mutableStateOf(animal.rgn ?: "") }
     var pai by remember { mutableStateOf(animal.pai ?: "") }
     var matriz by remember { mutableStateOf(animal.matriz ?: "") }
+    var protocolo by remember { mutableStateOf(animal.protocoloEntrada) }
+    var observacoes by remember { mutableStateOf(animal.observacoes) }
+    var dataNascimentoTexto by remember {
+        mutableStateOf(animal.dataNascimento?.toDataTexto() ?: "")
+    }
     var erro by remember { mutableStateOf<String?>(null) }
     var salvando by remember { mutableStateOf(false) }
 
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
+    val dataNascInvalida = dataNascimentoTexto.isNotBlank() &&
+        dataNascimentoTexto.toDataOrNull() == null
     val valido = brinco.isNotBlank() && raca.isNotBlank() &&
-        categoria.isNotBlank() && lote.isNotBlank() && !pesoInvalido
+        categoria.isNotBlank() && lote.isNotBlank() &&
+        !pesoInvalido && !dataNascInvalida
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -100,6 +111,13 @@ fun EditarAnimalSheet(
                 ajuda = erro
             )
 
+            CampoRotulado(
+                valor = nome,
+                onChange = { nome = it },
+                rotulo = "Nome",
+                placeholder = "Apelido do animal (opcional)"
+            )
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampoRotulado(raca, { raca = it }, "Raça", capitalizacao = KeyboardCapitalization.Words)
                 ChipsSugestao(RACAS, raca, { raca = it })
@@ -118,9 +136,23 @@ fun EditarAnimalSheet(
                 ChipsSugestao(categoriasPara(sexo), categoria, { categoria = it })
             }
 
+            CampoData(
+                valor = dataNascimentoTexto,
+                onChange = { dataNascimentoTexto = it },
+                rotulo = "Data de nascimento",
+                isError = dataNascInvalida,
+                ajuda = if (dataNascInvalida) "Use o formato dd/mm/aaaa." else "Opcional.",
+                imeAction = ImeAction.Next
+            )
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampoRotulado(lote, { lote = it }, "Lote", capitalizacao = KeyboardCapitalization.Words)
                 ChipsSugestao(lotesExistentes, lote, { lote = it })
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CampoRotulado(pasto, { pasto = it }, "Pasto (opcional)", capitalizacao = KeyboardCapitalization.Words)
+                ChipsSugestao(pastosExistentes, pasto, { pasto = it })
             }
 
             CampoRotulado(
@@ -134,6 +166,14 @@ fun EditarAnimalSheet(
             )
 
             CampoRotulado(origem, { origem = it }, "Origem / compra (opcional)")
+
+            CampoRotulado(
+                valor = protocolo,
+                onChange = { protocolo = it },
+                rotulo = "Protocolo de entrada (opcional)",
+                placeholder = "Ex.: vermifugação, vacina, quarentena",
+                capitalizacao = KeyboardCapitalization.Words
+            )
 
             Text(
                 text = "Identificação e genealogia (opcional)",
@@ -150,6 +190,16 @@ fun EditarAnimalSheet(
                 valor = matriz,
                 onChange = { matriz = it },
                 rotulo = "Matriz (brinco ou nome)",
+                imeAction = ImeAction.Next
+            )
+
+            CampoRotulado(
+                valor = observacoes,
+                onChange = { observacoes = it },
+                rotulo = "Observações (opcional)",
+                placeholder = "Saúde, comportamento, tratos...",
+                singleLine = false,
+                minLines = 3,
                 imeAction = ImeAction.Done
             )
 
@@ -160,10 +210,12 @@ fun EditarAnimalSheet(
                     salvando = true
                     val editado = animal.copy(
                         brinco = brinco.trim(),
+                        nome = nome.trim(),
                         raca = raca.trim(),
                         sexo = sexo,
                         categoria = categoria.trim(),
                         lote = lote.trim(),
+                        pasto = pasto.trim(),
                         pesoAtual = peso.toPesoOrNull(),
                         origem = origem.trim().ifEmpty { null },
                         rfid = rfid.trim().ifEmpty { null },
@@ -171,7 +223,10 @@ fun EditarAnimalSheet(
                         rgd = rgd.trim().ifEmpty { null },
                         rgn = rgn.trim().ifEmpty { null },
                         pai = pai.trim().ifEmpty { null },
-                        matriz = matriz.trim().ifEmpty { null }
+                        matriz = matriz.trim().ifEmpty { null },
+                        protocoloEntrada = protocolo.trim(),
+                        observacoes = observacoes.trim(),
+                        dataNascimento = dataNascimentoTexto.toDataOrNull()
                     )
                     onSalvar(editado) { mensagem ->
                         salvando = false

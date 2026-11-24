@@ -36,3 +36,110 @@ data class ApiErrorBody(
     val code: String? = null,
     val field: String? = null
 )
+
+// ===================================================================== animais
+
+/** Resposta de GET /animais (página de animais da fazenda do token). */
+data class AnimaisResposta(
+    val items: List<AnimalDto> = emptyList(),
+    val total: Int? = null,
+    val page: Int? = null,
+    @SerializedName("page_size") val pageSize: Int? = null
+)
+
+/** Animal como o banco devolve. Tudo anulável: a base pode mudar de forma. */
+data class AnimalDto(
+    val id: String? = null,
+    val brinco: String? = null,
+    val rfid: String? = null,
+    val sisbov: String? = null,
+    val nome: String? = null,
+    val sexo: String? = null,          // "macho" | "femea"
+    val raca: String? = null,
+    @SerializedName("data_nascimento") val dataNascimento: String? = null, // yyyy-MM-dd
+    @SerializedName("nascimento_estimado") val nascimentoEstimado: Boolean? = null,
+    val categoria: String? = null,
+    @SerializedName("lote_id") val loteId: String? = null,
+    @SerializedName("lote_nome") val loteNome: String? = null,
+    @SerializedName("pasto_id") val pastoId: String? = null,
+    @SerializedName("pasto_nome") val pastoNome: String? = null,
+    @SerializedName("mae_id") val maeId: String? = null,
+    @SerializedName("mae_brinco") val maeBrinco: String? = null,
+    @SerializedName("pai_id") val paiId: String? = null,
+    @SerializedName("pai_brinco") val paiBrinco: String? = null,
+    val origem: String? = null,
+    @SerializedName("data_entrada") val dataEntrada: String? = null,
+    @SerializedName("peso_entrada") val pesoEntrada: Double? = null,
+    @SerializedName("peso_atual") val pesoAtual: Double? = null,
+    val status: String? = null,         // ativo | vendido | morto | ...
+    val observacao: String? = null,
+    @SerializedName("created_at") val criadoEm: String? = null
+)
+
+/** POST /animais — só brinco e sexo são obrigatórios lá na base. */
+data class CriarAnimalRequest(
+    val brinco: String,
+    val sexo: String,
+    val rfid: String? = null,
+    val sisbov: String? = null,
+    val nome: String? = null,
+    val raca: String? = null,
+    @SerializedName("data_nascimento") val dataNascimento: String? = null,
+    val categoria: String? = null,
+    @SerializedName("lote_id") val loteId: String? = null,
+    @SerializedName("pasto_id") val pastoId: String? = null,
+    @SerializedName("mae_id") val maeId: String? = null,
+    @SerializedName("pai_id") val paiId: String? = null,
+    val origem: String? = null,
+    @SerializedName("data_entrada") val dataEntrada: String? = null,
+    @SerializedName("peso_entrada") val pesoEntrada: Double? = null,
+    val observacao: String? = null
+)
+
+/** PATCH /animais/{id} — null = não mexe naquele campo. */
+data class AtualizarAnimalRequest(
+    val brinco: String? = null,
+    val rfid: String? = null,
+    val sisbov: String? = null,
+    val nome: String? = null,
+    val sexo: String? = null,
+    val raca: String? = null,
+    @SerializedName("data_nascimento") val dataNascimento: String? = null,
+    val categoria: String? = null,
+    @SerializedName("lote_id") val loteId: String? = null,
+    @SerializedName("pasto_id") val pastoId: String? = null,
+    @SerializedName("mae_id") val maeId: String? = null,
+    @SerializedName("pai_id") val paiId: String? = null,
+    val origem: String? = null,
+    @SerializedName("data_entrada") val dataEntrada: String? = null,
+    @SerializedName("peso_entrada") val pesoEntrada: Double? = null,
+    val observacao: String? = null
+)
+
+/** POST /animais/{id}/pesagens — é assim que o peso atual anda na base. */
+data class CriarPesagemRequest(
+    val data: String,   // yyyy-MM-dd
+    val peso: Double,
+    val observacao: String? = null
+)
+
+// ======================================================= lotes, pastos, raças
+
+data class LoteDto(
+    val id: String? = null,
+    val nome: String? = null,
+    val ativo: Boolean? = null,
+    @SerializedName("pasto_id") val pastoId: String? = null,
+    @SerializedName("pasto_nome") val pastoNome: String? = null
+)
+
+data class PastoDto(
+    val id: String? = null,
+    val nome: String? = null
+)
+
+/** POST /lotes — só o nome. */
+data class LoteCriarRequest(val nome: String)
+
+/** POST /pastos — só o nome. */
+data class PastoCriarRequest(val nome: String)

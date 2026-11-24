@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -102,16 +103,18 @@ fun AnimaisScreen(
     onVoltar: () -> Unit,
     onCadastrar: () -> Unit,
     onSalvarEdicao: (Animal, (String?) -> Unit) -> Unit,
-    onExcluir: (Animal) -> Unit,
+    onExcluir: (Animal, (String?) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     nomeFazenda: String? = null
 ) {
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
     var filtroCategoria by rememberSaveable { mutableStateOf("") }
+    var filtroPasto by rememberSaveable { mutableStateOf("") }
     var loteSelecionado by rememberSaveable { mutableStateOf("") }
     var selecionado by remember { mutableStateOf<Animal?>(null) }
     var paraExcluir by remember { mutableStateOf<Animal?>(null) }
+    var erroExclusao by remember { mutableStateOf<String?>(null) }
 
     val subtitulo = nomeFazenda?.trim()?.takeIf { it.isNotEmpty() }
         ?.let { "Controle do Rebanho da Fazenda $it" }
@@ -133,7 +136,16 @@ fun AnimaisScreen(
             .sortedBy { it.lowercase() }
     }
 
-    val filtrados = remember(animais, busca, filtro, filtroCategoria, loteSelecionado) {
+    val pastosDisponiveis = remember(animais) {
+        animais.map { it.pasto.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sortedBy { it.lowercase() }
+    }
+
+    val pastosExistentes = pastosDisponiveis
+
+    val filtrados = remember(animais, busca, filtro, filtroCategoria, filtroPasto, loteSelecionado) {
         val termo = busca.trim()
         animais.filter { a ->
             val passaSexo = when (filtro) {
@@ -143,6 +155,8 @@ fun AnimaisScreen(
             }
             val passaCategoria = filtroCategoria.isEmpty() ||
                     a.categoria.trim().equals(filtroCategoria, ignoreCase = true)
+            val passaPasto = filtroPasto.isEmpty() ||
+                    a.pasto.trim().equals(filtroPasto, ignoreCase = true)
             val passaLote = when {
                 loteSelecionado.isEmpty() -> true
                 loteSelecionado == SEM_LOTE -> a.lote.isBlank()
@@ -150,13 +164,15 @@ fun AnimaisScreen(
             }
             val passaBusca = termo.isEmpty() ||
                     a.brinco.contains(termo, ignoreCase = true) ||
+                    a.nome.contains(termo, ignoreCase = true) ||
                     a.rfid?.contains(termo, ignoreCase = true) == true ||
                     a.raca.contains(termo, ignoreCase = true) ||
                     a.categoria.contains(termo, ignoreCase = true) ||
                     a.lote.contains(termo, ignoreCase = true) ||
+                    a.pasto.contains(termo, ignoreCase = true) ||
                     a.origem?.contains(termo, ignoreCase = true) == true
 
-            passaSexo && passaCategoria && passaLote && passaBusca
+            passaSexo && passaCategoria && passaPasto && passaLote && passaBusca
         }
     }
 
@@ -224,7 +240,7 @@ fun AnimaisScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 5.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Surface),
                     border = BorderStroke(1.dp, Border)
@@ -236,8 +252,8 @@ fun AnimaisScreen(
                         OutlinedTextField(
                             value = busca,
                             onValueChange = { busca = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Brinco, RFID ou lote", fontSize = 14.sp) },
+                            modifier = Modifier.fillMaxWidth().height(45.dp),
+                            placeholder = { Text("Brinco, nome, RFID ou lote", fontSize = 14.sp) },
                             leadingIcon = {
                                 Icon(
                                     Icons.Outlined.Search,
@@ -299,7 +315,16 @@ fun AnimaisScreen(
                             )
                         }
 
-                        // Chips de lote (equivalente à barra lateral do site)
+                        if (pastosDisponiveis.isNotEmpty()) {
+                            FiltroDropdown(
+                                texto = filtroPasto.ifEmpty { "Todos os pastos" },
+                                selecionado = filtroPasto,
+                                opcoes = (listOf("" to "Todos os pastos") +
+                                        pastosDisponiveis.map { it to it }),
+                                onSelecionar = { filtroPasto = it }
+                            )
+                        }
+
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item(key = "__todos__") {
                                 ChipLote(
@@ -328,7 +353,6 @@ fun AnimaisScreen(
                 }
             }
 
-            // ---------------------------------------------------------- tabela
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -336,7 +360,7 @@ fun AnimaisScreen(
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
             ) {
                 Card(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().wrapContentHeight(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Surface),
                     border = BorderStroke(1.dp, Border)
@@ -375,6 +399,7 @@ fun AnimaisScreen(
         EditarAnimalSheet(
             animal = animal,
             lotesExistentes = lotesComContagem.map { it.first }.filter { it.isNotEmpty() },
+            pastosExistentes = pastosExistentes,
             onDismiss = { selecionado = null },
             onSalvar = onSalvarEdicao,
             onExcluir = { paraExcluir = animal }
@@ -383,20 +408,38 @@ fun AnimaisScreen(
 
     paraExcluir?.let { animal ->
         AlertDialog(
-            onDismissRequest = { paraExcluir = null },
+            onDismissRequest = { paraExcluir = null; erroExclusao = null },
             title = { Text("Excluir animal") },
-            text = { Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.") },
+            text = {
+                Column {
+                    Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.")
+                    if (erroExclusao != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = erroExclusao!!,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onExcluir(animal)
-                        paraExcluir = null
-                        selecionado = null
+                        onExcluir(animal) { erro ->
+                            if (erro == null) {
+                                paraExcluir = null
+                                selecionado = null
+                                erroExclusao = null
+                            } else {
+                                erroExclusao = erro
+                            }
+                        }
                     }
                 ) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { paraExcluir = null }) { Text("Cancelar") }
+                TextButton(onClick = { paraExcluir = null; erroExclusao = null }) { Text("Cancelar") }
             }
         )
     }
@@ -418,6 +461,7 @@ private fun ResumoRebanho(animais: List<Animal>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(100.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .shadow(
                 elevation = 10.dp,
@@ -685,6 +729,7 @@ private fun CabecalhoTabela() {
 private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
     val sexo = if (animal.sexo == Sexo.MACHO) "M" else "F"
     val linhaInfo = listOf(
+        animal.nome.trim(),
         animal.raca.trim(),
         animal.categoria.trim(),
         sexo
@@ -692,8 +737,11 @@ private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
 
     val linhaGestao = listOf(
         animal.lote.trim(),
+        animal.pasto.trim(),
         animal.origem?.trim().orEmpty()
     ).filter { it.isNotEmpty() }.joinToString(" · ")
+
+    val idadeTexto = formatarIdade(idadeEmMeses(animal.dataNascimento))
 
     Row(
         modifier = Modifier
@@ -748,16 +796,31 @@ private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
             Badge(texto = "Ativo", fundo = SuccessBg, cor = SuccessText)
         }
 
-        Text(
-            text = formatarPeso(animal.pesoAtual),
+        Column(
             modifier = Modifier.width(64.dp),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = formatarPeso(animal.pesoAtual),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (idadeTexto != null) {
+                Text(
+                    text = idadeTexto,
+                    fontSize = 10.5.sp,
+                    color = TextSecondary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         IconButton(
             onClick = onClick,
@@ -770,6 +833,19 @@ private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+/** Idade em meses -> "8 meses", "1 ano", "2 anos 3m". Null continua null. */
+private fun formatarIdade(meses: Int?): String? = when {
+    meses == null -> null
+    meses < 1 -> "< 1 mês"
+    meses < 12 -> "$meses ${if (meses == 1) "mês" else "meses"}"
+    else -> {
+        val anos = meses / 12
+        val resto = meses % 12
+        val texto = "$anos ${if (anos == 1) "ano" else "anos"}"
+        if (resto == 0) texto else "$texto ${resto}m"
     }
 }
 

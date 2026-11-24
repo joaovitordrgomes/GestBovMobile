@@ -31,6 +31,21 @@ interface AnimalDao {
 
     @Delete
     suspend fun excluir(animal: Animal)
+
+    /** Snapshot da lista da fazenda (a flow é para a tela; esta é para a sincronia). */
+    @Query("SELECT * FROM animais WHERE fazendaId = :fazendaId")
+    suspend fun listar(fazendaId: String): List<Animal>
+
+    @Query("SELECT * FROM animais WHERE id = :id")
+    suspend fun porId(id: Long): Animal?
+
+    /**
+     * 1ª sincronização com o banco: descarta o que só existe no aparelho
+     * (dados de teste). Depois disso, locais sem remotoId são cadastros
+     * feitos offline e serão enviados à base na próxima sincronização.
+     */
+    @Query("DELETE FROM animais WHERE fazendaId = :fazendaId AND remotoId IS NULL")
+    suspend fun excluirLocaisSemRemoto(fazendaId: String)
 }
 
 
