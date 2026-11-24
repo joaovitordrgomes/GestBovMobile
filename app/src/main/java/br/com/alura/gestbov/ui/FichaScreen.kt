@@ -1,196 +1,800 @@
 package br.com.alura.gestbov.ui
 
-import android.R.attr.shape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.Scale
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Vaccines
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.api.AplicacaoSanitaria
+import br.com.alura.gestbov.api.ItemSanitario
+import br.com.alura.gestbov.api.paraDataApi
+import br.com.alura.gestbov.bastao.BastaoBluetooth
+import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.Background
+import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
-import br.com.alura.gestbov.ui.theme.ForestGreen
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
+import br.com.alura.gestbov.ui.theme.SageGreen
+import br.com.alura.gestbov.ui.theme.SuccessBg
+import br.com.alura.gestbov.ui.theme.SuccessText
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
-import br.com.alura.gestbov.ui.theme.Typography
-import com.google.gson.ToNumberPolicy
+import br.com.alura.gestbov.ui.theme.WarningBg
+import br.com.alura.gestbov.ui.theme.WarningText
+import java.util.Calendar
+import java.util.Locale
 
+/** Na pecuária, 1 arroba = 30 kg de peso vivo. */
+private const val KG_ARROBA = 30.0
+
+private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
+
+/**
+ * Ficha do animal: identificação, dados de manejo, carência e histórico
+ * sanitário. Daqui saem a edição (lápis) e a aplicação de medicamento.
+ */
 @Composable
-fun Topo(modifier: Modifier = Modifier) {
-    Column {
-        Row {
-            Icon(
-                Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "Voltar",
-                Modifier.size(14.dp)
-            )
-            Text(
-                text = "Voltar para a lista",
-                style = Typography.bodyMedium,
-                fontSize = 12.sp,
-                color = TextSecondary
+fun FichaScreen(
+    animal: Animal,
+    ficha: FichaSanitaria,
+    animais: List<Animal>,
+    lotesExistentes: List<String>,
+    pastosExistentes: List<String>,
+    onVoltar: () -> Unit,
+    onRecarregar: () -> Unit,
+    onSalvarEdicao: (Animal, (String?) -> Unit) -> Unit,
+    onExcluir: (Animal, (String?) -> Unit) -> Unit,
+    onCarregarItens: ((Result<List<ItemSanitario>>) -> Unit) -> Unit,
+    onAplicar: (itemId: String, dose: Double, data: Long, obs: String?, (String?) -> Unit) -> Unit,
+    onAbrirOutro: (Animal) -> Unit,
+    onCadastrarComRfid: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    bastao: BastaoBluetooth? = null
+) {
+    var editando by remember { mutableStateOf(false) }
+    var aplicando by rememberSaveable { mutableStateOf(false) }
+    var confirmarExclusao by remember { mutableStateOf(false) }
+    var erroExclusao by remember { mutableStateOf<String?>(null) }
+    var rfidParaVincular by remember { mutableStateOf<String?>(null) }
+    var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
+    var aviso by remember { mutableStateOf<String?>(null) }
+
+    // Mudou o animal (bastão leu outro): busca os dados dele na base.
+    LaunchedEffect(animal.id, animal.remotoId) { onRecarregar() }
+
+    LaunchedEffect(aviso) {
+        if (aviso != null) {
+            kotlinx.coroutines.delay(4_000)
+            aviso = null
+        }
+    }
+
+    // Bastão na ficha:
+    // - outro animal → abre a ficha dele
+    // - RFID sem dono e este animal sem chip → abre a edição já preenchida (vincular)
+    // - RFID sem dono e este animal já tem chip → oferece cadastrar
+    OuvirBastao(bastao) { codigo ->
+        val achado = animais.porCodigo(codigo)
+        when {
+            achado?.id == animal.id -> aviso = "É este animal."
+            achado != null -> onAbrirOutro(achado)
+            animal.rfid.isNullOrBlank() -> {
+                rfidParaVincular = codigo
+                editando = true
+            }
+            else -> rfidNaoEncontrado = codigo
+        }
+    }
+
+    val carenciaAte = ficha.carenciaAte
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item(key = "topo") {
+            TopoFicha(
+                animal = animal,
+                status = ficha.detalhe?.status,
+                emCarencia = carenciaAte != null,
+                onVoltar = onVoltar,
+                onEditar = { rfidParaVincular = null; editando = true },
+                bastao = bastao
             )
         }
-        Row {
-            Text(
-                text = "Brinco 1 °",
-                style = Typography.headlineLarge,
-                color = DarkGreen,
-                modifier = Modifier.padding(end = 6.dp)
-            )
-            Text(
-                text = "Nome do Animal",
-                style = Typography.headlineLarge,
-                color = Color(0XFF1E1E1E),
-                modifier = Modifier.padding(end = 6.dp)
-            )
-            Surface(
-                color = PrimaryGreen,
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.padding(horizontal = 8.dp)
-            ) {
+
+        aviso?.let { texto ->
+            item(key = "aviso") {
                 Text(
-                    text = "Ativo",
-                    color = ForestGreen,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(
-                        horizontal = 10.dp,
-                        vertical = 4.dp
-                    )
+                    texto,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SuccessBg, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    color = SuccessText,
+                    fontSize = 13.sp
                 )
             }
         }
-        Text(
-            text = "Categoria ° Sexo ° Raça ° Idade",
-            color = TextSecondary,
-            style = Typography.labelMedium
+
+        if (carenciaAte != null) {
+            item(key = "carencia") { BannerCarencia(carenciaAte) }
+        }
+
+        item(key = "acoes") {
+            Button(
+                onClick = { aplicando = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ficha.semSincronia,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryGreen,
+                    contentColor = Surface,
+                    disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
+                    disabledContentColor = Surface
+                )
+            ) {
+                Icon(Icons.Outlined.Vaccines, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(10.dp))
+                Text("Aplicar medicamento", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            }
+        }
+
+        item(key = "resumo") { CardResumo(animal, ficha) }
+
+        item(key = "sanitario") {
+            CardSanitario(ficha = ficha, onRecarregar = onRecarregar)
+        }
+    }
+
+    if (editando) {
+        EditarAnimalSheet(
+            animal = animal,
+            lotesExistentes = lotesExistentes,
+            pastosExistentes = pastosExistentes,
+            onDismiss = { editando = false; rfidParaVincular = null },
+            onSalvar = onSalvarEdicao,
+            onExcluir = { confirmarExclusao = true },
+            rfidLido = rfidParaVincular
+        )
+    }
+
+    if (aplicando) {
+        AplicarMedicamentoSheet(
+            animal = animal,
+            onCarregarItens = onCarregarItens,
+            onAplicar = onAplicar,
+            onDismiss = { aplicando = false },
+            onAplicado = { aviso = "Aplicação registrada." }
+        )
+    }
+
+    rfidNaoEncontrado?.let { codigo ->
+        AlertDialog(
+            onDismissRequest = { rfidNaoEncontrado = null },
+            title = { Text("Brinco não cadastrado") },
+            text = { Text("Nenhum animal tem o RFID $codigo.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    rfidNaoEncontrado = null
+                    onCadastrarComRfid(codigo)
+                }) { Text("Cadastrar animal") }
+            },
+            dismissButton = {
+                TextButton(onClick = { rfidNaoEncontrado = null }) { Text("Fechar") }
+            }
+        )
+    }
+
+    if (confirmarExclusao) {
+        AlertDialog(
+            onDismissRequest = { confirmarExclusao = false; erroExclusao = null },
+            title = { Text("Excluir animal") },
+            text = {
+                Column {
+                    Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.")
+                    erroExclusao?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onExcluir(animal) { erro ->
+                        if (erro == null) {
+                            confirmarExclusao = false
+                            editando = false
+                            onVoltar()
+                        } else {
+                            erroExclusao = erro
+                        }
+                    }
+                }) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarExclusao = false; erroExclusao = null }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }
 
+// ===================================================================== topo
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Conteudo(
-    modifier: Modifier = Modifier,
+private fun TopoFicha(
+    animal: Animal,
+    status: String?,
+    emCarencia: Boolean,
+    onVoltar: () -> Unit,
+    onEditar: () -> Unit,
+    bastao: BastaoBluetooth?
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-    Column {
-        Button(
-            onClick = {},
-            contentPadding = PaddingValues(0.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PrimaryGreen,
-                contentColor = Surface
-            ),
-            modifier = Modifier.width(200.dp).height(44.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onVoltar)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text("Voltar para a lista", fontSize = 13.sp, color = TextSecondary)
+            }
+            BotaoBastao(bastao)
+            IconButton(onClick = onEditar) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Editar animal", tint = DarkGreen)
+            }
+        }
+
+        // FlowRow: brinco, nome e selos quebram de linha sozinhos em tela estreita
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                Icons.Outlined.Book,
-                contentDescription = "Pesar",
-                tint = Surface ,
-                modifier = Modifier.size(20.dp),
+            Text(
+                "Brinco ${animal.brinco}",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = DarkGreen
+            )
+            if (animal.nome.isNotBlank()) {
+                Text(animal.nome, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            }
+            val situacao = status?.replaceFirstChar { it.uppercase() } ?: "Ativo"
+            Badge(
+                situacao,
+                fundo = if (situacao.equals("ativo", true)) SuccessBg else Border,
+                cor = if (situacao.equals("ativo", true)) SuccessText else TextSecondary
+            )
+            if (emCarencia) Badge("Em carência", fundo = WarningBg, cor = WarningText)
+        }
+
+        val partes = listOfNotNull(
+            animal.categoria.takeIf { it.isNotBlank() },
+            if (animal.sexo == Sexo.FEMEA) "Fêmea" else "Macho",
+            animal.raca.takeIf { it.isNotBlank() },
+            idadeTexto(idadeEmMeses(animal.dataNascimento))
+        )
+        Text(partes.joinToString(" · "), fontSize = 13.sp, color = TextSecondary)
+    }
+}
+
+@Composable
+private fun BannerCarencia(ate: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(WarningBg, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = WarningText)
+        Column {
+            Text(
+                "Em carência até ${ate.dataBr()}",
+                fontWeight = FontWeight.SemiBold,
+                color = WarningText,
+                fontSize = 14.sp
             )
             Text(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                text = "Registrar pesagem",
-                style = Typography.labelSmall,
-                color = Surface,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                "Não pode ser vendido nem abatido até essa data.",
+                color = WarningText,
+                fontSize = 12.5.sp
             )
-
         }
-        Row {
-            Button(
-                onClick = {},
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Surface
-                )
-            ) {
-                Icon(
-                    Icons.Outlined.Vaccines,
-                    contentDescription = "Aplicar Medicamento",
-                    tint = PrimaryGreen,
-                    modifier = Modifier
-                        .padding(start = 16.dp)
-                        .size(20.dp)
-                )
-                Text(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    text = "Aplicar Medicamento",
-                    style = Typography.labelSmall,
-                    color = PrimaryGreen,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+    }
+}
 
+// =================================================================== resumo
+
+@Composable
+private fun CardFicha(titulo: String, acao: @Composable () -> Unit = {}, conteudo: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        border = BorderStroke(1.dp, Border)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    titulo.uppercase(),
+                    modifier = Modifier.weight(1f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp,
+                    color = DarkGreen
+                )
+                acao()
             }
-            Button(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                onClick = {},
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Surface
-                )
-            ) {
-                Icon(
-                    Icons.Outlined.Book,
-                    contentDescription = "Protocolo",
-                    tint = PrimaryGreen ,
-                    modifier = Modifier
-                        .padding(start = 16.dp)
-                        .size(20.dp)
-                )
-                Text(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    text = "Aplicar protocolo",
-                    style = Typography.labelSmall,
-                    color = PrimaryGreen,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            conteudo()
+        }
+    }
+}
 
+@Composable
+private fun CardResumo(animal: Animal, ficha: FichaSanitaria) {
+    val d = ficha.detalhe
+    val peso = animal.pesoAtual
+    val nascimento = animal.dataNascimento
+
+    // pares (rótulo, valor); valor null = campo vazio, nem aparece
+    val campos = listOf(
+        "Peso atual" to peso?.let { "${formatarPeso(it)} · ${(it / KG_ARROBA).fmt(1)} @" },
+        "Peso de entrada" to d?.pesoEntrada?.let { formatarPeso(it) },
+        "Lote" to animal.lote.takeIf { it.isNotBlank() },
+        "Pasto" to animal.pasto.takeIf { it.isNotBlank() },
+        "Fornecedor" to d?.fornecedor,
+        "Origem" to animal.origem?.takeIf { it.isNotBlank() },
+        "Entrada" to d?.dataEntrada?.dataBr(),
+        "Nascimento" to nascimento?.toDataTexto(),
+        "RFID" to animal.rfid?.takeIf { it.isNotBlank() },
+        "SISBOV" to animal.sisbov?.takeIf { it.isNotBlank() },
+        "Mãe" to animal.matriz?.takeIf { it.isNotBlank() },
+        "Pai" to animal.pai?.takeIf { it.isNotBlank() },
+        "Protocolo de entrada" to animal.protocoloEntrada.takeIf { it.isNotBlank() }
+    ).mapNotNull { (rotulo, valor) -> valor?.let { rotulo to it } }
+
+    CardFicha("Dados do animal") {
+        // 2 colunas: chunked(2) agrupa os campos de 2 em 2, um Row por par
+        campos.chunked(2).forEach { par ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                par.forEach { (rotulo, valor) ->
+                    InfoCampo(rotulo, valor, Modifier.weight(1f))
+                }
+                if (par.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (animal.observacoes.isNotBlank()) {
+            InfoCampo("Observações", animal.observacoes)
+        }
+    }
+}
+
+@Composable
+private fun InfoCampo(rotulo: String, valor: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(rotulo, fontSize = 12.sp, color = TextSecondary)
+        Text(valor, fontSize = 14.5.sp, color = TextPrimary, fontWeight = FontWeight.Medium)
+    }
+}
+
+// ================================================================ sanitário
+
+@Composable
+private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
+    CardFicha(
+        titulo = "Histórico sanitário",
+        acao = {
+            if (ficha.carregando) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
+            } else if (!ficha.semSincronia) {
+                IconButton(onClick = onRecarregar, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Outlined.Refresh, "Atualizar", tint = PrimaryGreen, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    ) {
+        when {
+            ficha.semSincronia -> Text(
+                "Este animal foi cadastrado sem internet e ainda não subiu para a base. " +
+                    "O histórico e as aplicações aparecem depois da sincronização.",
+                fontSize = 13.sp, color = TextSecondary
+            )
+            ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
+                ficha.erro, fontSize = 13.sp, color = MaterialTheme.colorScheme.error
+            )
+            ficha.aplicacoes.isEmpty() && !ficha.carregando -> Text(
+                "Nenhuma aplicação registrada.", fontSize = 13.sp, color = TextSecondary
+            )
+            else -> ficha.aplicacoes.forEachIndexed { i, ap ->
+                if (i > 0) HorizontalDivider(color = Border)
+                LinhaAplicacao(ap)
             }
         }
     }
 }
 
-
-
-@Preview
 @Composable
-private fun TopoPreview() {
-    Topo()
+private fun LinhaAplicacao(ap: AplicacaoSanitaria) {
+    val hoje = System.currentTimeMillis().paraDataApi()
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                ap.produto,
+                modifier = Modifier.weight(1f),
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(ap.data?.dataBr() ?: "—", fontSize = 13.sp, color = TextSecondary)
+        }
+        val dose = ap.dose?.let { "${it.fmt(2)} ${ap.unidade.orEmpty()}".trim() }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            dose?.let { Text("Dose: $it", fontSize = 13.sp, color = TextPrimary) }
+            ap.carenciaAte?.let { ate ->
+                val vigente = ate >= hoje
+                Badge(
+                    if (vigente) "Carência até ${ate.dataBr()}" else "Carência encerrada",
+                    fundo = if (vigente) WarningBg else Border,
+                    cor = if (vigente) WarningText else TextSecondary
+                )
+            }
+        }
+        ap.observacao?.let { Text(it, fontSize = 12.5.sp, color = TextSecondary) }
+        ap.registradoPor?.let { Text("Por $it", fontSize = 12.sp, color = TextSecondary) }
+    }
 }
 
-@Preview
+// ============================================================ aplicar (folha)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConteudoPreview() {
-    Conteudo()
+private fun AplicarMedicamentoSheet(
+    animal: Animal,
+    onCarregarItens: ((Result<List<ItemSanitario>>) -> Unit) -> Unit,
+    onAplicar: (String, Double, Long, String?, (String?) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+    onAplicado: () -> Unit
+) {
+    var itens by remember { mutableStateOf<List<ItemSanitario>?>(null) } // null = carregando
+    var erroItens by remember { mutableStateOf<String?>(null) }
+    var tentativa by remember { mutableStateOf(0) }
+    var item by remember { mutableStateOf<ItemSanitario?>(null) }
+    var doseTexto by rememberSaveable { mutableStateOf("") }
+    var dataTexto by rememberSaveable { mutableStateOf(System.currentTimeMillis().toDataTexto()) }
+    var observacao by rememberSaveable { mutableStateOf("") }
+    var salvando by remember { mutableStateOf(false) }
+    var erroEnvio by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(tentativa) {
+        itens = null
+        erroItens = null
+        onCarregarItens { r ->
+            r.onSuccess { itens = it }
+                .onFailure {
+                    itens = emptyList()
+                    erroItens = "Não foi possível carregar o estoque. Verifique a internet."
+                }
+        }
+    }
+
+    // validações ao vivo (mesma ideia do cadastro: o botão só liga quando está tudo ok)
+    val dose = doseTexto.toPesoOrNull() // aceita vírgula, exige > 0
+    val data = dataTexto.toDataOrNull()
+    val dataFutura = data != null && data > System.currentTimeMillis()
+    val saldo = item?.saldoAplicacao
+    val semSaldo = dose != null && saldo != null && dose > saldo + 1e-9
+    val erroDose = when {
+        doseTexto.isNotBlank() && dose == null -> "Informe um número maior que zero."
+        semSaldo -> "Saldo insuficiente: ${saldo!!.fmt(2)} ${item?.unidadeAplicacao.orEmpty()} disponíveis."
+        else -> null
+    }
+    val erroData = when {
+        dataTexto.isNotBlank() && data == null -> "Use o formato dd/mm/aaaa."
+        dataFutura -> "A data não pode ser futura."
+        else -> null
+    }
+    val podeAplicar = item != null && dose != null && data != null &&
+        erroDose == null && erroData == null && !salvando
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!salvando) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column {
+                Text("Aplicar medicamento", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkGreen)
+                Text("Brinco ${animal.brinco}", fontSize = 13.sp, color = TextSecondary)
+            }
+
+            // ------------------------------------------------------ produto
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Produto *", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                when {
+                    itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
+                        Text("  Carregando estoque…", fontSize = 13.sp, color = TextSecondary)
+                    }
+                    erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(erroItens!!, Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
+                    }
+                    itens!!.isEmpty() -> Text(
+                        "Nenhum medicamento, vacina ou vermífugo no estoque.",
+                        fontSize = 13.sp, color = TextSecondary
+                    )
+                    else -> SeletorItem(itens!!, item) { item = it; erroEnvio = null }
+                }
+                item?.let { i ->
+                    val partes = buildList {
+                        i.saldoAplicacao?.let { add("Saldo: ${it.fmt(2)} ${i.unidadeAplicacao}") }
+                        val dias = i.carenciaDias ?: 0
+                        if (dias > 0) {
+                            val ate = (data ?: System.currentTimeMillis()).maisDias(dias)
+                            add("Carência: $dias dias (até ${ate.toDataTexto()})")
+                        } else add("Sem carência")
+                    }
+                    Text(partes.joinToString(" · "), fontSize = 12.5.sp, color = TextSecondary)
+                }
+            }
+
+            CampoRotulado(
+                valor = doseTexto,
+                onChange = { doseTexto = it; erroEnvio = null },
+                rotulo = "Dose por animal${item?.unidadeAplicacao?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""} *",
+                placeholder = "Ex.: 5",
+                teclado = KeyboardType.Decimal,
+                isError = erroDose != null,
+                ajuda = erroDose
+            )
+
+            CampoData(
+                valor = dataTexto,
+                onChange = { dataTexto = it },
+                rotulo = "Data da aplicação *",
+                isError = erroData != null,
+                ajuda = erroData
+            )
+
+            CampoRotulado(
+                valor = observacao,
+                onChange = { observacao = it },
+                rotulo = "Observação",
+                placeholder = "Opcional",
+                singleLine = false,
+                minLines = 2
+            )
+
+            erroEnvio?.let {
+                Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            }
+
+            Button(
+                onClick = {
+                    val i = item ?: return@Button
+                    salvando = true
+                    erroEnvio = null
+                    onAplicar(i.id, dose!!, data!!, observacao.trim().ifEmpty { null }) { erro ->
+                        salvando = false
+                        if (erro == null) {
+                            onAplicado()
+                            onDismiss()
+                        } else {
+                            erroEnvio = erro
+                        }
+                    }
+                },
+                enabled = podeAplicar,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryGreen,
+                    contentColor = Surface,
+                    disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
+                    disabledContentColor = Surface
+                )
+            ) {
+                if (salvando) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = Surface, strokeWidth = 2.5.dp)
+                } else {
+                    Text("Aplicar", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Campo de escolha do produto. Não é OutlinedTextField porque o campo de texto
+ * "engole" o clique; uma Row clicável com a mesma aparência abre o menu.
+ */
+@Composable
+private fun SeletorItem(
+    itens: List<ItemSanitario>,
+    selecionado: ItemSanitario?,
+    onSelecionar: (ItemSanitario) -> Unit
+) {
+    var aberto by remember { mutableStateOf(false) }
+    val forma = RoundedCornerShape(10.dp)
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .border(1.dp, if (aberto) PrimaryGreen else Border, forma)
+                .background(Surface, forma)
+                .clickable { aberto = true }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                selecionado?.nome ?: "Selecione o produto",
+                modifier = Modifier.weight(1f),
+                color = if (selecionado == null) TextSecondary else TextPrimary,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, tint = TextSecondary)
+        }
+        DropdownMenu(
+            expanded = aberto,
+            onDismissRequest = { aberto = false },
+            modifier = Modifier.background(Surface)
+        ) {
+            itens.forEach { i ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(i.nome, fontSize = 15.sp, color = TextPrimary)
+                            val detalhe = listOfNotNull(
+                                i.categoria?.let { categoriaTexto(it) },
+                                i.saldoAplicacao?.let { "saldo ${it.fmt(2)} ${i.unidadeAplicacao}" }
+                            ).joinToString(" · ")
+                            if (detalhe.isNotEmpty()) Text(detalhe, fontSize = 12.sp, color = TextSecondary)
+                        }
+                    },
+                    modifier = if (i.id == selecionado?.id) Modifier.background(SageGreen) else Modifier,
+                    onClick = {
+                        onSelecionar(i)
+                        aberto = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ================================================================== formatos
+
+/** "2026-11-24" -> "24/11/2026". */
+private fun String.dataBr(): String {
+    val p = take(10).split("-")
+    return if (p.size == 3) "${p[2]}/${p[1]}/${p[0]}" else this
+}
+
+/** 5.0 -> "5"; 2.5 -> "2,5"; 0.125 com 2 casas -> "0,13". Sem zeros sobrando. */
+private fun Double.fmt(casas: Int): String =
+    String.format(PT_BR, "%.${casas}f", this).trimEnd('0').trimEnd(',')
+
+private fun Long.maisDias(dias: Int): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = this@maisDias
+        add(Calendar.DAY_OF_YEAR, dias)
+    }.timeInMillis
+
+private fun idadeTexto(meses: Int?): String? = when {
+    meses == null -> null
+    meses < 12 -> "$meses ${if (meses == 1) "mês" else "meses"}"
+    else -> {
+        val anos = meses / 12
+        val resto = meses % 12
+        "$anos ${if (anos == 1) "ano" else "anos"}" +
+            if (resto > 0) " e $resto ${if (resto == 1) "mês" else "meses"}" else ""
+    }
+}
+
+private fun categoriaTexto(c: String): String = when (c) {
+    "vermifugo" -> "Vermífugo"
+    "vacina" -> "Vacina"
+    "medicamento" -> "Medicamento"
+    else -> c.replaceFirstChar { it.uppercase() }
 }

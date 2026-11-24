@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +48,9 @@ fun EditarAnimalSheet(
     pastosExistentes: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSalvar: (Animal, (String?) -> Unit) -> Unit,
-    onExcluir: () -> Unit
+    onExcluir: () -> Unit,
+    // brinco eletrônico lido pelo bastão com esta folha aberta (ainda sem dono)
+    rfidLido: String? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -61,6 +64,7 @@ fun EditarAnimalSheet(
     var peso by remember { mutableStateOf(animal.pesoAtual?.toString() ?: "") }
     var origem by remember { mutableStateOf(animal.origem ?: "") }
     var rfid by remember { mutableStateOf(animal.rfid ?: "") }
+    LaunchedEffect(rfidLido) { rfidLido?.let { rfid = it } }
     var sisbov by remember { mutableStateOf(animal.sisbov ?: "") }
     var rgd by remember { mutableStateOf(animal.rgd ?: "") }
     var rgn by remember { mutableStateOf(animal.rgn ?: "") }
@@ -181,7 +185,15 @@ fun EditarAnimalSheet(
                 color = TextPrimary,
                 modifier = Modifier.padding(top = 4.dp)
             )
-            CampoRotulado(rfid, { rfid = it }, "RFID", capitalizacao = KeyboardCapitalization.None)
+            CampoRotulado(
+                valor = rfid,
+                onChange = { rfid = it },
+                rotulo = "RFID",
+                capitalizacao = KeyboardCapitalization.None,
+                ajuda = if (rfidLido != null && rfid == rfidLido && rfid != animal.rfid) {
+                    "Lido pelo bastão. Salve para vincular a este animal."
+                } else null
+            )
             CampoRotulado(sisbov, { sisbov = it }, "SISBOV", capitalizacao = KeyboardCapitalization.None)
             CampoRotulado(rgd, { rgd = it }, "RGD", capitalizacao = KeyboardCapitalization.None)
             CampoRotulado(rgn, { rgn = it }, "RGN", capitalizacao = KeyboardCapitalization.None)

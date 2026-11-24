@@ -143,3 +143,13 @@ data class LoteCriarRequest(val nome: String)
 
 /** POST /pastos — só o nome. */
 data class PastoCriarRequest(val nome: String)
+
+// =================================================================== sanitário
+
+/** POST /animais/{id}/aplicacoes — dose na unidade de aplicação do item (ex.: ml). */
+data class CriarAplicacaoRequest(
+    @SerializedName("item_id") val itemId: String,
+    val dose: Double,
+    val data: String,            // yyyy-MM-dd
+    val observacao: String? = null
+)

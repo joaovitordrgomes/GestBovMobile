@@ -48,6 +48,29 @@ interface GestBovApi {
     @DELETE("animais/{animal_id}")
     suspend fun excluirAnimalRemoto(@Path("animal_id") animalId: String): Response<JsonElement>
 
+    // ---------------------------------------------------------------- ficha
+    // JsonElement (e não DTO fixo): o mapeador em Sanitario.kt aceita lista OU
+    // {items: [...]} e nomes de campo alternativos, então uma mudança pequena
+    // na base não quebra a ficha.
+
+    @GET("animais/{animal_id}")
+    suspend fun detalheAnimal(@Path("animal_id") animalId: String): JsonElement
+
+    @GET("animais/{animal_id}/aplicacoes")
+    suspend fun listarAplicacoes(@Path("animal_id") animalId: String): JsonElement
+
+    /** Aplicação sanitária: a base dá baixa no estoque e calcula a carência (gatilhos). */
+    @POST("animais/{animal_id}/aplicacoes")
+    suspend fun criarAplicacao(
+        @Path("animal_id") animalId: String,
+        @Body body: CriarAplicacaoRequest
+    ): Response<JsonElement>
+
+    @GET("estoque/itens")
+    suspend fun listarItensEstoque(
+        @Query("page_size") pageSize: Int = 200
+    ): JsonElement
+
     @POST("animais/{animal_id}/pesagens")
     suspend fun registrarPesagem(
         @Path("animal_id") animalId: String,

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.Background
@@ -102,19 +103,25 @@ fun AnimaisScreen(
     animais: List<Animal>,
     onVoltar: () -> Unit,
     onCadastrar: () -> Unit,
-    onSalvarEdicao: (Animal, (String?) -> Unit) -> Unit,
-    onExcluir: (Animal, (String?) -> Unit) -> Unit,
+    onAbrirFicha: (Animal) -> Unit,
     modifier: Modifier = Modifier,
-    nomeFazenda: String? = null
+    nomeFazenda: String? = null,
+    bastao: BastaoBluetooth? = null,
+    onCadastrarComRfid: (String) -> Unit = {}
 ) {
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
     var filtroCategoria by rememberSaveable { mutableStateOf("") }
     var filtroPasto by rememberSaveable { mutableStateOf("") }
     var loteSelecionado by rememberSaveable { mutableStateOf("") }
-    var selecionado by remember { mutableStateOf<Animal?>(null) }
-    var paraExcluir by remember { mutableStateOf<Animal?>(null) }
-    var erroExclusao by remember { mutableStateOf<String?>(null) }
+    var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
+
+    // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
+    // (Vincular RFID a um animal sem chip é feito na ficha dele.)
+    OuvirBastao(bastao) { codigo ->
+        val achado = animais.porCodigo(codigo)
+        if (achado != null) onAbrirFicha(achado) else rfidNaoEncontrado = codigo
+    }
 
     val subtitulo = nomeFazenda?.trim()?.takeIf { it.isNotEmpty() }
         ?.let { "Controle do Rebanho da Fazenda $it" }
@@ -222,6 +229,8 @@ fun AnimaisScreen(
                     color = TextPrimary,
                     maxLines = 1
                 )
+
+                BotaoBastao(bastao)
             }
 
             Text(
@@ -381,7 +390,7 @@ fun AnimaisScreen(
                                 LinhaTabela(
                                     animal = animal,
                                     numero = indice + 1,
-                                    onClick = { selecionado = animal }
+                                    onClick = { onAbrirFicha(animal) }
                                 )
                             }
                         }
@@ -395,55 +404,27 @@ fun AnimaisScreen(
         }
     }
 
-    selecionado?.let { animal ->
-        EditarAnimalSheet(
-            animal = animal,
-            lotesExistentes = lotesComContagem.map { it.first }.filter { it.isNotEmpty() },
-            pastosExistentes = pastosExistentes,
-            onDismiss = { selecionado = null },
-            onSalvar = onSalvarEdicao,
-            onExcluir = { paraExcluir = animal }
-        )
-    }
-
-    paraExcluir?.let { animal ->
+    rfidNaoEncontrado?.let { codigo ->
         AlertDialog(
-            onDismissRequest = { paraExcluir = null; erroExclusao = null },
-            title = { Text("Excluir animal") },
-            text = {
-                Column {
-                    Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.")
-                    if (erroExclusao != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = erroExclusao!!,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
+            onDismissRequest = { rfidNaoEncontrado = null },
+            title = { Text("Brinco não cadastrado") },
+            text = { Text("Nenhum animal tem o RFID $codigo.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onExcluir(animal) { erro ->
-                            if (erro == null) {
-                                paraExcluir = null
-                                selecionado = null
-                                erroExclusao = null
-                            } else {
-                                erroExclusao = erro
-                            }
-                        }
-                    }
-                ) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = {
+                    rfidNaoEncontrado = null
+                    onCadastrarComRfid(codigo)
+                }) { Text("Cadastrar animal") }
             },
             dismissButton = {
-                TextButton(onClick = { paraExcluir = null; erroExclusao = null }) { Text("Cancelar") }
+                TextButton(onClick = { rfidNaoEncontrado = null }) { Text("Fechar") }
             }
         )
     }
 }
+
+/** RFID primeiro (é o que o bastão lê); depois brinco visual igual. */
+fun List<Animal>.porCodigo(codigo: String): Animal? =
+    firstOrNull { it.rfid?.trim() == codigo } ?: firstOrNull { it.brinco.trim() == codigo }
 
 // ------------------------------------------------------------------ resumo
 

@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.bastao.BastaoBluetooth
+import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -92,7 +95,12 @@ fun CadastroAnimaisScreen(
     pastosExistentes: List<String> = emptyList(),
     // Opcionais: se vierem null, a genealogia não é validada contra o rebanho.
     femeasExistentes: Set<String>? = null,
-    machosExistentes: Set<String>? = null
+    machosExistentes: Set<String>? = null,
+    // RFID (15 dígitos) -> brinco do animal que já o usa
+    rfidsExistentes: Map<String, String> = emptyMap(),
+    bastao: BastaoBluetooth? = null,
+    // vindo da lista: o brinco lido não existia, então o cadastro já abre com ele
+    rfidInicial: String? = null
 ) {
     val escopo = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -100,7 +108,7 @@ fun CadastroAnimaisScreen(
 
     // Identificação (muda a cada animal)
     var brinco by rememberSaveable { mutableStateOf("") }
-    var rfid by rememberSaveable { mutableStateOf("") }
+    var rfid by rememberSaveable { mutableStateOf(rfidInicial.orEmpty()) }
     var sisbov by rememberSaveable { mutableStateOf("") }
     var nome by rememberSaveable { mutableStateOf("") }
 
@@ -144,6 +152,26 @@ fun CadastroAnimaisScreen(
     }
 
     val brincoDuplicado = brincosExistentes.contemBrinco(brinco)
+    val rfidDonoExistente = rfidsExistentes[rfid.trim()]
+    val bastaoConectado = bastao?.estado?.collectAsState()?.value?.status == StatusBastao.CONECTADO
+
+    // Cada leitura do bastão preenche o RFID. O brinco visual continua manual:
+    // são números diferentes (o RFID é o chip, o brinco é o que está escrito).
+    OuvirBastao(bastao) { codigo ->
+        val dono = rfidsExistentes[codigo]
+        if (dono != null) {
+            aviso = Aviso("O RFID $codigo já é do brinco $dono.", erro = true)
+        } else {
+            rfid = codigo
+            aviso = Aviso("RFID lido: $codigo", erro = false)
+            if (brinco.isBlank()) {
+                escopo.launch {
+                    listState.scrollToItem(0)
+                    runCatching { focoBrinco.requestFocus() }
+                }
+            }
+        }
+    }
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
     val matrizInvalida = matriz.isNotBlank() &&
             femeasExistentes != null && !femeasExistentes.contemBrinco(matriz)
@@ -159,6 +187,7 @@ fun CadastroAnimaisScreen(
 
     val podeSalvar = brinco.isNotBlank() &&
             !brincoDuplicado &&
+            rfidDonoExistente == null &&
             !pesoInvalido &&
             !matrizInvalida &&
             !paiInvalido &&
@@ -266,7 +295,8 @@ fun CadastroAnimaisScreen(
                     "$n ${if (n == 1) "animal" else "animais"} " +
                             "cadastrado${if (n == 1) "" else "s"} nesta sessão"
                 },
-                onFechar = onVoltar
+                onFechar = onVoltar,
+                acao = { BotaoBastao(bastao) }
             )
         },
         bottomBar = {
@@ -334,9 +364,16 @@ fun CadastroAnimaisScreen(
                                 valor = rfid,
                                 onChange = { rfid = it },
                                 rotulo = "RFID",
-                                placeholder = "Opcional",
+                                placeholder = if (bastaoConectado) "Leia com o bastão" else "Opcional",
+                                teclado = KeyboardType.Number,
                                 capitalizacao = KeyboardCapitalization.Characters,
                                 imeAction = ImeAction.Next,
+                                isError = rfidDonoExistente != null,
+                                ajuda = when {
+                                    rfidDonoExistente != null -> "Já é do brinco $rfidDonoExistente."
+                                    bastaoConectado -> "Bastão pronto."
+                                    else -> null
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                             CampoRotulado(
@@ -632,7 +669,8 @@ private fun SecaoFormulario(
 private fun CabecalhoTela(
     titulo: String,
     subtitulo: String,
-    onFechar: () -> Unit
+    onFechar: () -> Unit,
+    acao: @Composable () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -663,6 +701,8 @@ private fun CabecalhoTela(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        acao()
 
         IconButton(onClick = onFechar) {
             Icon(

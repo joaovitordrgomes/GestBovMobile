@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.AnimaisScreen
 import br.com.alura.gestbov.ui.CadastroAnimaisScreen
+import br.com.alura.gestbov.ui.FichaSanitaria
+import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
@@ -84,7 +86,7 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA }
 
 class MainActivity : ComponentActivity() {
 
@@ -102,6 +104,12 @@ class MainActivity : ComponentActivity() {
                 val animais by viewModel.animais.collectAsState()
 
                 var tela by rememberSaveable { mutableStateOf(Tela.INICIAL) }
+                // RFID lido na lista que não existia: o cadastro abre já com ele
+                var rfidNovo by rememberSaveable { mutableStateOf<String?>(null) }
+                // id local (Room) do animal da ficha. Guarda o id, não o objeto: assim a
+                // ficha sempre mostra a versão atual da lista (depois de editar, sincronizar...)
+                var fichaId by rememberSaveable { mutableStateOf<Long?>(null) }
+                val ficha by viewModel.ficha.collectAsState()
 
                 // Saiu (ou a sessão expirou): o próximo login começa na tela inicial.
                 LaunchedEffect(sessao == null) {
@@ -109,6 +117,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val usuario = sessao?.usuario
+
+                // Entrou: reconecta sozinho ao último bastão usado (se houver e tiver permissão)
+                LaunchedEffect(usuario != null) {
+                    if (usuario != null) viewModel.bastao.conectarSalvo()
+                }
 
                 when {
                     !pronto -> Box(Modifier.fillMaxSize().background(Background))
@@ -136,11 +149,47 @@ class MainActivity : ComponentActivity() {
                             AnimaisScreen(
                                 animais = animais,
                                 onVoltar = { tela = Tela.INICIAL },
-                                onCadastrar = { tela = Tela.CADASTRO },
-                                onSalvarEdicao = viewModel::salvarEdicao,
-                                onExcluir = viewModel::excluirAnimal,
-                                nomeFazenda = usuario.fazenda?.nome
+                                onCadastrar = { rfidNovo = null; tela = Tela.CADASTRO },
+                                onAbrirFicha = { fichaId = it.id; tela = Tela.FICHA },
+                                nomeFazenda = usuario.fazenda?.nome,
+                                bastao = viewModel.bastao,
+                                onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO }
                             )
+                        }
+
+                        Tela.FICHA -> {
+                            BackHandler { tela = Tela.ANIMAIS }
+                            val animal = animais.firstOrNull { it.id == fichaId }
+                            if (animal == null) {
+                                // excluído ou removido na sincronia: volta para a lista
+                                // (lista vazia = ainda carregando do Room; espera)
+                                LaunchedEffect(animais) {
+                                    if (animais.isNotEmpty()) tela = Tela.ANIMAIS
+                                }
+                                Box(Modifier.fillMaxSize().background(Background))
+                            } else {
+                                FichaScreen(
+                                    animal = animal,
+                                    ficha = ficha.takeIf { it.animalId == animal.id }
+                                        ?: FichaSanitaria(animalId = animal.id, carregando = true),
+                                    animais = animais,
+                                    lotesExistentes = animais.map { it.lote }
+                                        .filter { it.isNotBlank() }.distinct().sorted(),
+                                    pastosExistentes = animais.map { it.pasto }
+                                        .filter { it.isNotBlank() }.distinct().sorted(),
+                                    onVoltar = { tela = Tela.ANIMAIS },
+                                    onRecarregar = { viewModel.carregarFicha(animal) },
+                                    onSalvarEdicao = viewModel::salvarEdicao,
+                                    onExcluir = viewModel::excluirAnimal,
+                                    onCarregarItens = viewModel::carregarItensSanitarios,
+                                    onAplicar = { itemId, dose, data, obs, resultado ->
+                                        viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
+                                    },
+                                    onAbrirOutro = { fichaId = it.id },
+                                    onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                    bastao = viewModel.bastao
+                                )
+                            }
                         }
 
                         Tela.CADASTRO -> {
@@ -162,7 +211,12 @@ class MainActivity : ComponentActivity() {
                                 machosExistentes = animais
                                     .filter { it.sexo == Sexo.MACHO }
                                     .map { it.brinco }
-                                    .toSet()
+                                    .toSet(),
+                                rfidsExistentes = animais
+                                    .filter { !it.rfid.isNullOrBlank() }
+                                    .associate { it.rfid!!.trim() to it.brinco },
+                                bastao = viewModel.bastao,
+                                rfidInicial = rfidNovo
                             )
                         }
                     }

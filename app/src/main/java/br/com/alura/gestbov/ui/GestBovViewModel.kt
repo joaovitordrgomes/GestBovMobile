@@ -7,6 +7,13 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.alura.gestbov.api.AnimalDto
+import br.com.alura.gestbov.api.AplicacaoSanitaria
+import br.com.alura.gestbov.api.CriarAplicacaoRequest
+import br.com.alura.gestbov.api.DetalheAnimal
+import br.com.alura.gestbov.api.ItemSanitario
+import br.com.alura.gestbov.api.paraAplicacoes
+import br.com.alura.gestbov.api.paraDetalheAnimal
+import br.com.alura.gestbov.api.paraItensSanitarios
 import br.com.alura.gestbov.api.ApiClient
 import br.com.alura.gestbov.api.CriarPesagemRequest
 import br.com.alura.gestbov.api.LoteCriarRequest
@@ -22,12 +29,14 @@ import br.com.alura.gestbov.api.paraAnimalLocal
 import br.com.alura.gestbov.api.paraAtualizarRequest
 import br.com.alura.gestbov.api.paraCriarRequest
 import br.com.alura.gestbov.api.paraDataApi
+import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.AppDatabase
 import br.com.alura.gestbov.data.Sessao
 import br.com.alura.gestbov.data.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +82,29 @@ data class ResultadoCadastro(
     val pendentes: Int = 0
 )
 
+/** Estado da ficha: o que vem da base na hora (o resto já está no Room). */
+data class FichaSanitaria(
+    val animalId: Long? = null,
+    val carregando: Boolean = false,
+    /** Animal só no aparelho (cadastrado offline): ainda não tem histórico na base. */
+    val semSincronia: Boolean = false,
+    val detalhe: DetalheAnimal? = null,
+    val aplicacoes: List<AplicacaoSanitaria> = emptyList(),
+    val erro: String? = null
+) {
+    /**
+     * Fim da carência: o que a base calculou ou, se ela não mandou, a maior
+     * carencia_ate das aplicações que ainda não venceu (yyyy-MM-dd compara como texto).
+     */
+    val carenciaAte: String?
+        get() {
+            val hoje = System.currentTimeMillis().paraDataApi()
+            detalhe?.carenciaAte?.let { return it.takeIf { it >= hoje } }
+            if (detalhe?.emCarencia == false) return null
+            return aplicacoes.mapNotNull { it.carenciaAte }.filter { it >= hoje }.maxOrNull()
+        }
+}
+
 class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = AppDatabase.get(app)
@@ -93,6 +125,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** true quando a sessão atual foi gravada no aparelho ("Manter conectado"). */
     private var persistir = false
+
+    /** Bastão RS420 (Bluetooth SPP). Vive aqui para a conexão não cair ao trocar de tela. */
+    val bastao = BastaoBluetooth(app, viewModelScope)
 
     private val api = ApiClient.criar(
         tokenProvider = { _sessao.value?.token },
@@ -156,6 +191,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
+        bastao.desconectar(esquecer = false)
         persistir = false
         store.limpar()
         _sessao.value = null
@@ -363,6 +399,97 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------------- ficha
+
+    private val _ficha = MutableStateFlow(FichaSanitaria())
+    val ficha: StateFlow<FichaSanitaria> = _ficha.asStateFlow()
+    private var jobFicha: Job? = null
+
+    /**
+     * Busca na base a carência, o fornecedor e o histórico sanitário. Cancela a
+     * busca anterior: abrir a ficha de A e logo a de B não deixa A sobrescrever B.
+     */
+    fun carregarFicha(animal: Animal) {
+        jobFicha?.cancel()
+        val remotoId = animal.remotoId
+        if (remotoId == null) {
+            _ficha.value = FichaSanitaria(animalId = animal.id, semSincronia = true)
+            return
+        }
+        // mesma ficha recarregando: mantém o que já tem na tela enquanto busca
+        val anterior = _ficha.value.takeIf { it.animalId == animal.id }
+        _ficha.value = (anterior ?: FichaSanitaria(animalId = animal.id))
+            .copy(carregando = true, erro = null)
+
+        jobFicha = viewModelScope.launch {
+            // as duas chamadas são independentes: uma falhar não apaga a outra
+            val detalhe = runCatching { api.detalheAnimal(remotoId).paraDetalheAnimal() }
+            val aplicacoes = runCatching { api.listarAplicacoes(remotoId).paraAplicacoes() }
+            detalhe.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            aplicacoes.exceptionOrNull()?.let {
+                if (it is CancellationException) throw it
+                Log.w(TAG, "GET aplicacoes falhou: $it")
+            }
+            _ficha.value = FichaSanitaria(
+                animalId = animal.id,
+                detalhe = detalhe.getOrNull() ?: anterior?.detalhe,
+                aplicacoes = aplicacoes.getOrNull() ?: anterior?.aplicacoes.orEmpty(),
+                erro = if (aplicacoes.isFailure) {
+                    "Não foi possível carregar o histórico sanitário. Verifique a internet."
+                } else null
+            )
+        }
+    }
+
+    /** Produtos aplicáveis do estoque (medicamento, vacina, vermífugo). */
+    fun carregarItensSanitarios(onResultado: (Result<List<ItemSanitario>>) -> Unit) {
+        viewModelScope.launch {
+            val r = try {
+                Result.success(api.listarItensEstoque().paraItensSanitarios())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            onResultado(r)
+        }
+    }
+
+    /**
+     * Registra a aplicação na base (precisa de internet: a baixa no estoque e a
+     * carência são calculadas lá). [onResultado] recebe null quando deu certo.
+     */
+    fun aplicarMedicamento(
+        animal: Animal,
+        itemId: String,
+        dose: Double,
+        data: Long,
+        observacao: String?,
+        onResultado: (String?) -> Unit
+    ) {
+        val remotoId = animal.remotoId
+        if (remotoId == null) {
+            onResultado("Este animal ainda não subiu para a base. Sincronize com internet antes.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                api.criarAplicacao(
+                    remotoId,
+                    CriarAplicacaoRequest(itemId, dose, data.paraDataApi(), observacao)
+                ).garantirSucesso()
+                onResultado(null)
+                carregarFicha(animal) // histórico e carência novos
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                onResultado(e.mensagemDaApi() ?: "A base recusou a aplicação (erro ${e.code()}).")
+            } catch (_: Exception) {
+                onResultado("Sem conexão com a base. Nada foi registrado; tente de novo.")
+            }
+        }
+    }
+
     // ------------------------------------------------------- rotinas internas
 
     /**
@@ -482,7 +609,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         return api.buscarPorCodigo(animal.brinco).firstOrNull()
     }
 
+    override fun onCleared() {
+        // viewModelScope já é cancelado, mas o socket precisa ser fechado à mão
+        bastao.desconectar(esquecer = false)
+    }
+
     companion object {
         private const val TAG = "GestBovViewModel"
     }
-}
+}
