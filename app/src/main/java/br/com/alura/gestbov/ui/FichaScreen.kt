@@ -707,7 +707,7 @@ private fun AplicarMedicamentoSheet(
  * "engole" o clique; uma Row clicável com a mesma aparência abre o menu.
  */
 @Composable
-private fun SeletorItem(
+fun SeletorItem(
     itens: List<ItemSanitario>,
     selecionado: ItemSanitario?,
     onSelecionar: (ItemSanitario) -> Unit
@@ -792,7 +792,7 @@ private fun idadeTexto(meses: Int?): String? = when {
     }
 }
 
-private fun categoriaTexto(c: String): String = when (c) {
+fun categoriaTexto(c: String): String = when (c) {
     "vermifugo" -> "Vermífugo"
     "vacina" -> "Vacina"
     "medicamento" -> "Medicamento"

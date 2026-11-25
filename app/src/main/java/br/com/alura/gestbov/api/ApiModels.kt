@@ -72,6 +72,8 @@ data class AnimalDto(
     @SerializedName("peso_entrada") val pesoEntrada: Double? = null,
     @SerializedName("peso_atual") val pesoAtual: Double? = null,
     val status: String? = null,         // ativo | vendido | morto | ...
+    @SerializedName("em_carencia") val emCarencia: Boolean? = null,
+    @SerializedName("carencia_ate") val carenciaAte: String? = null, // yyyy-MM-dd
     val observacao: String? = null,
     @SerializedName("created_at") val criadoEm: String? = null
 )
@@ -152,4 +154,43 @@ data class CriarAplicacaoRequest(
     val dose: Double,
     val data: String,            // yyyy-MM-dd
     val observacao: String? = null
+)
+
+// ============================================================ movimentações
+
+data class RefDto(val id: String? = null, val nome: String? = null)
+
+data class AnimalRefDto(
+    val id: String? = null,
+    val brinco: String? = null,
+    val nome: String? = null
+)
+
+/** `resumo` muda com o tipo: um objeto só, tudo anulável, cobre os três formatos. */
+data class ResumoMovDto(
+    val peso: Double? = null,
+    @SerializedName("item_id") val itemId: String? = null,
+    @SerializedName("item_nome") val itemNome: String? = null,
+    val dose: Double? = null,
+    val unidade: String? = null,
+    @SerializedName("lote_origem") val loteOrigem: RefDto? = null,
+    @SerializedName("lote_destino") val loteDestino: RefDto? = null,
+    val valor: Double? = null,
+    val parceiro: RefDto? = null
+)
+
+data class MovimentacaoDto(
+    val tipo: String? = null,
+    val id: String? = null,
+    val data: String? = null, // yyyy-MM-dd
+    @SerializedName("created_at") val criadoEm: String? = null,
+    val animal: AnimalRefDto? = null,
+    val resumo: ResumoMovDto? = null,
+    @SerializedName("registrado_por_nome") val registradoPorNome: String? = null,
+    @SerializedName("curral_sessao_id") val curralSessaoId: String? = null
+)
+
+data class MovimentacoesResposta(
+    val items: List<MovimentacaoDto> = emptyList(),
+    @SerializedName("proximo_cursor") val proximoCursor: String? = null
 )

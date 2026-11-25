@@ -90,4 +90,16 @@ interface GestBovApi {
 
     @POST("pastos")
     suspend fun criarPasto(@Body body: PastoCriarRequest): Response<JsonElement>
+
+    // ------------------------------------------------------------ histórico
+
+    /** Linha do tempo da fazenda (todos os clientes). Janela máx. 366 dias; cursor opaco. */
+    @GET("movimentacoes")
+    suspend fun listarMovimentacoes(
+        @Query("de") de: String? = null,
+        @Query("ate") ate: String? = null,
+        @Query("tipos") tipos: String? = null,
+        @Query("limite") limite: Int = 200,
+        @Query("cursor") cursor: String? = null
+    ): MovimentacoesResposta
 }

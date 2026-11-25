@@ -82,6 +82,8 @@ import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.SageGreen
 import br.com.alura.gestbov.ui.theme.SuccessBg
 import br.com.alura.gestbov.ui.theme.SuccessText
+import br.com.alura.gestbov.ui.theme.WarningBg
+import br.com.alura.gestbov.ui.theme.WarningText
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
@@ -107,7 +109,9 @@ fun AnimaisScreen(
     modifier: Modifier = Modifier,
     nomeFazenda: String? = null,
     bastao: BastaoBluetooth? = null,
-    onCadastrarComRfid: (String) -> Unit = {}
+    onCadastrarComRfid: (String) -> Unit = {},
+    /** Animais em carência (id na base -> data final). Vazio = não mostra o selo. */
+    carencias: Map<String, String> = emptyMap()
 ) {
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
@@ -261,7 +265,7 @@ fun AnimaisScreen(
                         OutlinedTextField(
                             value = busca,
                             onValueChange = { busca = it },
-                            modifier = Modifier.fillMaxWidth().height(45.dp),
+                            modifier = Modifier.fillMaxWidth().height(55.dp),
                             placeholder = { Text("Brinco, nome, RFID ou lote", fontSize = 14.sp) },
                             leadingIcon = {
                                 Icon(
@@ -390,6 +394,7 @@ fun AnimaisScreen(
                                 LinhaTabela(
                                     animal = animal,
                                     numero = indice + 1,
+                                    emCarencia = animal.remotoId?.let { it in carencias } == true,
                                     onClick = { onAbrirFicha(animal) }
                                 )
                             }
@@ -679,7 +684,7 @@ private fun CabecalhoTabela() {
                 color = TextSecondary
             )
             Box(
-                modifier = Modifier.width(66.dp),
+                modifier = Modifier.width(76.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -707,7 +712,7 @@ private fun CabecalhoTabela() {
 }
 
 @Composable
-private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
+private fun LinhaTabela(animal: Animal, numero: Int, emCarencia: Boolean, onClick: () -> Unit) {
     val sexo = if (animal.sexo == Sexo.MACHO) "M" else "F"
     val linhaInfo = listOf(
         animal.nome.trim(),
@@ -771,10 +776,18 @@ private fun LinhaTabela(animal: Animal, numero: Int, onClick: () -> Unit) {
         }
 
         Box(
-            modifier = Modifier.width(66.dp),
+            modifier = Modifier.width(76.dp),
             contentAlignment = Alignment.Center
         ) {
-            Badge(texto = "Ativo", fundo = SuccessBg, cor = SuccessText)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Badge(texto = "Ativo", fundo = SuccessBg, cor = SuccessText)
+                if (emCarencia) {
+                    Badge(texto = "Carência", fundo = WarningBg, cor = WarningText)
+                }
+            }
         }
 
         Column(

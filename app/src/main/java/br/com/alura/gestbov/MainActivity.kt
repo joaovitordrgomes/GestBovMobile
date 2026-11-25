@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,12 +54,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -71,10 +76,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.AnimaisScreen
+import br.com.alura.gestbov.ui.AplicacaoManejoScreen
 import br.com.alura.gestbov.ui.CadastroAnimaisScreen
 import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
+import br.com.alura.gestbov.ui.HistoricoScreen
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -86,7 +93,7 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, HISTORICO }
 
 class MainActivity : ComponentActivity() {
 
@@ -102,6 +109,15 @@ class MainActivity : ComponentActivity() {
                 val erroLogin by viewModel.erroLogin.collectAsState()
                 val carregando by viewModel.carregando.collectAsState()
                 val animais by viewModel.animais.collectAsState()
+                val carencias by viewModel.carencias.collectAsState()
+
+                // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
+                // terminar a inicialização antes de mostrar login ou tela principal.
+                var splashMinimoConcluido by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(1800)
+                    splashMinimoConcluido = true
+                }
 
                 var tela by rememberSaveable { mutableStateOf(Tela.INICIAL) }
                 // RFID lido na lista que não existia: o cadastro abre já com ele
@@ -124,7 +140,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 when {
-                    !pronto -> Box(Modifier.fillMaxSize().background(Background))
+                    !splashMinimoConcluido || !pronto -> SplashGestBovScreen()
 
                     usuario == null -> LoginScreen(
                         erroLogin = erroLogin,
@@ -139,8 +155,43 @@ class MainActivity : ComponentActivity() {
                                 ?: usuario.email.substringBefore('@'))
                                 .substringBefore(' '),
                             onAbrirAnimais = { tela = Tela.ANIMAIS },
+                            onAbrirManejo = { tela = Tela.MANEJO },
+                            onAbrirHistorico = { tela = Tela.HISTORICO },
                             onSair = viewModel::logout
                         )
+
+                        Tela.MANEJO -> {
+                            val lote by viewModel.lote.collectAsState()
+                            // Não sai no meio do envio (a aplicação segue no ViewModel, mas
+                            // o resultado precisa ser visto)
+                            BackHandler { if (!lote.aplicando) tela = Tela.INICIAL }
+                            // Ao abrir: puxa o rebanho para ter os animais atualizados
+                            LaunchedEffect(Unit) { viewModel.sincronizar() }
+                            AplicacaoManejoScreen(
+                                animais = animais,
+                                bastao = viewModel.bastao,
+                                // produtos já cadastrados no estoque (mesma fonte da ficha)
+                                onCarregarItens = viewModel::carregarItensSanitarios,
+                                lote = lote,
+                                onFinalizar = viewModel::aplicarEmLote,
+                                onTentarNovamente = viewModel::tentarNovamenteLote,
+                                onFecharLote = viewModel::fecharLote,
+                                onConcluir = {
+                                    viewModel.fecharLote()
+                                    tela = Tela.INICIAL
+                                },
+                                onVoltar = { tela = Tela.INICIAL }
+                            )
+                        }
+
+                        Tela.HISTORICO -> {
+                            BackHandler { tela = Tela.INICIAL }
+                            val eventos by viewModel.eventos.collectAsState()
+                            HistoricoScreen(
+                                eventos = eventos,
+                                onVoltar = { tela = Tela.INICIAL }
+                            )
+                        }
 
                         Tela.ANIMAIS -> {
                             BackHandler { tela = Tela.INICIAL }
@@ -153,7 +204,8 @@ class MainActivity : ComponentActivity() {
                                 onAbrirFicha = { fichaId = it.id; tela = Tela.FICHA },
                                 nomeFazenda = usuario.fazenda?.nome,
                                 bastao = viewModel.bastao,
-                                onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO }
+                                onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                carencias = carencias
                             )
                         }
 
@@ -222,6 +274,82 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SplashGestBovScreen() {
+    var iniciarAnimacao by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        iniciarAnimacao = true
+    }
+
+    val logoAlpha by animateFloatAsState(
+        targetValue = if (iniciarAnimacao) 1f else 0f,
+        animationSpec = tween(durationMillis = 850),
+        label = "logoAlpha"
+    )
+    val logoScale by animateFloatAsState(
+        targetValue = if (iniciarAnimacao) 1f else 0.82f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 180f
+        ),
+        label = "logoScale"
+    )
+    val textoAlpha by animateFloatAsState(
+        targetValue = if (iniciarAnimacao) 1f else 0f,
+        animationSpec = tween(durationMillis = 700, delayMillis = 350),
+        label = "textoAlpha"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Background),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.logo),
+                contentDescription = "Logo GestBov",
+                modifier = Modifier
+                    .width(235.dp)
+                    .height(205.dp)
+                    .graphicsLayer {
+                        alpha = logoAlpha
+                        scaleX = logoScale
+                        scaleY = logoScale
+                    },
+                contentScale = ContentScale.Fit
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "GESTÃO BOVINA",
+                modifier = Modifier.graphicsLayer { alpha = textoAlpha },
+                color = DarkGreen,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 4.sp
+            )
+
+            Spacer(modifier = Modifier.height(34.dp))
+
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .size(25.dp)
+                    .graphicsLayer { alpha = textoAlpha },
+                color = PrimaryGreen,
+                strokeWidth = 2.5.dp
+            )
         }
     }
 }

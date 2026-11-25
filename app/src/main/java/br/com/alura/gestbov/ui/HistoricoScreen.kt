@@ -1,0 +1,274 @@
+package br.com.alura.gestbov.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Scale
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.data.Evento
+import br.com.alura.gestbov.data.TipoEvento
+import br.com.alura.gestbov.ui.theme.Background
+import br.com.alura.gestbov.ui.theme.Border
+import br.com.alura.gestbov.ui.theme.DarkGreen
+import br.com.alura.gestbov.ui.theme.SageGreen
+import br.com.alura.gestbov.ui.theme.SuccessBg
+import br.com.alura.gestbov.ui.theme.SuccessText
+import br.com.alura.gestbov.ui.theme.Surface
+import br.com.alura.gestbov.ui.theme.TextPrimary
+import br.com.alura.gestbov.ui.theme.TextSecondary
+import br.com.alura.gestbov.ui.theme.WarningBg
+import br.com.alura.gestbov.ui.theme.WarningText
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class FiltroHistorico(val rotulo: String, val tipo: String?) {
+    TODOS("Todos", null),
+    PESAGEM("Pesagem", TipoEvento.PESAGEM),
+    APLICACAO("Aplicação", TipoEvento.APLICACAO),
+    ENTRADA("Entrada", TipoEvento.ENTRADA),
+    SAIDA("Saída", TipoEvento.SAIDA),
+    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA)
+}
+
+private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
+
+/**
+ * Histórico da fazenda: manejos, cadastros, pesagens, saídas e transferências,
+ * do mais recente para o mais antigo, separados por mês e com filtro por tipo.
+ */
+@Composable
+fun HistoricoScreen(
+    eventos: List<Evento>,
+    onVoltar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var filtro by rememberSaveable { mutableStateOf(FiltroHistorico.TODOS) }
+
+    val filtrados = remember(eventos, filtro) {
+        eventos.filter { filtro.tipo == null || it.tipo == filtro.tipo }
+    }
+
+    // um bloco por mês (a lista já vem do mais novo para o mais antigo)
+    val porMes = remember(filtrados) {
+        val chave = SimpleDateFormat("yyyy-MM", PT_BR)
+        val nome = SimpleDateFormat("MMMM 'de' yyyy", PT_BR)
+        filtrados.groupBy { chave.format(Date(it.dataHora)) }
+            .map { (k, lista) ->
+                val titulo = nome.format(Date(lista.first().dataHora))
+                    .replaceFirstChar { it.uppercase() }
+                Triple(k, titulo, lista)
+            }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = Background,
+        topBar = {
+            CabecalhoManejo(
+                titulo = "Histórico",
+                subtitulo = "Tudo o que aconteceu   ",
+                aplicados = filtrados.size,
+                onVoltar = onVoltar,
+                rotuloContador = "registros"
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FiltroHistorico.values().forEach { f ->
+                    ChipManejo(f.rotulo, filtro == f, { filtro = f })
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (filtrados.isEmpty()) {
+                    item(key = "vazio") { HistoricoVazio(temRegistros = eventos.isNotEmpty()) }
+                }
+
+                porMes.forEach { (chave, titulo, lista) ->
+                    item(key = "mes-$chave") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = titulo,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DarkGreen
+                            )
+                            Text(
+                                text = "${lista.size} registro${if (lista.size == 1) "" else "s"}",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    items(lista, key = { "e${it.id}" }) { LinhaHistorico(it) }
+                }
+            }
+        }
+    }
+}
+
+private val FORMATO_DIA = SimpleDateFormat("dd/MM", PT_BR)
+private val FORMATO_HORA = SimpleDateFormat("HH:mm", PT_BR)
+
+private data class VisualEvento(val icone: ImageVector, val fundo: Color, val cor: Color)
+
+private fun visualDe(tipo: String): VisualEvento = when (tipo) {
+    TipoEvento.PESAGEM -> VisualEvento(Icons.Outlined.Scale, Color(0xFFE3ECF7), Color(0xFF2C5A8C))
+    TipoEvento.APLICACAO -> VisualEvento(Icons.Outlined.HealthAndSafety, SuccessBg, SuccessText)
+    TipoEvento.ENTRADA -> VisualEvento(Icons.AutoMirrored.Outlined.Login, SageGreen, DarkGreen)
+    TipoEvento.SAIDA -> VisualEvento(Icons.AutoMirrored.Outlined.Logout, Color(0xFFF8E1DE), Color(0xFFA33A2E))
+    TipoEvento.TRANSFERENCIA -> VisualEvento(Icons.Outlined.SwapHoriz, WarningBg, WarningText)
+    else -> VisualEvento(Icons.Outlined.History, SageGreen, DarkGreen)
+}
+
+@Composable
+private fun LinhaHistorico(evento: Evento) {
+    val visual = visualDe(evento.tipo)
+    val forma = RoundedCornerShape(18.dp)
+    val data = Date(evento.dataHora)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface, forma)
+            .border(1.dp, Border, forma)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(visual.fundo, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(visual.icone, contentDescription = null, tint = visual.cor, modifier = Modifier.size(22.dp))
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = evento.titulo,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = listOfNotNull("Brinco ${evento.brinco}", evento.detalhe).joinToString(" · "),
+                fontSize = 12.sp,
+                color = TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Column(
+            modifier = Modifier.width(48.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                text = FORMATO_DIA.format(data),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary,
+                textAlign = TextAlign.End,
+                maxLines = 1
+            )
+            if (evento.comHora) {
+                Text(
+                    text = FORMATO_HORA.format(data),
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoricoVazio(temRegistros: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = if (temRegistros) "Nenhum registro deste tipo." else "Nada registrado ainda.",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary
+        )
+        if (!temRegistros) {
+            Text(
+                text = "Os registros da fazenda aparecem aqui assim que o app sincronizar com a base.",
+                fontSize = 13.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}

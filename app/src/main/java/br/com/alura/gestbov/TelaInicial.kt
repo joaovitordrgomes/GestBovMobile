@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -88,6 +89,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun TelaInicialScreen(
     nomeUsuario: String,
     onAbrirAnimais: () -> Unit,
+    onAbrirManejo: () -> Unit,
+    onAbrirHistorico: () -> Unit,
     onSair: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -101,6 +104,8 @@ fun TelaInicialScreen(
         Conteudo(
             nomeUsuario = nomeUsuario,
             onAbrirAnimais = onAbrirAnimais,
+            onAbrirManejo = onAbrirManejo,
+            onAbrirHistorico = onAbrirHistorico,
             modifier = Modifier.weight(1f)
         )
     }
@@ -122,9 +127,9 @@ fun Topo(
             painter = painterResource(R.drawable.logo2),
             contentDescription = "Logo topo",
             modifier = Modifier
-                .padding(end = 150.dp)
-                .width(156.dp)
-                .height(31.dp)
+                .padding(end = 115.dp)
+                .width(200.dp)
+                .height(40.dp)
         )
 
         IconButton(
@@ -147,7 +152,8 @@ fun Topo(
 enum class TipoCard {
     MANEJO,
     PESAGEM,
-    CADASTRO
+    CADASTRO,
+    HISTORICO
 }
 
 
@@ -155,14 +161,17 @@ enum class TipoCard {
 fun Conteudo(
     modifier: Modifier = Modifier,
     nomeUsuario: String = "",
-    onAbrirAnimais: () -> Unit = {}
+    onAbrirAnimais: () -> Unit = {},
+    onAbrirManejo: () -> Unit = {},
+    onAbrirHistorico: () -> Unit = {}
 ) {
 
     val cards = remember {
         mutableStateListOf(
             TipoCard.MANEJO,
             TipoCard.PESAGEM,
-            TipoCard.CADASTRO
+            TipoCard.CADASTRO,
+            TipoCard.HISTORICO
         )
     }
 
@@ -231,6 +240,7 @@ fun Conteudo(
 
                     TipoCard.MANEJO -> {
                         CardManejoSanitario(
+                            onClick = onAbrirManejo,
                             modifier = Modifier
                                 .longPressDraggableHandle()
                         )
@@ -250,6 +260,14 @@ fun Conteudo(
                                 .longPressDraggableHandle()
                         )
                     }
+
+                    TipoCard.HISTORICO -> {
+                        CardHistorico(
+                            onClick = onAbrirHistorico,
+                            modifier = Modifier
+                                .longPressDraggableHandle()
+                        )
+                    }
                 }
             }
         }
@@ -265,6 +283,65 @@ fun Conteudo(
     }
 }
 
+
+/** Atalho compacto para o histórico (os outros cards são grandes, este é uma faixa). */
+@Composable
+fun CardHistorico(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
+) {
+    val forma = RoundedCornerShape(24.dp)
+
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, Border, forma),
+        shape = forma,
+        colors = CardDefaults.cardColors(containerColor = Surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(SageGreen, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.History,
+                    contentDescription = null,
+                    tint = DarkGreen,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Histórico",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Manejos, entradas, saídas e pesagens por mês",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = DarkGreen,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
 
 @Composable
 fun CardManejoSanitario(

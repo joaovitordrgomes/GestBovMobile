@@ -31,6 +31,8 @@ import br.com.alura.gestbov.api.paraCriarRequest
 import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Evento
+import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.data.AppDatabase
 import br.com.alura.gestbov.data.Sessao
 import br.com.alura.gestbov.data.SessionStore
@@ -49,6 +51,24 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
+import java.util.Calendar
+import java.util.Locale
+import androidx.room.withTransaction
+import br.com.alura.gestbov.api.MovimentacaoDto
+import br.com.alura.gestbov.api.deDataParaMillis
+import java.time.OffsetDateTime
+
+/** Animal em que a aplicação em lote não deu certo, com o motivo para mostrar na tela. */
+data class FalhaAplicacao(val animalId: Long, val brinco: String, val motivo: String)
+
+/** Andamento da aplicação em lote (manejo no curral). Vive no ViewModel: sobrevive à rotação. */
+data class EstadoLoteAplicacao(
+    val aplicando: Boolean = false,
+    val concluido: Boolean = false,
+    val total: Int = 0,
+    val feitos: Int = 0,
+    val falhas: List<FalhaAplicacao> = emptyList()
+)
 
 /** Dados repetidos em todos os animais de um cadastro em lote. */
 data class DadosComuns(
@@ -58,7 +78,8 @@ data class DadosComuns(
     val lote: String,
     val origem: String?,
     val pasto: String = "",
-    val protocoloEntrada: String = ""
+    val protocoloEntrada: String = "",
+    val fornecedor: String? = null
 )
 
 data class ItemBrinco(
@@ -151,6 +172,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Histórico da fazenda (mais recente primeiro). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val eventos: StateFlow<List<Evento>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.eventoDao().observar(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         val salva = store.carregar()
         _sessao.value = salva
@@ -224,6 +256,257 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         if (persistir) _sessao.value?.let { store.salvar(it) }
     }
 
+    // ------------------------------------------------------------ histórico
+
+    private fun evento(
+        tipo: String,
+        brinco: String,
+        titulo: String,
+        detalhe: String? = null,
+        quando: Long = System.currentTimeMillis(),
+        comHora: Boolean = true
+    ): Evento? {
+        val fazendaId = _sessao.value?.fazendaId ?: return null
+        return Evento(
+            fazendaId = fazendaId,
+            tipo = tipo,
+            brinco = brinco,
+            titulo = titulo,
+            detalhe = detalhe?.takeIf { it.isNotBlank() },
+            dataHora = quando,
+            comHora = comHora
+        )
+    }
+
+    /** O histórico nunca pode derrubar a operação principal: falha aqui só vai para o log. */
+    private suspend fun registrarEventos(eventos: List<Evento>) {
+        if (eventos.isEmpty()) return
+        try {
+            db.eventoDao().inserir(eventos)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Histórico: não consegui gravar: $e")
+        }
+    }
+
+    private fun Double.pesoTexto(): String =
+        String.format(Locale.forLanguageTag("pt-BR"), "%.1f", this).trimEnd('0').trimEnd(',')
+
+    /** Mudou lote, pasto ou peso? Cada mudança vira um registro. */
+    private fun eventosDaEdicao(original: Animal?, novo: Animal): List<Evento> {
+        if (original == null) return emptyList()
+        val lista = mutableListOf<Evento?>()
+        val loteAntes = original.lote.trim()
+        val loteDepois = novo.lote.trim()
+        if (loteAntes != loteDepois) {
+            lista += evento(
+                TipoEvento.TRANSFERENCIA, novo.brinco, "Transferência de lote",
+                "${loteAntes.ifBlank { "sem lote" }} → ${loteDepois.ifBlank { "sem lote" }}"
+            )
+        }
+        val pastoAntes = original.pasto.trim()
+        val pastoDepois = novo.pasto.trim()
+        if (pastoAntes != pastoDepois) {
+            lista += evento(
+                TipoEvento.TRANSFERENCIA, novo.brinco, "Transferência de pasto",
+                "${pastoAntes.ifBlank { "sem pasto" }} → ${pastoDepois.ifBlank { "sem pasto" }}"
+            )
+        }
+        val peso = novo.pesoAtual
+        if (peso != null && peso != original.pesoAtual) {
+            lista += evento(
+                TipoEvento.PESAGEM, novo.brinco, "Pesagem registrada",
+                "${peso.pesoTexto()} kg" +
+                    (original.pesoAtual?.let { " (antes: ${it.pesoTexto()} kg)" } ?: "")
+            )
+        }
+        return lista.filterNotNull()
+    }
+
+    /** Aplicação lançada com data de hoje guarda a hora; data passada, só o dia. */
+    private fun quandoDaAplicacao(data: Long): Pair<Long, Boolean> {
+        val inicioHoje = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return if (data >= inicioHoje) System.currentTimeMillis() to true else data to false
+    }
+
+    // ------------------------------------------- histórico vindo da base
+
+    private var sincronizandoHistorico = false
+
+    /**
+     * Traz o histórico da fazenda (GET /movimentacoes) para o Room. Na 1ª vez volta
+     * no tempo em janelas de 365 dias; depois renova só os últimos 60 dias.
+     * Falhou no meio (sem rede)? Não marca como completo e tenta de novo depois.
+     */
+    fun sincronizarHistorico(animaisAtivos: List<AnimalDto>? = null) {
+        val fazendaId = _sessao.value?.fazendaId ?: return
+        if (sincronizandoHistorico) return
+        viewModelScope.launch {
+            sincronizandoHistorico = true
+            try {
+                val chave = "historico_completo_$fazendaId"
+                val completo = prefsSync.getBoolean(chave, false)
+                val diasPorJanela = if (completo) 60 else 364
+                val maxJanelas = if (completo) 1 else 15
+
+                var ate = Calendar.getInstance()
+                var vazias = 0
+                for (i in 0 until maxJanelas) {
+                    val de = (ate.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -diasPorJanela) }
+                    val deTxt = de.timeInMillis.paraDataApi()
+                    val ateTxt = ate.timeInMillis.paraDataApi()
+
+                    val itens = buscarMovimentacoes(deTxt, ateTxt)
+                    gravarJanelaHistorico(fazendaId, deTxt, ateTxt, itens)
+
+                    vazias = if (itens.isEmpty()) vazias + 1 else 0
+                    if (vazias >= 2) break
+                    ate = (de.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+                }
+                if (animaisAtivos != null) gravarCadastrosNoHistorico(fazendaId, animaisAtivos)
+                if (!completo) prefsSync.edit().putBoolean(chave, true).apply()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Histórico: não consegui sincronizar: $e")
+            } finally {
+                sincronizandoHistorico = false
+            }
+        }
+    }
+
+    private suspend fun gravarCadastrosNoHistorico(fazendaId: String, ativos: List<AnimalDto>) {
+        val outros = listOf("vendido", "morto").flatMap { status ->
+            runCatching { buscarTodosAnimais(status) }.getOrDefault(emptyList())
+        }
+        val dao = db.eventoDao()
+        val comEntrada = dao.brincosComEntradaRemota(fazendaId).map { it.lowercase() }.toSet()
+
+        val eventos = (ativos + outros).mapNotNull { a ->
+            val id = a.id ?: return@mapNotNull null
+            val brinco = a.brinco?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (brinco.lowercase() in comEntrada) return@mapNotNull null
+
+            val hora = a.criadoEm?.let {
+                runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
+            }
+            val (quando, comHora) = when {
+                hora != null -> hora to true
+                else -> (a.criadoEm ?: a.dataEntrada)?.take(10)?.deDataParaMillis()
+                    ?.let { it to false } ?: return@mapNotNull null
+            }
+            Evento(
+                fazendaId = fazendaId,
+                tipo = TipoEvento.ENTRADA,
+                brinco = brinco,
+                titulo = "Animal cadastrado",
+                detalhe = listOfNotNull(
+                    a.raca?.takeIf { it.isNotBlank() },
+                    a.categoria?.takeIf { it.isNotBlank() },
+                    a.loteNome?.takeIf { it.isNotBlank() }?.let { "Lote $it" },
+                    a.pesoEntrada?.let { "${it.pesoTexto()} kg" }
+                ).joinToString(" · ").takeIf { it.isNotBlank() },
+                dataHora = quando,
+                comHora = comHora,
+                remotoId = "cadastro:$id"
+            )
+        }
+
+        val brincos = eventos.map { it.brinco.lowercase() }.toSet()
+        db.withTransaction {
+            // o "Animal cadastrado" local sai quando a base já tem o animal
+            val locais = dao.cadastrosLocais(fazendaId)
+                .filter { it.brinco.lowercase() in brincos }
+                .map { it.id }
+            if (locais.isNotEmpty()) dao.excluirPorIds(locais)
+            dao.inserirOuSubstituir(eventos)
+        }
+    }
+
+    private suspend fun buscarMovimentacoes(de: String, ate: String): List<MovimentacaoDto> {
+        val todas = mutableListOf<MovimentacaoDto>()
+        var cursor: String? = null
+        do {
+            val pagina = api.listarMovimentacoes(de = de, ate = ate, cursor = cursor)
+            todas += pagina.items
+            cursor = pagina.proximoCursor
+        } while (cursor != null && todas.size < 20_000)
+        return todas
+    }
+
+    private fun chaveDoEvento(e: Evento) =
+        "${e.tipo}|${e.brinco.lowercase()}|${e.dataHora.paraDataApi()}"
+
+    private suspend fun gravarJanelaHistorico(
+        fazendaId: String, de: String, ate: String, itens: List<MovimentacaoDto>
+    ) {
+        val ini = de.deDataParaMillis() ?: return
+        val fim = (ate.deDataParaMillis() ?: return) + 86_400_000L - 1
+        val remotos = itens.mapNotNull { it.paraEvento(fazendaId) }
+        val cobertos = remotos.map { chaveDoEvento(it) }.toSet()
+        db.withTransaction {
+            val dao = db.eventoDao()
+            dao.apagarRemotosDoPeriodo(fazendaId, ini, fim)   // o que foi excluído na base some
+            val locaisRepetidos = dao.locaisDoPeriodo(fazendaId, ini, fim)
+                .filter { chaveDoEvento(it) in cobertos }
+                .map { it.id }
+            if (locaisRepetidos.isNotEmpty()) dao.excluirPorIds(locaisRepetidos)
+            dao.inserirOuSubstituir(remotos)
+        }
+    }
+
+    private fun MovimentacaoDto.paraEvento(fazendaId: String): Evento? {
+        val tipo = tipo ?: return null
+        val id = id ?: return null
+        val diaTxt = data ?: return null
+        val brinco = animal?.brinco?.takeIf { it.isNotBlank() } ?: return null
+        val r = resumo
+
+        // aconteceu hoje/no dia do registro: usa a hora; data diferente: só o dia
+        val criado = criadoEm?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+        val (quando, comHora) = when {
+            criado != null && criado.paraDataApi() == diaTxt -> criado to true
+            else -> (diaTxt.deDataParaMillis() ?: return null) to false
+        }
+
+        val (titulo, base) = when (tipo) {
+            TipoEvento.PESAGEM ->
+                "Pesagem registrada" to listOfNotNull(r?.peso?.let { "${it.pesoTexto()} kg" })
+            TipoEvento.APLICACAO ->
+                "Aplicação de ${r?.itemNome ?: "medicamento"}" to listOfNotNull(
+                    r?.dose?.let { "${it.pesoTexto()} ${r?.unidade.orEmpty()}".trim() }
+                )
+            TipoEvento.ENTRADA ->
+                "Entrada no rebanho" to listOfNotNull(
+                    r?.loteDestino?.nome?.let { "Lote $it" },
+                    r?.parceiro?.nome,
+                    r?.valor?.let { "R$ ${it.pesoTexto()}" }
+                )
+            TipoEvento.SAIDA ->
+                "Saída do rebanho" to listOfNotNull(
+                    r?.parceiro?.nome,
+                    r?.valor?.let { "R$ ${it.pesoTexto()}" }
+                )
+            TipoEvento.TRANSFERENCIA ->
+                "Transferência de lote" to listOf(
+                    "${r?.loteOrigem?.nome ?: "sem lote"} → ${r?.loteDestino?.nome ?: "sem lote"}"
+                )
+            else -> return null
+        }
+        val detalhe = (base + listOfNotNull(registradoPorNome?.let { "por $it" }))
+            .joinToString(" · ").takeIf { it.isNotBlank() }
+
+        return Evento(
+            fazendaId = fazendaId, tipo = tipo, brinco = brinco, titulo = titulo,
+            detalhe = detalhe, dataHora = quando, comHora = comHora,
+            remotoId = "$tipo:$id"
+        )
+    }
+
     // -------------------------------------------------------------- animais
 
     /**
@@ -260,6 +543,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     lote = comuns.lote,
                     pesoAtual = item.peso,
                     origem = comuns.origem,
+                    fornecedor = comuns.fornecedor,
                     rfid = item.rfid,
                     sisbov = item.sisbov,
                     pai = item.pai,
@@ -306,6 +590,19 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             val repetidos = paraGravar.filterIndexed { i, _ -> ids[i] == -1L }
                 .map { it.brinco }
             val pendentes = paraGravar.count { it.remotoId == null }
+            registrarEventos(
+                paraGravar.filterIndexed { i, _ -> ids[i] != -1L }.mapNotNull { a ->
+                    evento(
+                        TipoEvento.ENTRADA, a.brinco, "Animal cadastrado",
+                        listOfNotNull(
+                            a.raca.takeIf { it.isNotBlank() },
+                            a.categoria.takeIf { it.isNotBlank() },
+                            a.lote.takeIf { it.isNotBlank() }?.let { "Lote $it" },
+                            a.pesoAtual?.let { "${it.pesoTexto()} kg" }
+                        ).joinToString(" · ")
+                    )
+                }
+            )
             onResultado(
                 ResultadoCadastro(
                     cadastrados = ids.count { it != -1L },
@@ -328,7 +625,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             // animal só no aparelho (offline): mantém o comportamento de sempre
             if (remotoId == null) {
                 try {
+                    val antes = dao.porId(animal.id)
                     dao.atualizar(animal)
+                    registrarEventos(eventosDaEdicao(antes, animal))
                     onResultado(null)
                 } catch (e: SQLiteConstraintException) {
                     onResultado("Já existe um animal com o brinco ${animal.brinco}.")
@@ -361,6 +660,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 dao.atualizar(animal)
+                registrarEventos(eventosDaEdicao(original, animal))
                 onResultado(null)
             } catch (e: SQLiteConstraintException) {
                 onResultado("Já existe um animal com o brinco ${animal.brinco}.")
@@ -395,7 +695,40 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             db.animalDao().excluir(animal)
+            registrarEventos(
+                listOfNotNull(
+                    evento(
+                        TipoEvento.SAIDA, animal.brinco, "Saída do rebanho",
+                        "Animal excluído · " + listOf(animal.raca, animal.categoria)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                    )
+                )
+            )
             onResultado(null)
+        }
+    }
+
+    // ------------------------------------------------------------- carência
+
+    /**
+     * Animais em carência agora: id na base -> data final (yyyy-MM-dd; "" = a base
+     * disse que está em carência mas não informou até quando). Só em memória: a
+     * carência é calculada na base e muda com o tempo, então vem a cada sincronização.
+     */
+    private val _carencias = MutableStateFlow<Map<String, String>>(emptyMap())
+    val carencias: StateFlow<Map<String, String>> = _carencias.asStateFlow()
+
+    /** Atualiza a carência de um animal (null/vencida/false = sai da lista). */
+    private fun registrarCarencia(remotoId: String, emCarencia: Boolean?, ate: String?) {
+        val hoje = System.currentTimeMillis().paraDataApi()
+        val fim = ate?.take(10)?.takeIf { it.isNotBlank() }
+        val ativa = when {
+            emCarencia == false -> false
+            fim != null -> fim >= hoje
+            else -> emCarencia == true
+        }
+        _carencias.update { atual ->
+            if (ativa) atual + (remotoId to (fim ?: "")) else atual - remotoId
         }
     }
 
@@ -438,14 +771,21 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     "Não foi possível carregar o histórico sanitário. Verifique a internet."
                 } else null
             )
+            // a lista de animais mostra o selo de carência com o mesmo cálculo da ficha
+            if (detalhe.isSuccess || aplicacoes.isSuccess) {
+                registrarCarencia(remotoId, emCarencia = null, ate = _ficha.value.carenciaAte)
+            }
         }
     }
 
     /** Produtos aplicáveis do estoque (medicamento, vacina, vermífugo). */
+    private var itensCache: Map<String, ItemSanitario> = emptyMap()
+
     fun carregarItensSanitarios(onResultado: (Result<List<ItemSanitario>>) -> Unit) {
         viewModelScope.launch {
             val r = try {
                 Result.success(api.listarItensEstoque().paraItensSanitarios())
+                    .also { ok -> itensCache = ok.getOrThrow().associateBy { it.id } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -478,6 +818,21 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     remotoId,
                     CriarAplicacaoRequest(itemId, dose, data.paraDataApi(), observacao)
                 ).garantirSucesso()
+                val produto = itensCache[itemId]
+                val (quando, comHora) = quandoDaAplicacao(data)
+                registrarEventos(
+                    listOfNotNull(
+                        evento(
+                            TipoEvento.APLICACAO, animal.brinco,
+                            "Aplicação de ${produto?.nome ?: "medicamento"}",
+                            listOfNotNull(
+                                "${dose.pesoTexto()} ${produto?.unidadeAplicacao.orEmpty()}".trim(),
+                                observacao?.takeIf { it.isNotBlank() }
+                            ).joinToString(" · "),
+                            quando, comHora
+                        )
+                    )
+                )
                 onResultado(null)
                 carregarFicha(animal) // histórico e carência novos
             } catch (e: CancellationException) {
@@ -487,6 +842,122 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 onResultado("Sem conexão com a base. Nada foi registrado; tente de novo.")
             }
+        }
+    }
+
+    // ----------------------------------------------- aplicação em lote (curral)
+
+    private val _lote = MutableStateFlow(EstadoLoteAplicacao())
+    val lote: StateFlow<EstadoLoteAplicacao> = _lote.asStateFlow()
+    private var jobLote: Job? = null
+
+    /** O que está sendo aplicado e quem ainda falta: base do "tentar de novo". */
+    private var dadosLote: DadosAplicacao? = null
+    private var animaisDoLote: List<Animal> = emptyList()
+
+    /**
+     * Aplica o mesmo produto em vários animais. A base só tem a rota por animal,
+     * então envia um por vez (cada um dá baixa no estoque e calcula a carência lá).
+     * Quem falhar fica em [EstadoLoteAplicacao.falhas]; quem deu certo não é reenviado.
+     */
+    fun aplicarEmLote(dados: DadosAplicacao, animais: List<Animal>) {
+        if (_lote.value.aplicando || animais.isEmpty()) return
+        dadosLote = dados
+        animaisDoLote = animais
+        executarLote(dados, animais)
+    }
+
+    /** Reenvia só os animais que falharam na última rodada. */
+    fun tentarNovamenteLote() {
+        val dados = dadosLote ?: return
+        if (_lote.value.aplicando) return
+        val ids = _lote.value.falhas.map { it.animalId }.toSet()
+        val pendentes = animaisDoLote.filter { it.id in ids }
+        if (pendentes.isEmpty()) return
+        animaisDoLote = pendentes
+        executarLote(dados, pendentes)
+    }
+
+    /** Zera o estado (ao concluir ou fechar o resultado). */
+    fun fecharLote() {
+        if (_lote.value.aplicando) return
+        dadosLote = null
+        animaisDoLote = emptyList()
+        _lote.value = EstadoLoteAplicacao()
+    }
+
+    private fun executarLote(dados: DadosAplicacao, animais: List<Animal>) {
+        val data = System.currentTimeMillis().paraDataApi()
+        // a base não tem campo de via/lote do produto: vão na observação
+        val observacao = listOfNotNull(
+            "Via: ${dados.via}",
+            dados.loteProduto?.let { "Lote do produto: $it" }
+        ).joinToString(" · ")
+
+        _lote.value = EstadoLoteAplicacao(aplicando = true, total = animais.size)
+        jobLote?.cancel()
+        jobLote = viewModelScope.launch {
+            val falhas = mutableListOf<FalhaAplicacao>()
+            var feitos = 0
+            for ((indice, animal) in animais.withIndex()) {
+                val remotoId = animal.remotoId
+                if (remotoId == null) {
+                    falhas += FalhaAplicacao(
+                        animal.id, animal.brinco,
+                        "Ainda não subiu para a base. Sincronize com internet."
+                    )
+                } else {
+                    try {
+                        api.criarAplicacao(
+                            remotoId,
+                            CriarAplicacaoRequest(dados.item.id, dados.dosePorAnimal, data, observacao)
+                        ).garantirSucesso()
+                        feitos++
+                        registrarEventos(
+                            listOfNotNull(
+                                evento(
+                                    TipoEvento.APLICACAO, animal.brinco,
+                                    "Aplicação de ${dados.item.nome}",
+                                    listOfNotNull(
+                                        "${dados.dosePorAnimal.pesoTexto()} ${dados.item.unidadeAplicacao}".trim(),
+                                        dados.via,
+                                        dados.loteProduto?.let { "Lote do produto $it" }
+                                    ).joinToString(" · ")
+                                )
+                            )
+                        )
+                        val dias = dados.item.carenciaDias ?: 0
+                        if (dias > 0) {
+                            val fim = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, dias) }
+                            registrarCarencia(remotoId, emCarencia = null, ate = fim.timeInMillis.paraDataApi())
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: HttpException) {
+                        falhas += FalhaAplicacao(
+                            animal.id, animal.brinco,
+                            e.mensagemDaApi() ?: "A base recusou (erro ${e.code()})."
+                        )
+                    } catch (_: Exception) {
+                        // sem rede: não adianta insistir nos próximos, todos ficam pendentes
+                        for (resto in animais.drop(indice)) {
+                            falhas += FalhaAplicacao(
+                                resto.id, resto.brinco,
+                                "Sem conexão com a base. Nada foi registrado."
+                            )
+                        }
+                        break
+                    }
+                }
+                _lote.value = _lote.value.copy(feitos = feitos, falhas = falhas.toList())
+            }
+            _lote.value = EstadoLoteAplicacao(
+                aplicando = false,
+                concluido = true,
+                total = animais.size,
+                feitos = feitos,
+                falhas = falhas.toList()
+            )
         }
     }
 
@@ -531,9 +1002,25 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
                 // 3) o que sumiu da base (vendido/excluído lá) sai do aparelho
                 val idsRemotos = remotos.mapNotNull { it.id }.toSet()
-                for (l in locais) {
-                    if (l.remotoId != null && l.remotoId !in idsRemotos) dao.excluir(l)
+                _carencias.update { it.filterKeys { id -> id in idsRemotos } }
+                for (dto in remotos) {
+                    val id = dto.id ?: continue
+                    // só mexe quando a base informou (lista sem esses campos não apaga o que já se sabe)
+                    if (dto.emCarencia != null || dto.carenciaAte != null) {
+                        registrarCarencia(id, dto.emCarencia, dto.carenciaAte)
+                    }
                 }
+                val saidas = mutableListOf<Evento>()
+                for (l in locais) {
+                    if (l.remotoId != null && l.remotoId !in idsRemotos) {
+                        dao.excluir(l)
+                        evento(
+                            TipoEvento.SAIDA, l.brinco, "Saída do rebanho",
+                            "Vendido, morto ou excluído na base"
+                        )?.let { saidas += it }
+                    }
+                }
+                registrarEventos(saidas)
 
                 // 4) cadastros feitos offline: sobem agora
                 for (pendente in dao.listar(fazendaId).filter { it.remotoId == null }) {
@@ -546,6 +1033,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         // continua local; tenta de novo na próxima sincronização
                     }
                 }
+                sincronizarHistorico(remotos)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -556,12 +1044,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Todos os animais ativos da fazenda (paginando; a base limita a 200/página). */
-    private suspend fun buscarTodosAnimais(): List<AnimalDto> {
+    private suspend fun buscarTodosAnimais(status: String = "ativo"): List<AnimalDto> {
         val todos = mutableListOf<AnimalDto>()
         var pagina = 1
         while (pagina <= 50) {
-            val resposta = api.listarAnimais(status = "ativo", page = pagina, pageSize = 200)
+            val resposta = api.listarAnimais(status = status, page = pagina, pageSize = 200)
             todos += resposta.items
             val total = resposta.total ?: todos.size
             if (resposta.items.isEmpty() || todos.size >= total) break
@@ -617,4 +1104,4 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "GestBovViewModel"
     }
-}
+}

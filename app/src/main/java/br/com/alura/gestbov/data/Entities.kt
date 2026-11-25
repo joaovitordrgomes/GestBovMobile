@@ -27,6 +27,7 @@ data class Animal(
     val lote: String,
     val pesoAtual: Double? = null, // kg
     val origem: String? = null,
+    val fornecedor: String? = null,
     val rfid: String? = null,
     val sisbov: String? = null,
     val rgd: String? = null,

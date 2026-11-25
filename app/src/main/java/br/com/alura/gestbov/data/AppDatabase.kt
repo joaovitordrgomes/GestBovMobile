@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Animal::class, Lote::class],
-    version = 5,
+    entities = [Animal::class, Lote::class, Evento::class],
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun animalDao(): AnimalDao
     abstract fun loteDao(): LoteDao
+    abstract fun eventoDao(): EventoDao
 
     companion object {
         @Volatile
@@ -80,6 +81,44 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: tabela do histórico (manejos, cadastros, pesagens, saídas e
+         * transferências). Só cria tabela nova: nenhum dado existente é mexido.
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS eventos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                fazendaId TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                brinco TEXT NOT NULL,
+                titulo TEXT NOT NULL,
+                detalhe TEXT,
+                dataHora INTEGER NOT NULL,
+                comHora INTEGER NOT NULL
+            )
+            """
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_eventos_fazendaId_dataHora " +
+                        "ON eventos(fazendaId, dataHora)"
+                )
+            }
+        }
+
+        /** v6 -> v7: eventos ganham remotoId (id na base) com índice único por fazenda. */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE eventos ADD COLUMN remotoId TEXT")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_eventos_fazendaId_remotoId " +
+                            "ON eventos(fazendaId, remotoId)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -90,7 +129,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Migrações registradas preservam os dados do usuário.
                     // O fallback (drop) só entra se faltar caminho — ex.: v1 -> v4,
                     // esquema antigo de antes das migrações existirem.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
