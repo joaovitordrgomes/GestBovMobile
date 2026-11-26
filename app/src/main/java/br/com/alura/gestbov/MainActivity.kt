@@ -90,6 +90,7 @@ import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
 import br.com.alura.gestbov.ui.HistoricoScreen
+import br.com.alura.gestbov.ui.calcularResumo
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -181,15 +182,22 @@ class MainActivity : ComponentActivity() {
                             )
 
                             else -> when (tela) {
-                                Tela.INICIAL -> TelaInicialScreen(
+                                Tela.INICIAL -> {
+                                    val eventosInicio by viewModel.eventos.collectAsState()
+                                    val resumo = remember(animais, carencias, eventosInicio) {
+                                        calcularResumo(animais, carencias, eventosInicio)
+                                    }
+                                    TelaInicialScreen(
                                     nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
                                         ?: usuario.email.substringBefore('@'))
                                         .substringBefore(' '),
+                                    resumo = resumo,
                                     onAbrirAnimais = { tela = Tela.ANIMAIS },
                                     onAbrirManejo = { tela = Tela.MANEJO },
                                     onAbrirHistorico = { tela = Tela.HISTORICO },
                                     onSair = viewModel::logout
-                                )
+                                    )
+                                }
 
                                 Tela.MANEJO -> {
                                     val lote by viewModel.lote.collectAsState()

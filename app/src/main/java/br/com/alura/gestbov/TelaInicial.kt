@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.alura.gestbov.ui.ResumoRebanho
+import br.com.alura.gestbov.ui.ResumoRebanhoRow
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -92,7 +94,8 @@ fun TelaInicialScreen(
     onAbrirManejo: () -> Unit,
     onAbrirHistorico: () -> Unit,
     onSair: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resumo: ResumoRebanho = ResumoRebanho()
 ) {
     Column(
         modifier = modifier
@@ -103,6 +106,7 @@ fun TelaInicialScreen(
 
         Conteudo(
             nomeUsuario = nomeUsuario,
+            resumo = resumo,
             onAbrirAnimais = onAbrirAnimais,
             onAbrirManejo = onAbrirManejo,
             onAbrirHistorico = onAbrirHistorico,
@@ -149,6 +153,9 @@ fun Topo(
     }
 }
 
+/** Itens da lista antes dos cards arrastáveis: cabeçalho + números do rebanho. */
+private const val ITENS_ANTES_DOS_CARDS = 2
+
 enum class TipoCard {
     MANEJO,
     PESAGEM,
@@ -161,6 +168,7 @@ enum class TipoCard {
 fun Conteudo(
     modifier: Modifier = Modifier,
     nomeUsuario: String = "",
+    resumo: ResumoRebanho = ResumoRebanho(),
     onAbrirAnimais: () -> Unit = {},
     onAbrirManejo: () -> Unit = {},
     onAbrirHistorico: () -> Unit = {}
@@ -181,9 +189,9 @@ fun Conteudo(
         lazyListState
     ) { from, to ->
 
-        // Ignora o cabeçalho e o rodapé
-        val origem = from.index - 1
-        val destino = to.index - 1
+        // Ignora o cabeçalho, os números do rebanho e o rodapé (2 itens antes dos cards)
+        val origem = from.index - ITENS_ANTES_DOS_CARDS
+        val destino = to.index - ITENS_ANTES_DOS_CARDS
 
         if (
             origem in cards.indices &&
@@ -223,6 +231,11 @@ fun Conteudo(
                     text = "O que você quer fazer hoje?"
                 )
             }
+        }
+
+        // Números do rebanho (animais, carência, última pesagem)
+        item {
+            ResumoRebanhoRow(resumo = resumo)
         }
 
         // Lista de cards
