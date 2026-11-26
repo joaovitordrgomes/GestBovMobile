@@ -140,6 +140,17 @@ data class PastoDto(
     val nome: String? = null
 )
 
+/**
+ * POST /parceiros — fornecedor só com o nome (o resto se completa no site).
+ * A tabela exige tipo e pessoa (NOT NULL); [pessoa] vai com um padrão até
+ * confirmarmos os valores aceitos pela base.
+ */
+data class ParceiroCriarRequest(
+    val nome: String,
+    val tipo: String = "fornecedor",
+    val pessoa: String = "fisica"
+)
+
 /** POST /lotes — só o nome. */
 data class LoteCriarRequest(val nome: String)
 

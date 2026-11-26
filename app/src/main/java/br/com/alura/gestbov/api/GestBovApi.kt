@@ -91,6 +91,18 @@ interface GestBovApi {
     @POST("pastos")
     suspend fun criarPasto(@Body body: PastoCriarRequest): Response<JsonElement>
 
+    // ------------------------------------------------------------ fornecedores
+
+    /** Fornecedores (parceiros) da fazenda: os mesmos cadastrados no site. */
+    @GET("parceiros")
+    suspend fun listarParceiros(
+        @Query("tipo") tipo: String? = "fornecedor",
+        @Query("page_size") pageSize: Int = 200
+    ): JsonElement
+
+    @POST("parceiros")
+    suspend fun criarParceiro(@Body body: ParceiroCriarRequest): Response<JsonElement>
+
     // ------------------------------------------------------------ histórico
 
     /** Linha do tempo da fazenda (todos os clientes). Janela máx. 366 dias; cursor opaco. */

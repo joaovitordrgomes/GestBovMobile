@@ -8,14 +8,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Animal::class, Lote::class, Evento::class],
-    version = 7,
+    entities = [Animal::class, Lote::class, Evento::class, Fornecedor::class],
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun animalDao(): AnimalDao
     abstract fun loteDao(): LoteDao
     abstract fun eventoDao(): EventoDao
+    abstract fun fornecedorDao(): FornecedorDao
 
     companion object {
         @Volatile
@@ -119,6 +120,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+            CREATE TABLE IF NOT EXISTS fornecedores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                fazendaId TEXT NOT NULL,
+                nome TEXT NOT NULL
+            )
+        """.trimIndent())
+
+                db.execSQL("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            index_fornecedores_fazendaId_nome
+            ON fornecedores(fazendaId, nome)
+        """.trimIndent())
+
+                db.execSQL("""
+            ALTER TABLE animais
+            ADD COLUMN fornecedorId INTEGER
+        """.trimIndent())
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -129,7 +153,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Migrações registradas preservam os dados do usuário.
                     // O fallback (drop) só entra se faltar caminho — ex.: v1 -> v4,
                     // esquema antigo de antes das migrações existirem.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

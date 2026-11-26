@@ -27,7 +27,7 @@ data class Animal(
     val lote: String,
     val pesoAtual: Double? = null, // kg
     val origem: String? = null,
-    val fornecedor: String? = null,
+    val fornecedorId: Long? = null,
     val rfid: String? = null,
     val sisbov: String? = null,
     val rgd: String? = null,
@@ -43,4 +43,15 @@ data class Animal(
     val criadoEm: Long = System.currentTimeMillis(),
     /** id do animal no banco da fazenda (null = ainda não sincronizado com a base). */
     val remotoId: String? = null
+)
+
+@Entity(
+    tableName = "fornecedores",
+    indices = [Index(value = ["fazendaId", "nome"], unique = true)]
+)
+data class Fornecedor(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val fazendaId: String,
+    val nome: String
 )

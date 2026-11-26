@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
                 val erroLogin by viewModel.erroLogin.collectAsState()
                 val carregando by viewModel.carregando.collectAsState()
                 val animais by viewModel.animais.collectAsState()
+                val fornecedores by viewModel.fornecedores.collectAsState()
                 val carencias by viewModel.carencias.collectAsState()
 
                 // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
@@ -268,7 +269,9 @@ class MainActivity : ComponentActivity() {
                                     .filter { !it.rfid.isNullOrBlank() }
                                     .associate { it.rfid!!.trim() to it.brinco },
                                 bastao = viewModel.bastao,
-                                rfidInicial = rfidNovo
+                                rfidInicial = rfidNovo,
+                                fornecedores = fornecedores,
+                                onCadastrarFornecedor = viewModel::cadastrarFornecedor
                             )
                         }
                     }

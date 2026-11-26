@@ -20,6 +20,10 @@ import br.com.alura.gestbov.api.LoteCriarRequest
 import br.com.alura.gestbov.api.LoteDto
 import br.com.alura.gestbov.api.LoginRequest
 import br.com.alura.gestbov.api.PastoCriarRequest
+import br.com.alura.gestbov.api.ParceiroCriarRequest
+import br.com.alura.gestbov.api.ParceiroRemoto
+import br.com.alura.gestbov.api.paraParceiros
+import br.com.alura.gestbov.api.origemParaApi
 import br.com.alura.gestbov.api.PastoDto
 import br.com.alura.gestbov.api.UsuarioDto
 import br.com.alura.gestbov.api.garantirSucesso
@@ -32,6 +36,7 @@ import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
+import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.data.AppDatabase
 import br.com.alura.gestbov.data.Sessao
@@ -79,7 +84,8 @@ data class DadosComuns(
     val origem: String?,
     val pasto: String = "",
     val protocoloEntrada: String = "",
-    val fornecedor: String? = null
+    /** Fornecedor (local) escolhido quando a origem é compra. */
+    val fornecedorId: Long? = null
 )
 
 data class ItemBrinco(
@@ -161,6 +167,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     private var sincronizando = false
     private var cacheLotes: List<LoteDto>? = null
     private var cachePastos: List<PastoDto>? = null
+    private var cacheParceiros: List<ParceiroRemoto>? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val animais: StateFlow<List<Animal>> = _sessao
@@ -171,6 +178,59 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             else db.animalDao().observar(fazendaId)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Fornecedores da fazenda (os do site entram na sincronização). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val fornecedores: StateFlow<List<Fornecedor>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.fornecedorDao().observar(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Cadastra o fornecedor só com o nome: grava no aparelho na hora e tenta
+     * criar no site. [onResultado] recebe o fornecedor; se o site estiver
+     * fora do ar ele fica salvo aqui (aviso na 2ª posição) e sobe depois.
+     * Fornecedor null = não foi possível cadastrar (2ª posição é o motivo).
+     */
+    fun cadastrarFornecedor(nome: String, onResultado: (Fornecedor?, String?) -> Unit) {
+        val fazendaId = _sessao.value?.fazendaId
+        if (fazendaId == null) {
+            onResultado(null, "Sessão expirada. Entre novamente.")
+            return
+        }
+        val alvo = nome.trim().replace(Regex("\\s+"), " ")
+        if (alvo.length < 2) {
+            onResultado(null, "Digite o nome do fornecedor.")
+            return
+        }
+        viewModelScope.launch {
+            val dao = db.fornecedorDao()
+            dao.buscarPorNome(fazendaId, alvo)?.let {
+                onResultado(it, null)
+                return@launch
+            }
+            val id = dao.inserir(Fornecedor(fazendaId = fazendaId, nome = alvo))
+            val salvo = dao.buscar(id, fazendaId) ?: dao.buscarPorNome(fazendaId, alvo)
+            if (salvo == null) {
+                onResultado(null, "Não foi possível salvar o fornecedor.")
+                return@launch
+            }
+            val aviso = try {
+                resolverParceiro(alvo)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Fornecedor não subiu para o site: $e")
+                "Fornecedor salvo no aparelho; vai para o site quando houver conexão."
+            }
+            onResultado(salvo, aviso)
+        }
+    }
 
     /** Histórico da fazenda (mais recente primeiro). */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -543,7 +603,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     lote = comuns.lote,
                     pesoAtual = item.peso,
                     origem = comuns.origem,
-                    fornecedor = comuns.fornecedor,
+                    fornecedorId = comuns.fornecedorId,
                     rfid = item.rfid,
                     sisbov = item.sisbov,
                     pai = item.pai,
@@ -989,6 +1049,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 // lotes e pastos da base, para resolver nome -> id nos cadastros
                 cacheLotes = runCatching { api.listarLotes() }.getOrNull()
                 cachePastos = runCatching { api.listarPastos() }.getOrNull()
+                sincronizarFornecedores(fazendaId)
 
                 // 2) grava no aparelho (mesclando com o que já existe)
                 val locais = dao.listar(fazendaId)
@@ -1079,6 +1140,39 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         return cachePastos?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
     }
 
+    /** Nome do fornecedor -> id na base. Se não existir, cria (mesmo caminho do site). */
+    private suspend fun resolverParceiro(nome: String): String? {
+        val alvo = nome.trim()
+        if (alvo.isEmpty()) return null
+        val lista = cacheParceiros ?: api.listarParceiros().paraParceiros().also { cacheParceiros = it }
+        lista.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id?.let { return it }
+        api.criarParceiro(ParceiroCriarRequest(alvo)).garantirSucesso()
+        cacheParceiros = api.listarParceiros().paraParceiros()
+        return cacheParceiros?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
+    }
+
+    /** Traz os fornecedores do site e sobe os que só existem no aparelho. */
+    private suspend fun sincronizarFornecedores(fazendaId: String) {
+        try {
+            val remotos = api.listarParceiros().paraParceiros().also { cacheParceiros = it }
+            val dao = db.fornecedorDao()
+            for (r in remotos) {
+                if (dao.buscarPorNome(fazendaId, r.nome) == null) {
+                    dao.inserir(Fornecedor(fazendaId = fazendaId, nome = r.nome))
+                }
+            }
+            for (local in dao.listar(fazendaId)) {
+                if (remotos.none { it.nome.equals(local.nome, ignoreCase = true) }) {
+                    resolverParceiro(local.nome)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Fornecedores: não consegui sincronizar: $e")
+        }
+    }
+
     /** Brinco/RFID/SISBOV -> id na base (para apontar pai e mãe). Null se não achar. */
     private suspend fun idPorCodigo(codigo: String): String? =
         api.buscarPorCodigo(codigo.trim()).firstOrNull()?.id
@@ -1092,6 +1186,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         val pastoId = resolverPasto(animal.pasto)
         val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
         val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
+        // O animal não tem coluna de fornecedor na base (fica no registro de compra);
+        // por isso o vínculo animal-fornecedor ainda não é enviado.
         api.criarAnimal(animal.paraCriarRequest(loteId, pastoId, paiId, maeId))
         return api.buscarPorCodigo(animal.brinco).firstOrNull()
     }

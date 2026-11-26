@@ -61,7 +61,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
+import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.Sexo
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextDecoration
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.SageGreen
@@ -75,6 +80,12 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val ORIGENS = listOf(
+    "nascimento" to "Nascimento",
+    "compra" to "Compra",
+    "transferencia" to "Transferência"
+)
 
 /** Aviso transitório no topo do formulário (sucesso ou erro). */
 private data class Aviso(val texto: String, val erro: Boolean)
@@ -99,7 +110,12 @@ fun CadastroAnimaisScreen(
     rfidsExistentes: Map<String, String> = emptyMap(),
     bastao: BastaoBluetooth? = null,
     // vindo da lista: o brinco lido não existia, então o cadastro já abre com ele
-    rfidInicial: String? = null
+    rfidInicial: String? = null,
+    // Fornecedores da fazenda (origem = compra) e o cadastro de um novo, só com o nome
+    fornecedores: List<Fornecedor> = emptyList(),
+    onCadastrarFornecedor: (String, (Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
+        r(null, "Cadastro de fornecedor indisponível.")
+    }
 ) {
     val escopo = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -117,7 +133,13 @@ fun CadastroAnimaisScreen(
     var categoria by rememberSaveable { mutableStateOf("") }
     var lote by rememberSaveable { mutableStateOf("") }
     var pasto by rememberSaveable { mutableStateOf("") }
+    // "nascimento" | "compra" | "transferencia" (os valores que a base aceita) ou vazio
     var origem by rememberSaveable { mutableStateOf("") }
+    var fornecedorNome by rememberSaveable { mutableStateOf("") }
+    var dialogoFornecedor by rememberSaveable { mutableStateOf(false) }
+    var novoFornecedor by rememberSaveable { mutableStateOf("") }
+    var erroNovoFornecedor by remember { mutableStateOf<String?>(null) }
+    var salvandoFornecedor by remember { mutableStateOf(false) }
     var protocolo by rememberSaveable { mutableStateOf("") }
 
     // Individuais (limpam a cada animal)
@@ -171,6 +193,11 @@ fun CadastroAnimaisScreen(
             }
         }
     }
+    val fornecedorSelecionado = fornecedores.firstOrNull {
+        it.nome.equals(fornecedorNome.trim(), ignoreCase = true)
+    }
+    val fornecedorInvalido = origem == "compra" &&
+            fornecedorNome.isNotBlank() && fornecedorSelecionado == null
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
     val matrizInvalida = matriz.isNotBlank() &&
             femeasExistentes != null && !femeasExistentes.contemBrinco(matriz)
@@ -192,6 +219,7 @@ fun CadastroAnimaisScreen(
             !paiInvalido &&
             !dataNascInvalida &&
             !idadeInvalida &&
+            !fornecedorInvalido &&
             !salvando
 
     val lotes = lotesExistentes.limparLotes()
@@ -213,7 +241,8 @@ fun CadastroAnimaisScreen(
             lote = lote.trim(),
             origem = origem.trim().ifEmpty { null },
             pasto = pasto.trim(),
-            protocoloEntrada = protocolo.trim()
+            protocoloEntrada = protocolo.trim(),
+            fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null
         )
 
         val dataNascimento = when {
@@ -277,6 +306,56 @@ fun CadastroAnimaisScreen(
                 }
             }
         }
+    }
+
+    if (dialogoFornecedor) {
+        AlertDialog(
+            onDismissRequest = { if (!salvandoFornecedor) dialogoFornecedor = false },
+            title = { Text("Novo fornecedor") },
+            text = {
+                CampoRotulado(
+                    valor = novoFornecedor,
+                    onChange = { novoFornecedor = it; erroNovoFornecedor = null },
+                    rotulo = "Nome do fornecedor",
+                    placeholder = "Ex.: Fazenda Boa Vista",
+                    capitalizacao = KeyboardCapitalization.Words,
+                    isError = erroNovoFornecedor != null,
+                    ajuda = erroNovoFornecedor ?: "Só o nome por enquanto; o resto você completa no site.",
+                    imeAction = ImeAction.Done
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = novoFornecedor.isNotBlank() && !salvandoFornecedor,
+                    onClick = {
+                        salvandoFornecedor = true
+                        onCadastrarFornecedor(novoFornecedor) { fornecedor, mensagem ->
+                            salvandoFornecedor = false
+                            if (fornecedor == null) {
+                                erroNovoFornecedor = mensagem
+                            } else {
+                                fornecedorNome = fornecedor.nome
+                                novoFornecedor = ""
+                                dialogoFornecedor = false
+                                if (mensagem != null) aviso = Aviso(mensagem, erro = false)
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (salvandoFornecedor) "Salvando…" else "Salvar",
+                        color = DarkGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { dialogoFornecedor = false },
+                    enabled = !salvandoFornecedor
+                ) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
     }
 
     Scaffold(
@@ -534,24 +613,66 @@ fun CadastroAnimaisScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CampoRotulado(
-                                valor = origem,
-                                onChange = { origem = it },
-                                rotulo = "Origem / fornecedor",
-                                placeholder = "Ex.: Fazenda Boa Vista",
-                                capitalizacao = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Origem",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
                             )
-
-                            CampoSomenteLeitura(
-                                rotulo = "Data de entrada",
-                                valor = dataEntrada,
-                                icone = Icons.Outlined.CalendarToday,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ORIGENS.forEach { (valor, rotuloOrigem) ->
+                                    ChipOpcao(
+                                        texto = rotuloOrigem,
+                                        selecionado = origem == valor,
+                                        onClick = { origem = if (origem == valor) "" else valor },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
+
+                        // Compra: de quem veio o animal
+                        AnimatedVisibility(visible = origem == "compra") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SelecaoDropdown(
+                                    valor = fornecedorNome,
+                                    onChange = { fornecedorNome = it },
+                                    rotulo = "Fornecedor",
+                                    opcoes = fornecedores.map { it.nome },
+                                    placeholder = "Digite o nome do fornecedor",
+                                    limparLabel = "—",
+                                    imeAction = ImeAction.Next
+                                )
+                                if (fornecedorInvalido) {
+                                    Text(
+                                        text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Text(
+                                    text = "Fornecedor novo? Cadastrar",
+                                    modifier = Modifier
+                                        .clickable {
+                                            novoFornecedor = fornecedorNome.trim()
+                                            erroNovoFornecedor = null
+                                            dialogoFornecedor = true
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = DarkGreen,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            }
+                        }
+
+                        CampoSomenteLeitura(
+                            rotulo = "Data de entrada",
+                            valor = dataEntrada,
+                            icone = Icons.Outlined.CalendarToday
+                        )
 
                         CampoRotulado(
                             valor = peso,
