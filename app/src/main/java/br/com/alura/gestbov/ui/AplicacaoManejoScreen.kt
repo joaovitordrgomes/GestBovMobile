@@ -3,7 +3,18 @@ package br.com.alura.gestbov.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +78,7 @@ import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -74,6 +87,7 @@ import br.com.alura.gestbov.ui.theme.SageGreen
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
+import br.com.alura.gestbov.ui.theme.WarningText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,12 +102,26 @@ data class DadosAplicacao(
     val loteProduto: String?
 )
 
+/** Tempo para o peão desfazer antes de a aplicação ser enviada. */
+private const val SEGUNDOS_PARA_DESFAZER = 5
+
 private val VIAS = listOf("Subcutânea", "Intramuscular", "Oral", "Tópica")
 
 /** Um código lido (RFID do bastão ou brinco digitado). O animal é procurado na hora de exibir. */
 private data class LeituraManejo(val codigo: String, val hora: String)
 
 private data class AvisoManejo(val texto: String, val erro: Boolean)
+
+/** Resultado da última leitura: decide a cor, o ícone e o som do painel grande. */
+private enum class TipoLeitura { OK, NAO_CADASTRADO, REPETIDO }
+
+/** [seq] muda a cada leitura (mesmo animal lido de novo reanima o painel). */
+private data class EventoLeitura(
+    val seq: Int,
+    val tipo: TipoLeitura,
+    val codigo: String,
+    val animal: Animal?
+)
 
 private val leiturasSaver = listSaver<SnapshotStateList<LeituraManejo>, String>(
     save = { lista -> lista.map { "${it.codigo}\t${it.hora}" } },
@@ -126,7 +154,11 @@ fun AplicacaoManejoScreen(
     onFecharLote: () -> Unit,
     onConcluir: () -> Unit,
     onVoltar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** false = sem internet: a aplicação fica na fila do aparelho e sobe depois. */
+    online: Boolean = true,
+    /** true = os produtos vieram do aparelho (saldo pode estar defasado). */
+    itensDesatualizados: Boolean = false
 ) {
     // ---- estoque (produtos que já estão cadastrados)
     var itens by remember { mutableStateOf<List<ItemSanitario>?>(null) } // null = carregando
@@ -146,11 +178,34 @@ fun AplicacaoManejoScreen(
     }
 
     // ---- produto escolhido
-    var itemId by rememberSaveable { mutableStateOf<String?>(null) }
-    var filtro by rememberSaveable { mutableStateOf<String?>(null) } // categoria; null = todas
-    var dose by rememberSaveable { mutableStateOf("") }
-    var via by rememberSaveable { mutableStateOf(VIAS.first()) }
-    var loteProduto by rememberSaveable { mutableStateOf("") }
+    // Começa com os dados da última aplicação (produto, dose, via...): no curral quase
+    // sempre é o mesmo produto vários dias seguidos. O peão só confere e segue.
+    val contexto = LocalContext.current
+    val prefs = remember { contexto.getSharedPreferences("gestbov_manejo", Context.MODE_PRIVATE) }
+    val restaurado = remember { prefs.contains("itemId") }
+    var itemId by rememberSaveable { mutableStateOf(prefs.getString("itemId", null)) }
+    var filtro by rememberSaveable { mutableStateOf(prefs.getString("filtro", null)) } // categoria; null = todas
+    var dose by rememberSaveable { mutableStateOf(prefs.getString("dose", "").orEmpty()) }
+    var via by rememberSaveable { mutableStateOf(prefs.getString("via", null) ?: VIAS.first()) }
+    var loteProduto by rememberSaveable { mutableStateOf(prefs.getString("loteProduto", "").orEmpty()) }
+
+    fun guardarUltimaAplicacao() {
+        prefs.edit()
+            .putString("itemId", itemId)
+            .putString("filtro", filtro)
+            .putString("dose", dose)
+            .putString("via", via)
+            .putString("loteProduto", loteProduto)
+            .apply()
+    }
+
+    // produto lembrado que não existe mais no estoque: descarta
+    LaunchedEffect(itens) {
+        val lista = itens
+        if (lista != null && lista.isNotEmpty() && itemId != null && lista.none { it.id == itemId }) {
+            itemId = null
+        }
+    }
     var configAberta by rememberSaveable { mutableStateOf(true) }
 
     val produto = itens?.firstOrNull { it.id == itemId }
@@ -162,8 +217,46 @@ fun AplicacaoManejoScreen(
     val leituras = rememberSaveable(saver = leiturasSaver) { mutableStateListOf<LeituraManejo>() }
     var brincoManual by rememberSaveable { mutableStateOf("") }
     var aviso by remember { mutableStateOf<AvisoManejo?>(null) }
-    var confirmando by remember { mutableStateOf(false) }
+    // "Desfazer": ao tocar em Finalizar, a aplicação só é enviada depois de alguns
+    // segundos. Dá tempo de cancelar um erro sem precisar de um "tem certeza?".
+    var envioPendente by remember { mutableStateOf<Pair<DadosAplicacao, List<Animal>>?>(null) }
+    var segundosRestantes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(envioPendente) {
+        val pendente = envioPendente ?: return@LaunchedEffect
+        for (s in SEGUNDOS_PARA_DESFAZER downTo 1) {
+            segundosRestantes = s
+            delay(1_000)
+        }
+        envioPendente = null
+        guardarUltimaAplicacao()
+        onFinalizar(pendente.first, pendente.second)
+    }
+    // voltar durante a contagem = desfazer (não sai da tela nem envia)
+    BackHandler(enabled = envioPendente != null) { envioPendente = null }
     val focoManual = remember { FocusRequester() }
+
+    // Feedback grande da última leitura (cor + som), para o peão ver/ouvir sem olhar a lista
+    var eventoLeitura by remember { mutableStateOf<EventoLeitura?>(null) }
+    var seqLeitura by remember { mutableIntStateOf(0) }
+    val tom = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
+    }
+    DisposableEffect(Unit) { onDispose { tom?.release() } }
+
+    fun anunciar(tipo: TipoLeitura, codigo: String, animal: Animal?) {
+        seqLeitura += 1
+        eventoLeitura = EventoLeitura(seqLeitura, tipo, codigo, animal)
+        runCatching {
+            tom?.startTone(
+                when (tipo) {
+                    TipoLeitura.OK -> ToneGenerator.TONE_PROP_ACK
+                    TipoLeitura.NAO_CADASTRADO -> ToneGenerator.TONE_PROP_NACK
+                    TipoLeitura.REPETIDO -> ToneGenerator.TONE_PROP_BEEP2
+                },
+                if (tipo == TipoLeitura.OK) 150 else 350
+            )
+        }
+    }
 
     // O bastão lê o RFID; digitando, vale o brinco. RFID primeiro, como nas outras telas.
     val porRfid = remember(animais) {
@@ -174,7 +267,7 @@ fun AplicacaoManejoScreen(
         porRfid[codigo.trim()] ?: porBrinco[codigo.trim().uppercase()]
 
     // durante o envio (e no resultado) a lista fica congelada
-    val bloqueado = lote.aplicando || lote.concluido
+    val bloqueado = lote.aplicando || lote.concluido || envioPendente != null
 
     fun registrarLeitura(bruto: String) {
         if (bloqueado) return
@@ -184,13 +277,15 @@ fun AplicacaoManejoScreen(
         // mesmo animal lido por RFID e depois digitado pelo brinco também conta como repetido
         val repetido = leituras.any { l ->
             l.codigo.equals(codigo, ignoreCase = true) ||
-                (animal != null && acharAnimal(l.codigo)?.id == animal.id)
+                    (animal != null && acharAnimal(l.codigo)?.id == animal.id)
         }
         if (repetido) {
             aviso = AvisoManejo("${animal?.let { "Brinco ${it.brinco}" } ?: codigo} já foi lido nesta aplicação.", erro = true)
+            anunciar(TipoLeitura.REPETIDO, codigo, animal)
             return
         }
         leituras.add(0, LeituraManejo(codigo, horaAgora()))
+        anunciar(if (animal != null) TipoLeitura.OK else TipoLeitura.NAO_CADASTRADO, codigo, animal)
         aviso = if (animal != null) {
             AvisoManejo("Brinco ${animal.brinco} adicionado.", erro = false)
         } else {
@@ -210,7 +305,7 @@ fun AplicacaoManejoScreen(
     val saldo = produto?.saldoAplicacao
     val necessario = doseValor?.times(encontrados.size)
     val semSaldo = saldo != null && necessario != null && encontrados.isNotEmpty() &&
-        necessario > saldo + 1e-9
+            necessario > saldo + 1e-9
 
     val podeFinalizar = configCompleta && encontrados.isNotEmpty() && !semSaldo && !bloqueado
 
@@ -222,7 +317,10 @@ fun AplicacaoManejoScreen(
                 titulo = "Manejo sanitário",
                 subtitulo = "Aplicação no curral",
                 aplicados = encontrados.size,
-                onVoltar = { if (!lote.aplicando) onVoltar() }
+                onVoltar = {
+                    if (envioPendente != null) envioPendente = null
+                    else if (!lote.aplicando) onVoltar()
+                }
             )
         },
         bottomBar = {
@@ -235,22 +333,67 @@ fun AplicacaoManejoScreen(
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                envioPendente?.let { (dados, alvos) ->
+                    val n = alvos.size
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SageGreen, RoundedCornerShape(14.dp))
+                            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${dados.item.nome} em $n animal${if (n == 1) "" else "is"} · enviando em ${segundosRestantes}s",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DarkGreen
+                            )
+                            val avisos = listOfNotNull(
+                                naoCadastrados.takeIf { it > 0 }?.let { "$it não cadastrado${if (it == 1) "" else "s"} ignorado${if (it == 1) "" else "s"}" },
+                                naoSincronizados.takeIf { it > 0 }?.let { "$it na fila até sincronizar" },
+                                "sem internet: fica salvo no celular".takeIf { !online }
+                            )
+                            if (avisos.isNotEmpty()) {
+                                Text(avisos.joinToString(" · "), fontSize = 12.sp, color = TextSecondary)
+                            }
+                        }
+                        TextButton(onClick = { envioPendente = null }) {
+                            Text("Desfazer", color = DarkGreen, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 if (!configCompleta) {
                     Text(
                         text = "Escolha o produto e informe a dose para poder finalizar.",
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
+                } else if (!online && podeFinalizar) {
+                    Text(
+                        text = "Sem internet: a aplicação fica salva no celular e sobe quando voltar a conexão.",
+                        fontSize = 12.sp,
+                        color = WarningText
+                    )
                 } else if (semSaldo) {
                     Text(
                         text = "Saldo insuficiente: ${encontrados.size} animais × ${doseValor!!.fmtManejo()} " +
-                            "= ${necessario!!.fmtManejo()} $unidade, e o estoque tem ${saldo!!.fmtManejo()} $unidade.",
+                                "= ${necessario!!.fmtManejo()} $unidade, e o estoque tem ${saldo!!.fmtManejo()} $unidade.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
                 Button(
-                    onClick = { confirmando = true },
+                    onClick = {
+                        if (produto != null && doseValor != null) {
+                            envioPendente = DadosAplicacao(
+                                item = produto,
+                                dosePorAnimal = doseValor,
+                                via = via,
+                                loteProduto = loteProduto.trim().ifEmpty { null }
+                            ) to encontrados.toList()
+                        }
+                    },
                     enabled = podeFinalizar,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -334,6 +477,13 @@ fun AplicacaoManejoScreen(
                                 }
                             }
 
+                            if (restaurado) {
+                                Text(
+                                    "Mantido da última aplicação. Confira o produto e a dose.",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
                             // Produto: vem do estoque cadastrado
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Produto", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
@@ -357,6 +507,13 @@ fun AplicacaoManejoScreen(
                                         fontSize = 13.sp, color = TextSecondary
                                     )
                                     else -> SeletorItem(visiveis, produto) { itemId = it.id }
+                                }
+                                if (itensDesatualizados && itens != null && erroItens == null) {
+                                    Text(
+                                        "Sem internet: usando o estoque salvo no celular. O saldo pode estar desatualizado.",
+                                        fontSize = 12.sp,
+                                        color = WarningText
+                                    )
                                 }
                                 produto?.let { i ->
                                     val partes = buildList {
@@ -429,7 +586,7 @@ fun AplicacaoManejoScreen(
                 ) {
                     StatusDoBastao(bastao)
 
-                    UltimaLeitura(ultima = lidos.firstOrNull())
+                    PainelLeitura(evento = eventoLeitura, total = encontrados.size)
 
                     // Digitar o brinco (quando não der para usar o bastão)
                     Row(
@@ -537,45 +694,6 @@ fun AplicacaoManejoScreen(
         }
     }
 
-    // ---------------------------------------------------- confirmação
-    if (confirmando && produto != null && doseValor != null) {
-        AlertDialog(
-            onDismissRequest = { confirmando = false },
-            title = { Text("Finalizar aplicação?") },
-            text = {
-                Text(
-                    "${produto.nome} (${dose.trim()} $unidade, ${via.lowercase()}) em " +
-                        "${encontrados.size} animal${if (encontrados.size == 1) "" else "is"}." +
-                        (if (naoCadastrados > 0) {
-                            "\n\n$naoCadastrados brinco${if (naoCadastrados == 1) "" else "s"} não cadastrado${if (naoCadastrados == 1) "" else "s"} será${if (naoCadastrados == 1) "" else "ão"} ignorado${if (naoCadastrados == 1) "" else "s"}."
-                        } else "") +
-                        (if (naoSincronizados > 0) {
-                            "\n\n$naoSincronizados animal${if (naoSincronizados == 1) "" else "is"} ainda não sincronizado${if (naoSincronizados == 1) "" else "s"} com a base: ${if (naoSincronizados == 1) "não será aplicado" else "não serão aplicados"} até sincronizar."
-                        } else "")
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmando = false
-                        onFinalizar(
-                            DadosAplicacao(
-                                item = produto,
-                                dosePorAnimal = doseValor,
-                                via = via,
-                                loteProduto = loteProduto.trim().ifEmpty { null }
-                            ),
-                            encontrados.toList()
-                        )
-                    }
-                ) { Text("Finalizar", color = DarkGreen, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmando = false }) { Text("Voltar") }
-            }
-        )
-    }
-
     // ---------------------------------------------------- envio e resultado
     if (lote.aplicando) {
         AlertDialog(
@@ -589,7 +707,7 @@ fun AplicacaoManejoScreen(
                     CircularProgressIndicator(Modifier.size(28.dp), color = PrimaryGreen, strokeWidth = 3.dp)
                     Column {
                         Text(
-                            "${lote.feitos + lote.falhas.size} de ${lote.total} animais",
+                            "${lote.feitos + lote.salvos + lote.falhas.size} de ${lote.total} animais",
                             fontWeight = FontWeight.Medium
                         )
                         Text("Não feche o app até terminar.", fontSize = 12.sp, color = TextSecondary)
@@ -604,8 +722,12 @@ fun AplicacaoManejoScreen(
             title = { Text("Aplicação concluída") },
             text = {
                 Text(
-                    "${produto?.nome ?: "Produto"} aplicado em ${lote.feitos} animal${if (lote.feitos == 1) "" else "is"}. " +
-                        "O estoque e a carência já foram atualizados."
+                    "${produto?.nome ?: "Produto"} aplicado em ${lote.feitos + lote.salvos} animal${if (lote.feitos + lote.salvos == 1) "" else "is"}. " +
+                            (if (lote.salvos > 0) {
+                                "${lote.salvos} ${if (lote.salvos == 1) "ficou salvo" else "ficaram salvos"} no celular e " +
+                                        "${if (lote.salvos == 1) "será enviado" else "serão enviados"} quando houver internet; " +
+                                        "o estoque e a carência são atualizados no envio."
+                            } else "O estoque e a carência já foram atualizados.")
                 )
             },
             confirmButton = {
@@ -617,7 +739,7 @@ fun AplicacaoManejoScreen(
     } else if (lote.concluido) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("Aplicado em ${lote.feitos} de ${lote.total}") },
+            title = { Text("Aplicado em ${lote.feitos + lote.salvos} de ${lote.total}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Estes ${lote.falhas.size} não foram aplicados:")
@@ -886,7 +1008,126 @@ private fun StatusDoBastao(bastao: BastaoBluetooth?) {
     }
 }
 
-/** Destaque grande do último brinco lido: fácil de conferir de longe, no curral. */
+/**
+ * Painel grande da última leitura: verde = animal certo, vermelho = não cadastrado,
+ * amarelo = já lido. Pensado para o curral (luva, sol, olhar de relance).
+ */
+@Composable
+private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
+    val fundoAlvo = when (evento?.tipo) {
+        TipoLeitura.OK -> PrimaryGreen
+        TipoLeitura.NAO_CADASTRADO -> Color(0xFFB3261E)
+        TipoLeitura.REPETIDO -> Color(0xFFF2B01E)
+        null -> SageGreen
+    }
+    val textoCor = when (evento?.tipo) {
+        TipoLeitura.REPETIDO -> Color(0xFF1E1E1E)
+        TipoLeitura.OK, TipoLeitura.NAO_CADASTRADO -> Color.White
+        null -> TextSecondary
+    }
+    val fundo by animateColorAsState(fundoAlvo, tween(180), label = "fundoLeitura")
+
+    // "pulinho" a cada leitura nova
+    val escala = remember { Animatable(1f) }
+    LaunchedEffect(evento?.seq) {
+        if (evento != null) {
+            escala.snapTo(0.93f)
+            escala.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = escala.value; scaleY = escala.value }
+            .background(fundo, RoundedCornerShape(24.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (evento == null) {
+            Text(
+                text = "Aguardando o bastão…",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = textoCor
+            )
+            Text(
+                text = "Passe o bastão no brinco ou digite abaixo.",
+                fontSize = 14.sp,
+                color = textoCor
+            )
+        } else {
+            val animal = evento.animal
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(textoCor.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = when (evento.tipo) {
+                            TipoLeitura.OK -> Icons.Outlined.Check
+                            TipoLeitura.NAO_CADASTRADO -> Icons.Outlined.Close
+                            TipoLeitura.REPETIDO -> Icons.Outlined.Info
+                        },
+                        contentDescription = null,
+                        tint = textoCor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Text(
+                    text = when (evento.tipo) {
+                        TipoLeitura.OK -> "Adicionado"
+                        TipoLeitura.NAO_CADASTRADO -> "Não cadastrado"
+                        TipoLeitura.REPETIDO -> "Já lido nesta aplicação"
+                    },
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = textoCor
+                )
+            }
+            Text(
+                text = animal?.brinco ?: evento.codigo,
+                fontSize = 44.sp,
+                lineHeight = 50.sp,
+                fontWeight = FontWeight.Bold,
+                color = textoCor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val detalhe = animal?.let {
+                listOf(it.raca, it.categoria, it.lote).filter { t -> t.isNotBlank() }.joinToString(" • ")
+            }
+            Text(
+                text = detalhe?.takeIf { it.isNotEmpty() }
+                    ?: if (animal == null) "Este código não está no rebanho — não será aplicado." else "",
+                fontSize = 15.sp,
+                color = textoCor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (animal != null && animal.remotoId == null) {
+                Text(
+                    text = "Ainda não sincronizado — a aplicação fica na fila e sobe depois.",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textoCor
+                )
+            }
+            Text(
+                text = "$total ${if (total == 1) "animal" else "animais"} na aplicação",
+                fontSize = 13.sp,
+                color = textoCor.copy(alpha = 0.85f)
+            )
+        }
+    }
+}
+
+/** (versão antiga, sem uso) Destaque do último brinco lido. */
 @Composable
 private fun UltimaLeitura(ultima: Pair<LeituraManejo, Animal?>?) {
     val erro = androidx.compose.material3.MaterialTheme.colorScheme.error

@@ -123,6 +123,14 @@ fun CadastroAnimaisScreen(
 
     // Identificação (muda a cada animal)
     var brinco by rememberSaveable { mutableStateOf("") }
+    // data de entrada: começa em hoje e o usuário pode trocar (ex.: animal comprado há dias)
+    val hojeTexto = remember {
+        SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(Date())
+    }
+    var dataEntradaTexto by rememberSaveable { mutableStateOf(hojeTexto) }
+    val dataEntradaMillis = dataEntradaTexto.toDataOrNull()
+    val dataEntradaInvalida = dataEntradaMillis == null ||
+            dataEntradaMillis > System.currentTimeMillis()
     var rfid by rememberSaveable { mutableStateOf(rfidInicial.orEmpty()) }
     var sisbov by rememberSaveable { mutableStateOf("") }
     var nome by rememberSaveable { mutableStateOf("") }
@@ -213,6 +221,7 @@ fun CadastroAnimaisScreen(
 
     val podeSalvar = brinco.isNotBlank() &&
             !brincoDuplicado &&
+            !dataEntradaInvalida &&
             rfidDonoExistente == null &&
             !pesoInvalido &&
             !matrizInvalida &&
@@ -225,9 +234,6 @@ fun CadastroAnimaisScreen(
     val lotes = lotesExistentes.limparLotes()
     val pastos = pastosExistentes.limparLotes()
 
-    val dataEntrada = remember {
-        SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(Date())
-    }
 
     fun salvar(cadastrarOutro: Boolean) {
         if (!podeSalvar) return
@@ -242,7 +248,9 @@ fun CadastroAnimaisScreen(
             origem = origem.trim().ifEmpty { null },
             pasto = pasto.trim(),
             protocoloEntrada = protocolo.trim(),
-            fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null
+            fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null,
+            // hoje = deixa a hora real; outra data = meia-noite daquele dia
+            dataEntrada = if (dataEntradaTexto == hojeTexto) null else dataEntradaMillis
         )
 
         val dataNascimento = when {
@@ -406,8 +414,8 @@ fun CadastroAnimaisScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(30.dp)
             ) {
                 if (cadastradosNaSessao > 0) {
                     item(key = "dica") { DicaCamposMantidos() }
@@ -419,10 +427,10 @@ fun CadastroAnimaisScreen(
                         Box(modifier = Modifier.focusRequester(focoBrinco)) {
                             CampoRotulado(
                                 valor = brinco,
-                                onChange = { brinco = it },
+                                onChange = { brinco = it.filter { c -> c.isDigit() } },
                                 rotulo = "Brinco *",
                                 placeholder = "Número de identificação",
-                                capitalizacao = KeyboardCapitalization.Characters,
+                                teclado = KeyboardType.Number,
                                 isError = brincoDuplicado,
                                 ajuda = if (brincoDuplicado) "Este brinco já está cadastrado." else null,
                                 imeAction = ImeAction.Next
@@ -437,7 +445,7 @@ fun CadastroAnimaisScreen(
                             imeAction = ImeAction.Next
                         )
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CampoRotulado(
                                 valor = rfid,
                                 onChange = { rfid = it },
@@ -470,10 +478,10 @@ fun CadastroAnimaisScreen(
                 // CARACTERÍSTICAS
                 item(key = "caracteristicas") {
                     SecaoFormulario("Características") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 "Sexo *",
-                                fontSize = 13.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = TextPrimary
                             )
@@ -506,7 +514,7 @@ fun CadastroAnimaisScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             SelecaoDropdown(
                                 valor = categoria,
                                 onChange = { categoria = it },
@@ -531,7 +539,7 @@ fun CadastroAnimaisScreen(
                         }
 
                         // Data de nascimento: entra como data ou como idade, como no site
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 "Data de nascimento",
                                 fontSize = 13.sp,
@@ -589,7 +597,7 @@ fun CadastroAnimaisScreen(
                 // MANEJO
                 item(key = "manejo") {
                     SecaoFormulario("Manejo") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             SelecaoDropdown(
                                 valor = lote,
                                 onChange = { lote = it },
@@ -613,7 +621,7 @@ fun CadastroAnimaisScreen(
                             )
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = "Origem",
                                 fontSize = 13.sp,
@@ -668,10 +676,17 @@ fun CadastroAnimaisScreen(
                             }
                         }
 
-                        CampoSomenteLeitura(
+                        CampoData(
+                            valor = dataEntradaTexto,
+                            onChange = { dataEntradaTexto = it },
                             rotulo = "Data de entrada",
-                            valor = dataEntrada,
-                            icone = Icons.Outlined.CalendarToday
+                            isError = dataEntradaInvalida,
+                            ajuda = if (dataEntradaInvalida) {
+                                "Use o formato dd/mm/aaaa, sem data futura."
+                            } else {
+                                "Por padrão é hoje. Toque no calendário para mudar."
+                            },
+                            imeAction = ImeAction.Next
                         )
 
                         CampoRotulado(
@@ -704,7 +719,7 @@ fun CadastroAnimaisScreen(
                 // GENEALOGIA
                 item(key = "genealogia") {
                     SecaoFormulario("Genealogia") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CampoRotulado(
                                 valor = matriz,
                                 onChange = { matriz = it },
@@ -766,7 +781,7 @@ private fun SecaoFormulario(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         if (comDivisor) {
             HorizontalDivider(color = Border, thickness = 1.dp)
@@ -774,7 +789,7 @@ private fun SecaoFormulario(
 
         Text(
             text = titulo.uppercase(),
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp,
             color = DarkGreen
@@ -857,16 +872,16 @@ private fun BarraAcoesCadastro(
         HorizontalDivider(color = Border, thickness = 1.dp)
 
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
                 onClick = onSalvarEContinuar,
                 enabled = podeSalvar,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(10.dp),
+                    .height(56.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, if (podeSalvar) DarkGreen else Border)
             ) {
                 if (salvando) {
@@ -885,6 +900,7 @@ private fun BarraAcoesCadastro(
                     Text(
                         "Salvar e cadastrar outro",
                         color = if (podeSalvar) DarkGreen else TextSecondary,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -899,11 +915,11 @@ private fun BarraAcoesCadastro(
                     enabled = !salvando,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
+                        .height(56.dp),
+                    shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, Border)
                 ) {
-                    Text("Cancelar", color = TextSecondary)
+                    Text("Cancelar", color = TextSecondary, fontSize = 16.sp)
                 }
 
                 Button(
@@ -911,11 +927,11 @@ private fun BarraAcoesCadastro(
                     enabled = podeSalvar,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
+                        .height(56.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = DarkGreen)
                 ) {
-                    Text("Cadastrar", fontWeight = FontWeight.SemiBold, color = Surface)
+                    Text("Cadastrar", fontWeight = FontWeight.SemiBold, color = Surface, fontSize = 16.sp)
                 }
             }
         }
@@ -953,7 +969,7 @@ private fun BannerAviso(aviso: Aviso, onFechar: () -> Unit) {
         Text(
             text = aviso.texto,
             modifier = Modifier.weight(1f),
-            fontSize = 13.5.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = cor,
             maxLines = 2,
@@ -994,7 +1010,7 @@ private fun DicaCamposMantidos() {
         )
         Text(
             text = "Raça, sexo, categoria, lote, pasto, origem e protocolo ficam mantidos para o próximo animal.",
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             color = DarkGreen,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

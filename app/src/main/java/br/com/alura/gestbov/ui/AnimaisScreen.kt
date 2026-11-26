@@ -94,6 +94,9 @@ private enum class FiltroSexo { TODOS, MACHOS, FEMEAS }
 /** Chave interna do filtro de lote usada para animais sem lote. */
 private const val SEM_LOTE = "\u0000sem_lote"
 
+/** Janela do filtro "sem pesagem recente". */
+private const val DIAS_SEM_PESAGEM = 30
+
 /**
  * Lista de animais no estilo da tabela do site: cabeçalho de colunas fixo,
  * linhas com situação/peso e rodapé "Exibindo 1 a X de Y registros".
@@ -111,13 +114,17 @@ fun AnimaisScreen(
     bastao: BastaoBluetooth? = null,
     onCadastrarComRfid: (String) -> Unit = {},
     /** Animais em carência (id na base -> data final). Vazio = não mostra o selo. */
-    carencias: Map<String, String> = emptyMap()
+    carencias: Map<String, String> = emptyMap(),
+    /** Última pesagem de cada animal (brinco em minúsculas -> data em millis). */
+    ultimaPesagem: Map<String, Long> = emptyMap()
 ) {
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
     var filtroCategoria by rememberSaveable { mutableStateOf("") }
     var filtroPasto by rememberSaveable { mutableStateOf("") }
     var loteSelecionado by rememberSaveable { mutableStateOf("") }
+    var soEmCarencia by rememberSaveable { mutableStateOf(false) }
+    var soSemPesagem by rememberSaveable { mutableStateOf(false) }
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
 
     // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
@@ -156,7 +163,20 @@ fun AnimaisScreen(
 
     val pastosExistentes = pastosDisponiveis
 
-    val filtrados = remember(animais, busca, filtro, filtroCategoria, filtroPasto, loteSelecionado) {
+    // "sem pesagem recente": nenhuma pesagem nos últimos DIAS_SEM_PESAGEM dias (ou nunca pesado)
+    val limitePesagem = remember(animais) {
+        System.currentTimeMillis() - DIAS_SEM_PESAGEM * 24L * 60 * 60 * 1000
+    }
+    fun emCarencia(a: Animal) = a.remotoId?.let { it in carencias } == true
+    fun semPesagemRecente(a: Animal) =
+        (ultimaPesagem[a.brinco.trim().lowercase()] ?: Long.MIN_VALUE) < limitePesagem
+    val qtdEmCarencia = remember(animais, carencias) { animais.count { emCarencia(it) } }
+    val qtdSemPesagem = remember(animais, ultimaPesagem, limitePesagem) { animais.count { semPesagemRecente(it) } }
+
+    val filtrados = remember(
+        animais, busca, filtro, filtroCategoria, filtroPasto, loteSelecionado,
+        soEmCarencia, soSemPesagem, carencias, ultimaPesagem, limitePesagem
+    ) {
         val termo = busca.trim()
         animais.filter { a ->
             val passaSexo = when (filtro) {
@@ -183,7 +203,11 @@ fun AnimaisScreen(
                     a.pasto.contains(termo, ignoreCase = true) ||
                     a.origem?.contains(termo, ignoreCase = true) == true
 
-            passaSexo && passaCategoria && passaPasto && passaLote && passaBusca
+            val passaCarencia = !soEmCarencia || emCarencia(a)
+            val passaPesagem = !soSemPesagem || semPesagemRecente(a)
+
+            passaSexo && passaCategoria && passaPasto && passaLote && passaBusca &&
+                    passaCarencia && passaPesagem
         }
     }
 
@@ -336,6 +360,45 @@ fun AnimaisScreen(
                                         pastosDisponiveis.map { it to it }),
                                 onSelecionar = { filtroPasto = it }
                             )
+                        }
+
+                        // Atalhos de manejo: o que precisa de atenção hoje
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ChipLote(
+                                nome = "Em carência",
+                                contagem = qtdEmCarencia,
+                                selecionado = soEmCarencia,
+                                onClick = { soEmCarencia = !soEmCarencia }
+                            )
+                            ChipLote(
+                                nome = "Sem pesagem há $DIAS_SEM_PESAGEM+ dias",
+                                contagem = qtdSemPesagem,
+                                selecionado = soSemPesagem,
+                                onClick = { soSemPesagem = !soSemPesagem }
+                            )
+                        }
+
+                        val filtrando = busca.isNotEmpty() || filtro != FiltroSexo.TODOS ||
+                                filtroCategoria.isNotEmpty() || filtroPasto.isNotEmpty() ||
+                                loteSelecionado.isNotEmpty() || soEmCarencia || soSemPesagem
+                        if (filtrando) {
+                            TextButton(
+                                onClick = {
+                                    busca = ""
+                                    filtro = FiltroSexo.TODOS
+                                    filtroCategoria = ""
+                                    filtroPasto = ""
+                                    loteSelecionado = ""
+                                    soEmCarencia = false
+                                    soSemPesagem = false
+                                }
+                            ) {
+                                Text("Limpar filtros", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                            }
                         }
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

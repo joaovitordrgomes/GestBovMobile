@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Animal::class, Lote::class, Evento::class, Fornecedor::class],
-    version = 8,
+    entities = [Animal::class, Lote::class, Evento::class, Fornecedor::class, AplicacaoPendente::class],
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +17,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun loteDao(): LoteDao
     abstract fun eventoDao(): EventoDao
     abstract fun fornecedorDao(): FornecedorDao
+    abstract fun aplicacaoPendenteDao(): AplicacaoPendenteDao
 
     companion object {
         @Volatile
@@ -104,7 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_eventos_fazendaId_dataHora " +
-                        "ON eventos(fazendaId, dataHora)"
+                            "ON eventos(fazendaId, dataHora)"
                 )
             }
         }
@@ -143,6 +144,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v8 -> v9: fila de aplicações de manejo feitas sem internet. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS aplicacoes_pendentes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        fazendaId TEXT NOT NULL,
+                        animalId INTEGER NOT NULL,
+                        brinco TEXT NOT NULL,
+                        itemId TEXT NOT NULL,
+                        itemNome TEXT NOT NULL,
+                        dose REAL NOT NULL,
+                        dataMillis INTEGER NOT NULL,
+                        observacao TEXT NOT NULL,
+                        criadoEm INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_aplicacoes_pendentes_fazendaId " +
+                            "ON aplicacoes_pendentes(fazendaId)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -153,7 +180,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Migrações registradas preservam os dados do usuário.
                     // O fallback (drop) só entra se faltar caminho — ex.: v1 -> v4,
                     // esquema antigo de antes das migrações existirem.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

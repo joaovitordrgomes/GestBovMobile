@@ -2,6 +2,7 @@ package br.com.alura.gestbov.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -211,22 +212,23 @@ fun CampoRotulado(
     isError: Boolean = false,
     ajuda: String? = null
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = rotulo,
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary
         )
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = placeholder?.let { { Text(it) } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+            placeholder = placeholder?.let { { Text(it, fontSize = 16.sp) } },
             singleLine = singleLine,
             minLines = minLines,
             isError = isError,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(
                 keyboardType = teclado,
                 capitalization = capitalizacao,
@@ -238,7 +240,7 @@ fun CampoRotulado(
         if (ajuda != null) {
             Text(
                 text = ajuda,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
             )
         }
@@ -265,11 +267,11 @@ fun CampoData(
 ) {
     var mostrarPicker by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (mostrarRotulo) {
             Text(
                 text = rotulo,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = TextPrimary
             )
@@ -277,11 +279,12 @@ fun CampoData(
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(placeholder) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+            placeholder = { Text(placeholder, fontSize = 16.sp) },
             singleLine = true,
             isError = isError,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(14.dp),
             trailingIcon = if (comPicker) {
                 {
                     IconButton(onClick = { mostrarPicker = true }) {
@@ -350,7 +353,8 @@ fun ChipsSugestao(
             FilterChip(
                 selected = selecionado.trim().equals(opcao, ignoreCase = true),
                 onClick = { onSelecionar(opcao) },
-                label = { Text(opcao) },
+                modifier = Modifier.heightIn(min = 44.dp),
+                label = { Text(opcao, fontSize = 15.sp) },
                 colors = chipColors()
             )
         }
@@ -368,8 +372,8 @@ fun ChipOpcao(
     FilterChip(
         selected = selecionado,
         onClick = onClick,
-        label = { Text(texto) },
-        modifier = modifier,
+        label = { Text(texto, fontSize = 15.sp) },
+        modifier = modifier.heightIn(min = 44.dp),
         colors = chipColors()
     )
 }
@@ -448,10 +452,10 @@ fun SelecaoDropdown(
 ) {
     var expandido by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = rotulo,
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary
         )
@@ -459,10 +463,11 @@ fun SelecaoDropdown(
             OutlinedTextField(
                 value = valor,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(placeholder) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+                placeholder = { Text(placeholder, fontSize = 16.sp) },
                 singleLine = true,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(14.dp),
                 trailingIcon = {
                     IconButton(onClick = { expandido = !expandido }) {
                         Icon(
@@ -487,7 +492,7 @@ fun SelecaoDropdown(
             ) {
                 if (limparLabel != null) {
                     DropdownMenuItem(
-                        text = { Text(limparLabel) },
+                        text = { Text(limparLabel, fontSize = 16.sp) },
                         onClick = {
                             onChange("")
                             expandido = false
@@ -504,6 +509,7 @@ fun SelecaoDropdown(
                                 Text(
                                     text = opcao,
                                     modifier = Modifier.weight(1f),
+                                    fontSize = 16.sp,
                                     maxLines = 1
                                 )
                                 if (opcao.equals(valor.trim(), ignoreCase = true)) {

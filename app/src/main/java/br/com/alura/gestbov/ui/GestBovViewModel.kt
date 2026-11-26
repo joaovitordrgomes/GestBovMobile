@@ -3,6 +3,13 @@ package br.com.alura.gestbov.ui
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
+import android.net.ConnectivityManager
+import br.com.alura.gestbov.data.AplicacaoPendente
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.flow.combine
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -72,7 +79,9 @@ data class EstadoLoteAplicacao(
     val concluido: Boolean = false,
     val total: Int = 0,
     val feitos: Int = 0,
-    val falhas: List<FalhaAplicacao> = emptyList()
+    val falhas: List<FalhaAplicacao> = emptyList(),
+    /** Aplicações guardadas no aparelho (sem internet) que sobem na sincronização. */
+    val salvos: Int = 0
 )
 
 /** Dados repetidos em todos os animais de um cadastro em lote. */
@@ -85,7 +94,9 @@ data class DadosComuns(
     val pasto: String = "",
     val protocoloEntrada: String = "",
     /** Fornecedor (local) escolhido quando a origem é compra. */
-    val fornecedorId: Long? = null
+    val fornecedorId: Long? = null,
+    /** Data de entrada (meia-noite local, em ms). null = agora. */
+    val dataEntrada: Long? = null
 )
 
 data class ItemBrinco(
@@ -165,6 +176,16 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     // Preferência própria da sincronia (o logout não limpa ela).
     private val prefsSync = app.getSharedPreferences("gestbov_sync", Context.MODE_PRIVATE)
     private var sincronizando = false
+
+    private val _enviando = MutableStateFlow(false)
+
+    /** true enquanto a sincronização está rodando (a faixa mostra "Enviando…"). */
+    val enviando: StateFlow<Boolean> = _enviando.asStateFlow()
+
+    private val _erroEnvio = MutableStateFlow<String?>(null)
+
+    /** Por que um animal não subiu na última sincronização (null = nenhum problema). */
+    val erroEnvio: StateFlow<String?> = _erroEnvio.asStateFlow()
     private var cacheLotes: List<LoteDto>? = null
     private var cachePastos: List<PastoDto>? = null
     private var cacheParceiros: List<ParceiroRemoto>? = null
@@ -178,6 +199,68 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             else db.animalDao().observar(fazendaId)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ------------------------------------------------------------ conexão
+
+    /**
+     * Animais gravados só no aparelho, esperando internet para subir
+     * (os que ainda não têm id na base).
+     */
+    val pendentesAnimais: StateFlow<Int> = animais
+        .map { lista -> lista.count { it.remotoId == null } }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Aplicações de manejo feitas sem internet, na fila para subir. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendentesAplicacoes: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.aplicacaoPendenteDao().contar(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Tudo que está só no aparelho esperando a base. */
+    val pendentes: StateFlow<Int> = combine(pendentesAnimais, pendentesAplicacoes) { a, b -> a + b }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    private val conectividade: ConnectivityManager? =
+        app.getSystemService(ConnectivityManager::class.java)
+
+    private val _online = MutableStateFlow(true)
+
+    /** false = aparelho sem internet. Sem a permissão de rede, assume true (não mostra falso aviso). */
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    private val redeCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val estavaOffline = !_online.value
+            _online.value = true
+            // voltou a internet: sobe o que ficou no aparelho
+            if (estavaOffline && pendentes.value > 0) sincronizar()
+        }
+
+        override fun onLost(network: Network) {
+            _online.value = false
+        }
+    }
+
+    init {
+        try {
+            val cm = conectividade
+            if (cm != null) {
+                cm.registerDefaultNetworkCallback(redeCallback)
+                _online.value = cm.getNetworkCapabilities(cm.activeNetwork)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            }
+        } catch (e: Exception) {
+            // sem ACCESS_NETWORK_STATE (ou sem rede monitorável): não mostra aviso falso
+            Log.w(TAG, "Não consegui monitorar a conexão: $e")
+            _online.value = true
+        }
+    }
 
     /** Fornecedores da fazenda (os do site entram na sincronização). */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -378,7 +461,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             lista += evento(
                 TipoEvento.PESAGEM, novo.brinco, "Pesagem registrada",
                 "${peso.pesoTexto()} kg" +
-                    (original.pesoAtual?.let { " (antes: ${it.pesoTexto()} kg)" } ?: "")
+                        (original.pesoAtual?.let { " (antes: ${it.pesoTexto()} kg)" } ?: "")
             )
         }
         return lista.filterNotNull()
@@ -612,7 +695,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     pasto = comuns.pasto,
                     protocoloEntrada = comuns.protocoloEntrada,
                     observacoes = item.observacoes.orEmpty(),
-                    dataNascimento = item.dataNascimento
+                    dataNascimento = item.dataNascimento,
+                    criadoEm = comuns.dataEntrada ?: System.currentTimeMillis()
                 )
 
                 try {
@@ -841,15 +925,57 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     /** Produtos aplicáveis do estoque (medicamento, vacina, vermífugo). */
     private var itensCache: Map<String, ItemSanitario> = emptyMap()
 
+    private val gson = Gson()
+
+    /** true = a lista de produtos veio do aparelho (sem internet): o saldo pode estar defasado. */
+    private val _itensDesatualizados = MutableStateFlow(false)
+    val itensDesatualizados: StateFlow<Boolean> = _itensDesatualizados.asStateFlow()
+
+    private fun salvarItensCache(fazendaId: String, itens: List<ItemSanitario>) {
+        prefsSync.edit().putString("itens_sanitarios_$fazendaId", gson.toJson(itens)).apply()
+    }
+
+    private fun lerItensCache(fazendaId: String): List<ItemSanitario> =
+        runCatching {
+            gson.fromJson<List<ItemSanitario>>(
+                prefsSync.getString("itens_sanitarios_$fazendaId", null),
+                object : TypeToken<List<ItemSanitario>>() {}.type
+            )
+        }.getOrNull().orEmpty()
+
+    /** Aplicou sem internet: abate do saldo guardado, para o próximo lote já contar com isso. */
+    private fun descontarSaldoCache(fazendaId: String, itemId: String, dose: Double) {
+        val atual = lerItensCache(fazendaId)
+        if (atual.isEmpty()) return
+        val novo = atual.map {
+            val saldo = it.saldoAplicacao
+            if (it.id == itemId && saldo != null) it.copy(saldoAplicacao = (saldo - dose).coerceAtLeast(0.0)) else it
+        }
+        salvarItensCache(fazendaId, novo)
+        itensCache = novo.associateBy { it.id }
+    }
+
     fun carregarItensSanitarios(onResultado: (Result<List<ItemSanitario>>) -> Unit) {
+        val fazendaId = _sessao.value?.fazendaId
         viewModelScope.launch {
             val r = try {
-                Result.success(api.listarItensEstoque().paraItensSanitarios())
-                    .also { ok -> itensCache = ok.getOrThrow().associateBy { it.id } }
+                val lista = api.listarItensEstoque().paraItensSanitarios()
+                itensCache = lista.associateBy { it.id }
+                if (fazendaId != null) salvarItensCache(fazendaId, lista)
+                _itensDesatualizados.value = false
+                Result.success(lista)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Result.failure(e)
+                // sem internet: usa o estoque da última vez que carregou (permite aplicar offline)
+                val guardado = fazendaId?.let { lerItensCache(it) }.orEmpty()
+                if (guardado.isNotEmpty()) {
+                    itensCache = guardado.associateBy { it.id }
+                    _itensDesatualizados.value = true
+                    Result.success(guardado)
+                } else {
+                    Result.failure(e)
+                }
             }
             onResultado(r)
         }
@@ -947,7 +1073,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun executarLote(dados: DadosAplicacao, animais: List<Animal>) {
-        val data = System.currentTimeMillis().paraDataApi()
+        val agora = System.currentTimeMillis()
+        val data = agora.paraDataApi()
         // a base não tem campo de via/lote do produto: vão na observação
         val observacao = listOfNotNull(
             "Via: ${dados.via}",
@@ -959,13 +1086,15 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         jobLote = viewModelScope.launch {
             val falhas = mutableListOf<FalhaAplicacao>()
             var feitos = 0
-            for ((indice, animal) in animais.withIndex()) {
+            var salvos = 0
+            // sem internet (ou rede que caiu no meio): o resto vai para a fila do aparelho
+            var semRede = !_online.value
+            for (animal in animais) {
                 val remotoId = animal.remotoId
-                if (remotoId == null) {
-                    falhas += FalhaAplicacao(
-                        animal.id, animal.brinco,
-                        "Ainda não subiu para a base. Sincronize com internet."
-                    )
+                if (remotoId == null || semRede) {
+                    // offline, ou animal que ainda só existe no aparelho: guarda e sobe depois
+                    if (guardarAplicacao(animal, dados, observacao, agora)) salvos++
+                    else falhas += FalhaAplicacao(animal.id, animal.brinco, "Não foi possível salvar no aparelho.")
                 } else {
                     try {
                         api.criarAplicacao(
@@ -999,26 +1128,127 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                             e.mensagemDaApi() ?: "A base recusou (erro ${e.code()})."
                         )
                     } catch (_: Exception) {
-                        // sem rede: não adianta insistir nos próximos, todos ficam pendentes
-                        for (resto in animais.drop(indice)) {
-                            falhas += FalhaAplicacao(
-                                resto.id, resto.brinco,
-                                "Sem conexão com a base. Nada foi registrado."
-                            )
-                        }
-                        break
+                        // a rede caiu: este e os próximos ficam na fila do aparelho
+                        semRede = true
+                        if (guardarAplicacao(animal, dados, observacao, agora)) salvos++
+                        else falhas += FalhaAplicacao(animal.id, animal.brinco, "Sem conexão com a base.")
                     }
                 }
-                _lote.value = _lote.value.copy(feitos = feitos, falhas = falhas.toList())
+                _lote.value = _lote.value.copy(feitos = feitos, salvos = salvos, falhas = falhas.toList())
             }
             _lote.value = EstadoLoteAplicacao(
                 aplicando = false,
                 concluido = true,
                 total = animais.size,
                 feitos = feitos,
-                falhas = falhas.toList()
+                falhas = falhas.toList(),
+                salvos = salvos
             )
         }
+    }
+
+    /**
+     * Guarda a aplicação na fila do aparelho (sem internet). Já entra no histórico e na
+     * carência como se tivesse subido; o estoque só baixa na base quando ela for enviada.
+     * Devolve false se não deu para gravar.
+     */
+    private suspend fun guardarAplicacao(
+        animal: Animal,
+        dados: DadosAplicacao,
+        observacao: String,
+        quando: Long
+    ): Boolean {
+        val fazendaId = _sessao.value?.fazendaId ?: return false
+        return try {
+            db.aplicacaoPendenteDao().inserir(
+                AplicacaoPendente(
+                    fazendaId = fazendaId,
+                    animalId = animal.id,
+                    brinco = animal.brinco,
+                    itemId = dados.item.id,
+                    itemNome = dados.item.nome,
+                    dose = dados.dosePorAnimal,
+                    dataMillis = quando,
+                    observacao = observacao
+                )
+            )
+            registrarEventos(
+                listOfNotNull(
+                    evento(
+                        TipoEvento.APLICACAO, animal.brinco,
+                        "Aplicação de ${dados.item.nome}",
+                        listOfNotNull(
+                            "${dados.dosePorAnimal.pesoTexto()} ${dados.item.unidadeAplicacao}".trim(),
+                            dados.via,
+                            dados.loteProduto?.let { "Lote do produto $it" },
+                            "aguardando envio"
+                        ).joinToString(" · ")
+                    )
+                )
+            )
+            val dias = dados.item.carenciaDias ?: 0
+            val remotoId = animal.remotoId
+            if (dias > 0 && remotoId != null) {
+                val fim = Calendar.getInstance().apply { timeInMillis = quando; add(Calendar.DAY_OF_YEAR, dias) }
+                registrarCarencia(remotoId, emCarencia = null, ate = fim.timeInMillis.paraDataApi())
+            }
+            descontarSaldoCache(fazendaId, dados.item.id, dados.dosePorAnimal)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Não consegui guardar a aplicação de ${animal.brinco}: $e")
+            false
+        }
+    }
+
+    /**
+     * Sobe as aplicações feitas offline, da mais antiga para a mais nova, com a data
+     * original. Rede ou base fora do ar: para e tenta na próxima sincronização.
+     * A base recusar (animal excluído, produto sem saldo...) é definitivo: sai da fila e
+     * o motivo aparece no histórico.
+     */
+    private suspend fun enviarAplicacoesPendentes(fazendaId: String) {
+        val fila = db.aplicacaoPendenteDao()
+        for (p in fila.listar(fazendaId)) {
+            val animal = db.animalDao().porId(p.animalId)
+            if (animal == null || animal.fazendaId != fazendaId) {
+                recusarAplicacao(p, "o animal não está mais no rebanho")
+                continue
+            }
+            val remotoId = animal.remotoId ?: continue // ainda sobe o cadastro; fica para depois
+            try {
+                api.criarAplicacao(
+                    remotoId,
+                    CriarAplicacaoRequest(p.itemId, p.dose, p.dataMillis.paraDataApi(), p.observacao.ifBlank { null })
+                ).garantirSucesso()
+                fila.excluir(p.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                val c = e.code()
+                if (c in 400..499 && c != 401 && c != 408 && c != 429) {
+                    recusarAplicacao(p, e.mensagemDaApi() ?: "erro $c")
+                } else {
+                    return
+                }
+            } catch (_: Exception) {
+                return
+            }
+        }
+    }
+
+    private suspend fun recusarAplicacao(p: AplicacaoPendente, motivo: String) {
+        db.aplicacaoPendenteDao().excluir(p.id)
+        registrarEventos(
+            listOfNotNull(
+                evento(
+                    TipoEvento.APLICACAO, p.brinco,
+                    "Aplicação NÃO registrada: ${p.itemNome}",
+                    "A base recusou o envio ($motivo)."
+                )
+            )
+        )
     }
 
     // ------------------------------------------------------- rotinas internas
@@ -1033,6 +1263,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         if (sincronizando) return
         viewModelScope.launch {
             sincronizando = true
+            _enviando.value = true
             try {
                 val dao = db.animalDao()
 
@@ -1084,16 +1315,39 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 registrarEventos(saidas)
 
                 // 4) cadastros feitos offline: sobem agora
+                var erroEnvio: String? = null
                 for (pendente in dao.listar(fazendaId).filter { it.remotoId == null }) {
                     try {
                         val criado = criarNoBanco(pendente)
                         if (criado?.id != null) {
                             dao.atualizar(pendente.copy(remotoId = criado.id))
+                        } else {
+                            erroEnvio = erroEnvio
+                                ?: "Brinco ${pendente.brinco}: a base criou o animal mas não devolveu o cadastro."
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: HttpException) {
+                        // 409 = o brinco já existe na base: só vincula o id em vez de ficar preso na fila
+                        val existente = if (e.code() == 409) {
+                            runCatching { api.buscarPorCodigo(pendente.brinco).firstOrNull() }.getOrNull()
+                        } else null
+                        if (existente?.id != null) {
+                            dao.atualizar(pendente.copy(remotoId = existente.id))
+                        } else {
+                            Log.w(TAG, "Envio de ${pendente.brinco} recusado (HTTP ${e.code()}): ${e.mensagemDaApi()}")
+                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: " + if (e.code() == 409) {
+                                "já existe na base (talvez vendido ou inativo) e não deu para vincular."
+                            } else {
+                                e.mensagemDaApi() ?: "a base recusou o cadastro (erro ${e.code()})."
+                            }
                         }
                     } catch (_: Exception) {
-                        // continua local; tenta de novo na próxima sincronização
+                        // sem rede: continua local; tenta de novo na próxima sincronização
                     }
                 }
+                _erroEnvio.value = erroEnvio
+                enviarAplicacoesPendentes(fazendaId)
                 sincronizarHistorico(remotos)
             } catch (e: CancellationException) {
                 throw e
@@ -1101,6 +1355,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 // sem rede / base dormindo: o aparelho mantém o cache atual
             } finally {
                 sincronizando = false
+                _enviando.value = false
             }
         }
     }
@@ -1193,6 +1448,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        runCatching { conectividade?.unregisterNetworkCallback(redeCallback) }
         // viewModelScope já é cancelado, mas o socket precisa ser fechado à mão
         bastao.desconectar(esquecer = false)
     }

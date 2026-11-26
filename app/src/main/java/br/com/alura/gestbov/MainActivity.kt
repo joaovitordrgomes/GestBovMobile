@@ -14,6 +14,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalDensity
+import br.com.alura.gestbov.ui.FaixaConexao
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +63,7 @@ import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +82,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.ui.AnimaisScreen
 import br.com.alura.gestbov.ui.AplicacaoManejoScreen
 import br.com.alura.gestbov.ui.CadastroAnimaisScreen
@@ -140,142 +148,188 @@ class MainActivity : ComponentActivity() {
                     if (usuario != null) viewModel.bastao.conectarSalvo()
                 }
 
-                when {
-                    !splashMinimoConcluido || !pronto -> SplashGestBovScreen()
+                val online by viewModel.online.collectAsState()
+                val pendentes by viewModel.pendentes.collectAsState()
+                val pendentesAnimais by viewModel.pendentesAnimais.collectAsState()
+                val pendentesAplicacoes by viewModel.pendentesAplicacoes.collectAsState()
+                val enviando by viewModel.enviando.collectAsState()
+                val erroEnvio by viewModel.erroEnvio.collectAsState()
+                // com o teclado aberto a faixa sai da frente
+                val tecladoAberto = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
+                        (!online || pendentes > 0) && !tecladoAberto
 
-                    usuario == null -> LoginScreen(
-                        erroLogin = erroLogin,
-                        carregando = carregando,
-                        onLoginClick = viewModel::login,
-                        onCampoEditado = viewModel::limparErro
-                    )
-
-                    else -> when (tela) {
-                        Tela.INICIAL -> TelaInicialScreen(
-                            nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
-                                ?: usuario.email.substringBefore('@'))
-                                .substringBefore(' '),
-                            onAbrirAnimais = { tela = Tela.ANIMAIS },
-                            onAbrirManejo = { tela = Tela.MANEJO },
-                            onAbrirHistorico = { tela = Tela.HISTORICO },
-                            onSair = viewModel::logout
-                        )
-
-                        Tela.MANEJO -> {
-                            val lote by viewModel.lote.collectAsState()
-                            // Não sai no meio do envio (a aplicação segue no ViewModel, mas
-                            // o resultado precisa ser visto)
-                            BackHandler { if (!lote.aplicando) tela = Tela.INICIAL }
-                            // Ao abrir: puxa o rebanho para ter os animais atualizados
-                            LaunchedEffect(Unit) { viewModel.sincronizar() }
-                            AplicacaoManejoScreen(
-                                animais = animais,
-                                bastao = viewModel.bastao,
-                                // produtos já cadastrados no estoque (mesma fonte da ficha)
-                                onCarregarItens = viewModel::carregarItensSanitarios,
-                                lote = lote,
-                                onFinalizar = viewModel::aplicarEmLote,
-                                onTentarNovamente = viewModel::tentarNovamenteLote,
-                                onFecharLote = viewModel::fecharLote,
-                                onConcluir = {
-                                    viewModel.fecharLote()
-                                    tela = Tela.INICIAL
-                                },
-                                onVoltar = { tela = Tela.INICIAL }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            // a faixa já ocupa a área dos botões do sistema: a tela não repete esse espaço
+                            .then(
+                                if (mostrarFaixa) Modifier.consumeWindowInsets(WindowInsets.navigationBars)
+                                else Modifier
                             )
-                        }
+                    ) {
+                        when {
+                            !splashMinimoConcluido || !pronto -> SplashGestBovScreen()
 
-                        Tela.HISTORICO -> {
-                            BackHandler { tela = Tela.INICIAL }
-                            val eventos by viewModel.eventos.collectAsState()
-                            HistoricoScreen(
-                                eventos = eventos,
-                                onVoltar = { tela = Tela.INICIAL }
+                            usuario == null -> LoginScreen(
+                                erroLogin = erroLogin,
+                                carregando = carregando,
+                                onLoginClick = viewModel::login,
+                                onCampoEditado = viewModel::limparErro
                             )
-                        }
 
-                        Tela.ANIMAIS -> {
-                            BackHandler { tela = Tela.INICIAL }
-                            // Ao abrir a lista: puxa o rebanho da fazenda no banco.
-                            LaunchedEffect(Unit) { viewModel.sincronizar() }
-                            AnimaisScreen(
-                                animais = animais,
-                                onVoltar = { tela = Tela.INICIAL },
-                                onCadastrar = { rfidNovo = null; tela = Tela.CADASTRO },
-                                onAbrirFicha = { fichaId = it.id; tela = Tela.FICHA },
-                                nomeFazenda = usuario.fazenda?.nome,
-                                bastao = viewModel.bastao,
-                                onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
-                                carencias = carencias
-                            )
-                        }
-
-                        Tela.FICHA -> {
-                            BackHandler { tela = Tela.ANIMAIS }
-                            val animal = animais.firstOrNull { it.id == fichaId }
-                            if (animal == null) {
-                                // excluído ou removido na sincronia: volta para a lista
-                                // (lista vazia = ainda carregando do Room; espera)
-                                LaunchedEffect(animais) {
-                                    if (animais.isNotEmpty()) tela = Tela.ANIMAIS
-                                }
-                                Box(Modifier.fillMaxSize().background(Background))
-                            } else {
-                                FichaScreen(
-                                    animal = animal,
-                                    ficha = ficha.takeIf { it.animalId == animal.id }
-                                        ?: FichaSanitaria(animalId = animal.id, carregando = true),
-                                    animais = animais,
-                                    lotesExistentes = animais.map { it.lote }
-                                        .filter { it.isNotBlank() }.distinct().sorted(),
-                                    pastosExistentes = animais.map { it.pasto }
-                                        .filter { it.isNotBlank() }.distinct().sorted(),
-                                    onVoltar = { tela = Tela.ANIMAIS },
-                                    onRecarregar = { viewModel.carregarFicha(animal) },
-                                    onSalvarEdicao = viewModel::salvarEdicao,
-                                    onExcluir = viewModel::excluirAnimal,
-                                    onCarregarItens = viewModel::carregarItensSanitarios,
-                                    onAplicar = { itemId, dose, data, obs, resultado ->
-                                        viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
-                                    },
-                                    onAbrirOutro = { fichaId = it.id },
-                                    onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
-                                    bastao = viewModel.bastao
+                            else -> when (tela) {
+                                Tela.INICIAL -> TelaInicialScreen(
+                                    nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
+                                        ?: usuario.email.substringBefore('@'))
+                                        .substringBefore(' '),
+                                    onAbrirAnimais = { tela = Tela.ANIMAIS },
+                                    onAbrirManejo = { tela = Tela.MANEJO },
+                                    onAbrirHistorico = { tela = Tela.HISTORICO },
+                                    onSair = viewModel::logout
                                 )
+
+                                Tela.MANEJO -> {
+                                    val lote by viewModel.lote.collectAsState()
+                                    val itensDesatualizados by viewModel.itensDesatualizados.collectAsState()
+                                    // Não sai no meio do envio (a aplicação segue no ViewModel, mas
+                                    // o resultado precisa ser visto)
+                                    BackHandler { if (!lote.aplicando) tela = Tela.INICIAL }
+                                    // Ao abrir: puxa o rebanho para ter os animais atualizados
+                                    LaunchedEffect(Unit) { viewModel.sincronizar() }
+                                    AplicacaoManejoScreen(
+                                        animais = animais,
+                                        bastao = viewModel.bastao,
+                                        // produtos já cadastrados no estoque (mesma fonte da ficha)
+                                        onCarregarItens = viewModel::carregarItensSanitarios,
+                                        lote = lote,
+                                        online = online,
+                                        itensDesatualizados = itensDesatualizados,
+                                        onFinalizar = viewModel::aplicarEmLote,
+                                        onTentarNovamente = viewModel::tentarNovamenteLote,
+                                        onFecharLote = viewModel::fecharLote,
+                                        onConcluir = {
+                                            viewModel.fecharLote()
+                                            tela = Tela.INICIAL
+                                        },
+                                        onVoltar = { tela = Tela.INICIAL }
+                                    )
+                                }
+
+                                Tela.HISTORICO -> {
+                                    BackHandler { tela = Tela.INICIAL }
+                                    val eventos by viewModel.eventos.collectAsState()
+                                    HistoricoScreen(
+                                        eventos = eventos,
+                                        onVoltar = { tela = Tela.INICIAL }
+                                    )
+                                }
+
+                                Tela.ANIMAIS -> {
+                                    BackHandler { tela = Tela.INICIAL }
+                                    // Ao abrir a lista: puxa o rebanho da fazenda no banco.
+                                    LaunchedEffect(Unit) { viewModel.sincronizar() }
+                                    // última pesagem de cada animal (do histórico), para o filtro "sem pesagem recente"
+                                    val eventosAnimais by viewModel.eventos.collectAsState()
+                                    val ultimaPesagem = remember(eventosAnimais) {
+                                        eventosAnimais
+                                            .filter { it.tipo == TipoEvento.PESAGEM }
+                                            .groupBy { it.brinco.trim().lowercase() }
+                                            .mapValues { (_, lista) -> lista.maxOf { it.dataHora } }
+                                    }
+                                    AnimaisScreen(
+                                        animais = animais,
+                                        onVoltar = { tela = Tela.INICIAL },
+                                        onCadastrar = { rfidNovo = null; tela = Tela.CADASTRO },
+                                        onAbrirFicha = { fichaId = it.id; tela = Tela.FICHA },
+                                        nomeFazenda = usuario.fazenda?.nome,
+                                        bastao = viewModel.bastao,
+                                        onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                        carencias = carencias,
+                                        ultimaPesagem = ultimaPesagem
+                                    )
+                                }
+
+                                Tela.FICHA -> {
+                                    BackHandler { tela = Tela.ANIMAIS }
+                                    val animal = animais.firstOrNull { it.id == fichaId }
+                                    if (animal == null) {
+                                        // excluído ou removido na sincronia: volta para a lista
+                                        // (lista vazia = ainda carregando do Room; espera)
+                                        LaunchedEffect(animais) {
+                                            if (animais.isNotEmpty()) tela = Tela.ANIMAIS
+                                        }
+                                        Box(Modifier.fillMaxSize().background(Background))
+                                    } else {
+                                        FichaScreen(
+                                            animal = animal,
+                                            ficha = ficha.takeIf { it.animalId == animal.id }
+                                                ?: FichaSanitaria(animalId = animal.id, carregando = true),
+                                            animais = animais,
+                                            lotesExistentes = animais.map { it.lote }
+                                                .filter { it.isNotBlank() }.distinct().sorted(),
+                                            pastosExistentes = animais.map { it.pasto }
+                                                .filter { it.isNotBlank() }.distinct().sorted(),
+                                            onVoltar = { tela = Tela.ANIMAIS },
+                                            onRecarregar = { viewModel.carregarFicha(animal) },
+                                            onSalvarEdicao = viewModel::salvarEdicao,
+                                            onExcluir = viewModel::excluirAnimal,
+                                            onCarregarItens = viewModel::carregarItensSanitarios,
+                                            onAplicar = { itemId, dose, data, obs, resultado ->
+                                                viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
+                                            },
+                                            onAbrirOutro = { fichaId = it.id },
+                                            onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                            bastao = viewModel.bastao
+                                        )
+                                    }
+                                }
+
+                                Tela.CADASTRO -> {
+                                    BackHandler { tela = Tela.ANIMAIS }
+                                    CadastroAnimaisScreen(
+                                        brincosExistentes = animais.map { it.brinco }.toSet(),
+                                        lotesExistentes = animais.map { it.lote }.distinct().sorted(),
+                                        pastosExistentes = animais
+                                            .map { it.pasto }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .sorted(),
+                                        onVoltar = { tela = Tela.ANIMAIS },
+                                        onSalvar = viewModel::cadastrarAnimais,
+                                        femeasExistentes = animais
+                                            .filter { it.sexo == Sexo.FEMEA }
+                                            .map { it.brinco }
+                                            .toSet(),
+                                        machosExistentes = animais
+                                            .filter { it.sexo == Sexo.MACHO }
+                                            .map { it.brinco }
+                                            .toSet(),
+                                        rfidsExistentes = animais
+                                            .filter { !it.rfid.isNullOrBlank() }
+                                            .associate { it.rfid!!.trim() to it.brinco },
+                                        bastao = viewModel.bastao,
+                                        rfidInicial = rfidNovo,
+                                        fornecedores = fornecedores,
+                                        onCadastrarFornecedor = viewModel::cadastrarFornecedor
+                                    )
+                                }
                             }
                         }
-
-                        Tela.CADASTRO -> {
-                            BackHandler { tela = Tela.ANIMAIS }
-                            CadastroAnimaisScreen(
-                                brincosExistentes = animais.map { it.brinco }.toSet(),
-                                lotesExistentes = animais.map { it.lote }.distinct().sorted(),
-                                pastosExistentes = animais
-                                    .map { it.pasto }
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                    .sorted(),
-                                onVoltar = { tela = Tela.ANIMAIS },
-                                onSalvar = viewModel::cadastrarAnimais,
-                                femeasExistentes = animais
-                                    .filter { it.sexo == Sexo.FEMEA }
-                                    .map { it.brinco }
-                                    .toSet(),
-                                machosExistentes = animais
-                                    .filter { it.sexo == Sexo.MACHO }
-                                    .map { it.brinco }
-                                    .toSet(),
-                                rfidsExistentes = animais
-                                    .filter { !it.rfid.isNullOrBlank() }
-                                    .associate { it.rfid!!.trim() to it.brinco },
-                                bastao = viewModel.bastao,
-                                rfidInicial = rfidNovo,
-                                fornecedores = fornecedores,
-                                onCadastrarFornecedor = viewModel::cadastrarFornecedor
-                            )
-                        }
+                    } // Box
+                    if (mostrarFaixa) {
+                        FaixaConexao(
+                            online = online,
+                            pendentesAnimais = pendentesAnimais,
+                            pendentesAplicacoes = pendentesAplicacoes,
+                            onEnviarAgora = viewModel::sincronizar,
+                            erro = erroEnvio,
+                            enviando = enviando
+                        )
                     }
-                }
+                } // Column
             }
         }
     }
