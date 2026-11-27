@@ -178,10 +178,11 @@ abstract class AppDatabase : RoomDatabase() {
                     "gestbov.db"
                 )
                     // Migrações registradas preservam os dados do usuário.
-                    // O fallback (drop) só entra se faltar caminho — ex.: v1 -> v4,
-                    // esquema antigo de antes das migrações existirem.
+                    // Sem fallback destrutivo: nunca apagamos os dados do usuário automaticamente.
                     .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    // Única exceção: o banco v1 (de antes das migrações) não tem caminho
+                    // e faria o app fechar ao abrir. Só ele é recriado; os dados voltam da base.
+                    .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1)
                     .build()
                     .also { INSTANCE = it }
             }

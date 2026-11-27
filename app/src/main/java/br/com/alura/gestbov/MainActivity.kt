@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     delay(1800)
                     splashMinimoConcluido = true
                 }
+                val ctx = LocalContext.current
 
                 var tela by rememberSaveable { mutableStateOf(Tela.INICIAL) }
                 // RFID lido na lista que não existia: o cadastro abre já com ele
@@ -155,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 val pendentesAplicacoes by viewModel.pendentesAplicacoes.collectAsState()
                 val enviando by viewModel.enviando.collectAsState()
                 val erroEnvio by viewModel.erroEnvio.collectAsState()
+                var confirmarSaida by rememberSaveable { mutableStateOf(false) }
                 // com o teclado aberto a faixa sai da frente
                 val tecladoAberto = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                 val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
@@ -178,7 +182,14 @@ class MainActivity : ComponentActivity() {
                                 erroLogin = erroLogin,
                                 carregando = carregando,
                                 onLoginClick = viewModel::login,
-                                onCampoEditado = viewModel::limparErro
+                                onCampoEditado = viewModel::limparErro,
+                                onForgotPasswordClick = {
+                                    android.widget.Toast.makeText(
+                                        ctx,
+                                        "Recuperação de senha será disponibilizada em breve. Entre em contato com o administrador da fazenda.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             )
 
                             else -> when (tela) {
@@ -195,8 +206,39 @@ class MainActivity : ComponentActivity() {
                                     onAbrirAnimais = { tela = Tela.ANIMAIS },
                                     onAbrirManejo = { tela = Tela.MANEJO },
                                     onAbrirHistorico = { tela = Tela.HISTORICO },
-                                    onSair = viewModel::logout
+                                    onSair = {
+                                        // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
+                                        if (pendentes > 0) confirmarSaida = true else viewModel.logout()
+                                    }
                                     )
+                                    if (confirmarSaida) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmarSaida = false },
+                                            title = { Text("Sair da conta?") },
+                                            text = {
+                                                Text(
+                                                    if (pendentes == 1) {
+                                                        "Há 1 registro ainda não enviado para a base. Ele continua " +
+                                                                "salvo neste celular e sobe quando você entrar de novo com internet."
+                                                    } else {
+                                                        "Há $pendentes registros ainda não enviados para a base. Eles continuam " +
+                                                                "salvos neste celular e sobem quando você entrar de novo com internet."
+                                                    }
+                                                )
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = {
+                                                    confirmarSaida = false
+                                                    viewModel.logout()
+                                                }) { Text("Sair mesmo assim") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { confirmarSaida = false }) {
+                                                    Text("Cancelar")
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
 
                                 Tela.MANEJO -> {
@@ -425,7 +467,8 @@ fun LoginScreen(
     erroLogin: String? = null,
     carregando: Boolean = false,
     onLoginClick: (email: String, password: String, keepSignedIn: Boolean) -> Unit = { _, _, _ -> },
-    onCampoEditado: () -> Unit = {}
+    onCampoEditado: () -> Unit = {},
+    onForgotPasswordClick: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -457,6 +500,7 @@ fun LoginScreen(
             erroLogin = erroLogin,
             carregando = carregando,
             onLoginClick = onLoginClick,
+            onForgotPasswordClick = onForgotPasswordClick,
             onCampoEditado = onCampoEditado
         )
     }
@@ -475,6 +519,8 @@ fun CardLogin(
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var keepSignedIn by rememberSaveable { mutableStateOf(false) }
+    // a última edição da senha passou do limite da API e foi recusada
+    var senhaLongaDemais by remember { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Surface,
@@ -561,8 +607,9 @@ fun CardLogin(
                 OutlinedTextField(
                     value = password,
                     onValueChange = {
-                        // a API aceita senha de até 72 bytes
-                        if (it.toByteArray(Charsets.UTF_8).size <= 72) password = it
+                        // a API aceita senha de até 72 bytes: o excesso é recusado, com aviso
+                        senhaLongaDemais = it.toByteArray(Charsets.UTF_8).size > 72
+                        if (!senhaLongaDemais) password = it
                         onCampoEditado()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -582,7 +629,7 @@ fun CardLogin(
                     else PasswordVisualTransformation(),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    isError = erroLogin != null,
+                    isError = erroLogin != null || senhaLongaDemais,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
@@ -595,6 +642,13 @@ fun CardLogin(
                     ),
                     colors = fieldColors
                 )
+                if (senhaLongaDemais) {
+                    Text(
+                        text = "A senha pode ter no máximo 72 caracteres.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (erroLogin != null) {
                     Text(
                         text = erroLogin,

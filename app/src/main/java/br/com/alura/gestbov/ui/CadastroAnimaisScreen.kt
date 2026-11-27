@@ -163,6 +163,8 @@ fun CadastroAnimaisScreen(
 
     var salvando by remember { mutableStateOf(false) }
     var cadastradosNaSessao by rememberSaveable { mutableStateOf(0) }
+    /** Brincos cadastrados nesta sessão para evitar duplicados locais imediatos. */
+    var brincosCadastradosSessao by remember { mutableStateOf(emptySet<String>()) }
     var aviso by remember { mutableStateOf<Aviso?>(null) }
 
     // Abre já com o foco no brinco: digita, salva e repete.
@@ -180,7 +182,8 @@ fun CadastroAnimaisScreen(
         }
     }
 
-    val brincoDuplicado = brincosExistentes.contemBrinco(brinco)
+    val brincoDuplicado = brincosExistentes.contemBrinco(brinco) ||
+            brincosCadastradosSessao.any { it.equals(brinco.trim(), ignoreCase = true) }
     val rfidDonoExistente = rfidsExistentes[rfid.trim()]
     val bastaoConectado = bastao?.estado?.collectAsState()?.value?.status == StatusBastao.CONECTADO
 
@@ -285,14 +288,32 @@ fun CadastroAnimaisScreen(
                 return@onSalvar
             }
 
+            // A base recusou o dado (validação): o animal ficou só no celular.
+            // O usuário precisa saber; por isso não sai da tela nem mostra "cadastrado!".
+            val erroBase = resultado.erro
+
+            if (resultado.cadastrados == 0) {
+                aviso = Aviso(erroBase ?: "Não foi possível cadastrar o animal.", erro = true)
+                return@onSalvar
+            }
+
             if (resultado.cadastrados > 0) {
-                if (cadastrarOutro) {
+                if (cadastrarOutro || erroBase != null) {
                     val brincoSalvo = brinco.trim()
                     cadastradosNaSessao += resultado.cadastrados
-                    aviso = Aviso(
-                        "Brinco $brincoSalvo cadastrado! Preencha o próximo animal.",
-                        erro = false
-                    )
+                    brincosCadastradosSessao = brincosCadastradosSessao + brincoSalvo
+                    aviso = if (erroBase != null) {
+                        Aviso(
+                            "Brinco $brincoSalvo ficou salvo só no celular: a base recusou " +
+                                    "($erroBase). Corrija os dados na ficha do animal.",
+                            erro = true
+                        )
+                    } else {
+                        Aviso(
+                            "Brinco $brincoSalvo cadastrado! Preencha o próximo animal.",
+                            erro = false
+                        )
+                    }
                     // Limpa o que é individual; o que é comum entre animais fica mantido
                     brinco = ""
                     rfid = ""
@@ -427,7 +448,7 @@ fun CadastroAnimaisScreen(
                         Box(modifier = Modifier.focusRequester(focoBrinco)) {
                             CampoRotulado(
                                 valor = brinco,
-                                onChange = { brinco = it.filter { c -> c.isDigit() } },
+                                onChange = { brinco = it.filter { c -> c.isDigit() }.take(BRINCO_MAX_DIGITOS) },
                                 rotulo = "Brinco *",
                                 placeholder = "Número de identificação",
                                 teclado = KeyboardType.Number,
@@ -696,7 +717,7 @@ fun CadastroAnimaisScreen(
                             placeholder = "Ex.: 250",
                             teclado = KeyboardType.Decimal,
                             isError = pesoInvalido,
-                            ajuda = "Vira o peso atual até a 1ª pesagem.",
+                            ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else "Vira o peso atual até a 1ª pesagem.",
                             imeAction = ImeAction.Next
                         )
                     }

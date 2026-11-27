@@ -54,15 +54,23 @@ class SessionStore(context: Context) {
     }
 }
 
-/** Lê o campo `exp` do JWT. Se não conseguir ler, considera válido (a API dirá com 401). */
-private fun tokenExpirado(token: String): Boolean = try {
-    val payload = token.split(".")[1]
-    val json = String(
-        Base64.decode(payload, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
-        Charsets.UTF_8
-    )
-    val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong()
-    exp != null && exp * 1000 <= System.currentTimeMillis()
-} catch (_: Exception) {
-    false
+/** Lê o campo `exp` do JWT. Se não conseguir ler ou o formato for inválido, considera expirado. */
+private fun tokenExpirado(token: String): Boolean {
+    // O JWT deve ter 3 partes separadas por ponto: header.payload.signature
+    val partes = token.split(".")
+    if (partes.size != 3) return true
+
+    return try {
+        val payload = partes[1]
+        // Adiciona padding necessário para Base64
+        val payloadComPadding = payload + "=".repeat((4 - payload.length % 4) % 4)
+        val json = String(
+            Base64.decode(payloadComPadding, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
+            Charsets.UTF_8
+        )
+        val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong()
+        exp != null && exp * 1000 <= System.currentTimeMillis()
+    } catch (_: Exception) {
+        true
+    }
 }

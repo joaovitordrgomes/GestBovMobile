@@ -84,22 +84,48 @@ private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
 fun formatarPeso(kg: Double?): String =
     if (kg == null) "—" else String.format(PT_BR, "%.1f kg", kg)
 
-/** "512,5" ou "512.5" -> 512.5. Vazio, inválido ou <= 0 -> null. */
-fun String.toPesoOrNull(): Double? =
-    trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+/** Maior peso aceito (kg). Um touro grande passa de 1.200 kg; 2.000 cobre com folga. */
+const val PESO_MAXIMO_KG = 2_000.0
+
+/** Maior dose aceita numa aplicação (na unidade do produto). */
+const val DOSE_MAXIMA = 10_000.0
+
+/** Maior quantidade de dígitos de um brinco (SISBOV tem 15). */
+const val BRINCO_MAX_DIGITOS = 20
+
+/**
+ * Só dígitos, com no máximo um separador decimal (vírgula ou ponto) e [casas]
+ * decimais. Recusa de propósito "Infinity", "1e308", "0x1p8", "1.000,5" etc.,
+ * que o toDoubleOrNull do Kotlin aceitaria.
+ */
+private fun String.toNumeroPositivoOrNull(casas: Int, maximo: Double): Double? {
+    val texto = trim()
+    if (!Regex("^\\d{1,6}([.,]\\d{1,$casas})?$").matches(texto)) return null
+    return texto.replace(',', '.').toDouble().takeIf { it > 0 && it <= maximo }
+}
+
+/** "512,5" ou "512.5" -> 512.5. Vazio, inválido, <= 0 ou acima de [PESO_MAXIMO_KG] -> null. */
+fun String.toPesoOrNull(): Double? = toNumeroPositivoOrNull(casas = 2, maximo = PESO_MAXIMO_KG)
+
+/** Dose de medicamento: "2,5" -> 2.5 (até 3 casas). Vazio, inválido, <= 0 ou acima de [DOSE_MAXIMA] -> null. */
+fun String.toDoseOrNull(): Double? = toNumeroPositivoOrNull(casas = 3, maximo = DOSE_MAXIMA)
 
 // ------------------------------------------------------------------- datas
 
-private val FORMATO_DATA = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR"))
-    .apply { isLenient = false }
+/** Datas antes disso são erro de digitação (ex.: 01/01/0001). */
+private const val ANO_MINIMO = 1900
 
-/** "23/11/2026" -> epoch millis (meia-noite local). Vazio ou inválido -> null. */
+/** "23/11/2026" -> epoch millis (meia-noite local). Vazio, inválido ou antes de 1900 -> null. */
 fun String.toDataOrNull(): Long? {
     val texto = trim()
     if (texto.length != 10) return null
+    // SimpleDateFormat não é seguro entre threads: um por chamada (é barato).
+    val formato = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR"))
+        .apply { isLenient = false }
     val pos = ParsePosition(0)
-    val data = FORMATO_DATA.parse(texto, pos) ?: return null
+    val data = formato.parse(texto, pos) ?: return null
     if (pos.index != texto.length) return null
+    if (Calendar.getInstance().apply { time = data }.get(Calendar.YEAR) < ANO_MINIMO) return null
     return Calendar.getInstance().apply {
         time = data
         set(Calendar.HOUR_OF_DAY, 0)

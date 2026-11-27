@@ -210,7 +210,7 @@ fun AplicacaoManejoScreen(
 
     val produto = itens?.firstOrNull { it.id == itemId }
     val unidade = produto?.unidadeAplicacao.orEmpty()
-    val doseValor = dose.toPesoOrNull()
+    val doseValor = dose.toDoseOrNull()
     val configCompleta = produto != null && doseValor != null
 
     // ---- leituras

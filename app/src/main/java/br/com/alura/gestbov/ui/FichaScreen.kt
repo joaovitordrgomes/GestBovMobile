@@ -565,13 +565,13 @@ private fun AplicarMedicamentoSheet(
     }
 
     // validações ao vivo (mesma ideia do cadastro: o botão só liga quando está tudo ok)
-    val dose = doseTexto.toPesoOrNull() // aceita vírgula, exige > 0
+    val dose = doseTexto.toDoseOrNull() // aceita vírgula, exige > 0
     val data = dataTexto.toDataOrNull()
     val dataFutura = data != null && data > System.currentTimeMillis()
     val saldo = item?.saldoAplicacao
     val semSaldo = dose != null && saldo != null && dose > saldo + 1e-9
     val erroDose = when {
-        doseTexto.isNotBlank() && dose == null -> "Informe um número maior que zero."
+        doseTexto.isNotBlank() && dose == null -> "Dose inválida: use só números (ex.: 2 ou 2,5)."
         semSaldo -> "Saldo insuficiente: ${saldo!!.fmt(2)} ${item?.unidadeAplicacao.orEmpty()} disponíveis."
         else -> null
     }

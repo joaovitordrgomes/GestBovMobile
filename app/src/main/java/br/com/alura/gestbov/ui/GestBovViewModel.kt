@@ -598,6 +598,14 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { chaveDoEvento(it) in cobertos }
                 .map { it.id }
             if (locaisRepetidos.isNotEmpty()) dao.excluirPorIds(locaisRepetidos)
+            // Também substitui eventos locais que tenham o mesmo remotoId (mesmo com datas divergentes)
+            val remotosIds = remotos.mapNotNull { it.remotoId }.toSet()
+            if (remotosIds.isNotEmpty()) {
+                val locaisMesmoRemoto = dao.locaisDoPeriodo(fazendaId, ini, fim)
+                    .filter { it.remotoId != null && it.remotoId in remotosIds }
+                    .map { it.id }
+                if (locaisMesmoRemoto.isNotEmpty()) dao.excluirPorIds(locaisMesmoRemoto)
+            }
             dao.inserirOuSubstituir(remotos)
         }
     }
@@ -663,7 +671,14 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         itens: List<ItemBrinco>,
         onResultado: (ResultadoCadastro) -> Unit
     ) {
-        val fazendaId = _sessao.value?.fazendaId ?: return
+        val fazendaId = _sessao.value?.fazendaId
+        if (fazendaId == null) {
+            // sem resposta a tela ficaria presa em "Salvando…" para sempre
+            onResultado(
+                ResultadoCadastro(0, emptyList(), erro = "Sessão expirada. Entre novamente.")
+            )
+            return
+        }
         viewModelScope.launch {
             val dao = db.animalDao()
             val jaTem = dao.listar(fazendaId).map { it.brinco.lowercase() }.toSet()
@@ -813,7 +828,14 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                onResultado("Sem conexão com a base. Nada foi alterado; tente de novo com internet.")
+                // sem conexão: salva localmente e avisa que será sincronizado depois
+                try {
+                    dao.atualizar(animal)
+                    registrarEventos(eventosDaEdicao(original, animal))
+                    onResultado(null)
+                } catch (e2: Exception) {
+                    onResultado("Sem conexão com a base. Nenhuma alteração foi salva: ${e2.message}")
+                }
             }
         }
     }
@@ -907,11 +929,15 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 if (it is CancellationException) throw it
                 Log.w(TAG, "GET aplicacoes falhou: $it")
             }
+            // Se ambas as chamadas falharam, mantém o estado anterior para não perder
+            // carência e histórico já conhecidos.
+            val detalheFinal = if (detalhe.isSuccess) detalhe.getOrNull() else anterior?.detalhe
+            val aplicacoesFinal = (if (aplicacoes.isSuccess) aplicacoes.getOrNull() else anterior?.aplicacoes) ?: emptyList()
             _ficha.value = FichaSanitaria(
                 animalId = animal.id,
-                detalhe = detalhe.getOrNull() ?: anterior?.detalhe,
-                aplicacoes = aplicacoes.getOrNull() ?: anterior?.aplicacoes.orEmpty(),
-                erro = if (aplicacoes.isFailure) {
+                detalhe = detalheFinal,
+                aplicacoes = aplicacoesFinal,
+                erro = if (aplicacoes.isFailure && aplicacoesFinal.isEmpty()) {
                     "Não foi possível carregar o histórico sanitário. Verifique a internet."
                 } else null
             )
@@ -1264,18 +1290,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             sincronizando = true
             _enviando.value = true
+            _erroEnvio.value = null
             try {
                 val dao = db.animalDao()
 
                 // 1) rebanho da fazenda lá na base (só os ativos)
                 val remotos = buscarTodosAnimais()
-
-                // 1ª sincronização desta fazenda: os animais que só estavam no
-                // aparelho eram dados de teste e podem sumir (decisão do usuário).
-                if (!prefsSync.getBoolean("limpeza_$fazendaId", false)) {
-                    dao.excluirLocaisSemRemoto(fazendaId)
-                    prefsSync.edit().putBoolean("limpeza_$fazendaId", true).apply()
-                }
 
                 // lotes e pastos da base, para resolver nome -> id nos cadastros
                 cacheLotes = runCatching { api.listarLotes() }.getOrNull()
@@ -1363,14 +1383,26 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun buscarTodosAnimais(status: String = "ativo"): List<AnimalDto> {
         val todos = mutableListOf<AnimalDto>()
         var pagina = 1
-        while (pagina <= 50) {
+        var totalConhecido: Int? = null
+        while (true) {
             val resposta = api.listarAnimais(status = status, page = pagina, pageSize = 200)
-            todos += resposta.items
-            val total = resposta.total ?: todos.size
-            if (resposta.items.isEmpty() || todos.size >= total) break
+            val itens = resposta.items
+            todos += itens
+            // Se a base informou o total, usamos para parar quando alcançarmos.
+            // Se não informou, paramos quando uma página vier vazia.
+            totalConhecido = resposta.total ?: totalConhecido
+            if (itens.isEmpty()) break
+            if (totalConhecido != null && todos.size >= totalConhecido) break
+            // trava de segurança: se a API ignorar `page` e não mandar `total`,
+            // a mesma página viria para sempre (loop infinito e memória crescendo)
+            if (pagina >= MAX_PAGINAS_ANIMAIS) {
+                Log.w(TAG, "Paginação de animais parou em $pagina páginas (${todos.size} itens)")
+                break
+            }
             pagina++
         }
-        return todos
+        // páginas repetidas não duplicam o rebanho (sem id: compara o registro inteiro)
+        return todos.distinctBy { it.id ?: it }
     }
 
     /** Nome do lote -> id na base. Se não existir, cria (mesmo caminho do site). */
@@ -1449,11 +1481,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         runCatching { conectividade?.unregisterNetworkCallback(redeCallback) }
+        // Cancela jobs pendentes de ficha e lote para evitar vazamento de memória
+        jobFicha?.cancel()
+        jobLote?.cancel()
         // viewModelScope já é cancelado, mas o socket precisa ser fechado à mão
         bastao.desconectar(esquecer = false)
     }
 
     companion object {
         private const val TAG = "GestBovViewModel"
+
+        /** 500 páginas x 200 = 100 mil animais: bem acima de qualquer fazenda. */
+        private const val MAX_PAGINAS_ANIMAIS = 500
     }
 }

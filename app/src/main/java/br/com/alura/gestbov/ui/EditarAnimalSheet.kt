@@ -108,7 +108,7 @@ fun EditarAnimalSheet(
 
             CampoRotulado(
                 valor = brinco,
-                onChange = { brinco = it.filterNot { c -> c.isWhitespace() }; erro = null },
+                onChange = { brinco = it.filterNot { c -> c.isWhitespace() }.take(BRINCO_MAX_DIGITOS); erro = null },
                 rotulo = "Brinco",
                 capitalizacao = KeyboardCapitalization.Characters,
                 isError = erro != null,
@@ -166,7 +166,7 @@ fun EditarAnimalSheet(
                 placeholder = "Ex.: 480,5",
                 teclado = KeyboardType.Decimal,
                 isError = pesoInvalido,
-                ajuda = if (pesoInvalido) "Informe um número maior que zero." else null
+                ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else null
             )
 
             CampoRotulado(origem, { origem = it }, "Origem / compra (opcional)")
