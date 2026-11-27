@@ -6,7 +6,10 @@ import com.google.gson.annotations.SerializedName
 data class LoginRequest(
     val email: String,
     val password: String
-)
+) {
+    /** Nunca imprime a senha (o toString gerado do data class mostraria "password=..."). */
+    override fun toString(): String = "LoginRequest(email=$email, password=***)"
+}
 
 data class FazendaDto(
     val id: String,

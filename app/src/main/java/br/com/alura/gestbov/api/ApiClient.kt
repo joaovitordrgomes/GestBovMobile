@@ -1,5 +1,6 @@
 package br.com.alura.gestbov.api
 
+import androidx.annotation.VisibleForTesting
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -8,6 +9,16 @@ import java.util.concurrent.TimeUnit
 object ApiClient {
 
     const val BASE_URL = "https://trackbov-backend.onrender.com/"
+
+    /** Só os testes trocam: apontam para um servidor falso local (MockWebServer). */
+    @VisibleForTesting
+    @Volatile
+    var urlBase: String = BASE_URL
+
+    /** Os testes encurtam para não esperar 60 s em cada falha simulada. */
+    @VisibleForTesting
+    @Volatile
+    var timeoutSegundos: Long = 60
 
     /**
      * @param tokenProvider devolve o token atual (ou null se não há sessão).
@@ -20,9 +31,9 @@ object ApiClient {
     ): GestBovApi {
         val client = OkHttpClient.Builder()
             // O Render hiberna: a 1ª chamada do dia pode levar ~30–50s.
-            .connectTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(timeoutSegundos, TimeUnit.SECONDS)
+            .readTimeout(timeoutSegundos, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSegundos, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val token = tokenProvider()
                 val request = if (token != null) {
@@ -39,7 +50,7 @@ object ApiClient {
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(BASE_URL)
+            .baseUrl(urlBase)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

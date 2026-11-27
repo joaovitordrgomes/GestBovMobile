@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    Android 11 ou anterior (até API 30): regras do backup automático.
-   O token de login (gestbov_sessao.xml) fica fora: restaurado em outro celular
-   ele daria acesso sem senha. O resto continua sendo copiado.
+   Ficam fora: o token de login (gestbov_sessao.xml), que daria acesso sem senha em outro
+   celular, e o banco (animais, histórico, fila offline), que sairia via "adb backup" sem root.
+   A base é a fonte dos dados: eles voltam no próximo login.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="gestbov_sessao.xml" />
+    <exclude domain="database" path="." />
 </full-backup-content>

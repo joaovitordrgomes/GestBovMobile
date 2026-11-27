@@ -83,4 +83,8 @@ interface EventoDao {
                 "AND tipo = 'entrada' AND titulo = 'Animal cadastrado'"
     )
     suspend fun cadastrosLocais(fazendaId: String): List<Evento>
+
+    /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
+    @Query("DELETE FROM eventos WHERE fazendaId = :fazendaId")
+    suspend fun apagarDaFazenda(fazendaId: String)
 }

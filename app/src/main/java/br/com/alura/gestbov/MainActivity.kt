@@ -1,5 +1,7 @@
 package br.com.alura.gestbov
 
+import br.com.alura.gestbov.api.UsuarioDto
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -214,27 +216,29 @@ class MainActivity : ComponentActivity() {
                                     if (confirmarSaida) {
                                         AlertDialog(
                                             onDismissRequest = { confirmarSaida = false },
-                                            title = { Text("Sair da conta?") },
+                                            title = { Text("Dados ainda não enviados") },
                                             text = {
                                                 Text(
-                                                    if (pendentes == 1) {
-                                                        "Há 1 registro ainda não enviado para a base. Ele continua " +
-                                                                "salvo neste celular e sobe quando você entrar de novo com internet."
+                                                    (if (pendentes == 1) {
+                                                        "Há 1 registro que ainda não subiu para a base. "
                                                     } else {
-                                                        "Há $pendentes registros ainda não enviados para a base. Eles continuam " +
-                                                                "salvos neste celular e sobem quando você entrar de novo com internet."
-                                                    }
+                                                        "Há $pendentes registros que ainda não subiram para a base. "
+                                                    }) + "Ao sair, os dados da fazenda são apagados deste celular " +
+                                                            "e esses registros serão PERDIDOS.\n\n" +
+                                                            "Conecte-se à internet e espere o envio terminar antes de sair."
                                                 )
                                             },
                                             confirmButton = {
                                                 TextButton(onClick = {
                                                     confirmarSaida = false
                                                     viewModel.logout()
-                                                }) { Text("Sair mesmo assim") }
+                                                }) {
+                                                    Text("Sair e apagar", color = MaterialTheme.colorScheme.error)
+                                                }
                                             },
                                             dismissButton = {
                                                 TextButton(onClick = { confirmarSaida = false }) {
-                                                    Text("Cancelar")
+                                                    Text("Continuar no app")
                                                 }
                                             }
                                         )
@@ -326,6 +330,7 @@ class MainActivity : ComponentActivity() {
                                             onRecarregar = { viewModel.carregarFicha(animal) },
                                             onSalvarEdicao = viewModel::salvarEdicao,
                                             onExcluir = viewModel::excluirAnimal,
+                                            podeExcluir = usuario.podeExcluirAnimais(),
                                             onCarregarItens = viewModel::carregarItensSanitarios,
                                             onAplicar = { itemId, dose, data, obs, resultado ->
                                                 viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
@@ -745,3 +750,14 @@ private fun LoginScreenPreview() {
         LoginScreen()
     }
 }
+
+/**
+ * Só admin e gerente excluem animais (operador, veterinário e pecuarista não veem o botão).
+ * Cargo desconhecido ou ausente mantém o botão: quem decide de verdade é o servidor.
+ */
+private fun UsuarioDto.podeExcluirAnimais(): Boolean =
+    when (cargo?.trim()?.lowercase()) {
+        null, "", "admin", "gerente" -> true
+        "operador", "veterinario", "pecuarista" -> false
+        else -> true
+    }

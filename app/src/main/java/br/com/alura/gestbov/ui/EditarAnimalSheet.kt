@@ -50,7 +50,9 @@ fun EditarAnimalSheet(
     onSalvar: (Animal, (String?) -> Unit) -> Unit,
     onExcluir: () -> Unit,
     // brinco eletrônico lido pelo bastão com esta folha aberta (ainda sem dono)
-    rfidLido: String? = null
+    rfidLido: String? = null,
+    /** false = o cargo do usuário não permite excluir (o servidor também precisa barrar). */
+    podeExcluir: Boolean = true
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -260,11 +262,13 @@ fun EditarAnimalSheet(
                 Text("Salvar alterações", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            TextButton(
-                onClick = onExcluir,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Excluir animal", color = MaterialTheme.colorScheme.error)
+            if (podeExcluir) {
+                TextButton(
+                    onClick = onExcluir,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Excluir animal", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

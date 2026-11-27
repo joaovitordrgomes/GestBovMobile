@@ -73,6 +73,12 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.WarningBg
 import br.com.alura.gestbov.ui.theme.WarningText
+import androidx.core.app.ActivityCompat
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.ContextWrapper
+import android.content.Context
+import android.app.Activity
 
 /**
  * Recebe cada brinco lido enquanto esta tela estiver na composição.
@@ -166,10 +172,26 @@ private fun ConexaoBastaoSheet(
     val ligado = remember(versao, estado.status) { bastao.bluetoothLigado() }
     val pareados = remember(versao, temPermissao, ligado) { bastao.pareados() }
 
+    // Depois de recusar (normalmente 2x), o Android não mostra mais o pedido: o botão
+    // ficava sem fazer nada. Aí o único caminho é a tela de permissões do app.
+    val contexto = LocalContext.current
+    var bloqueadoPeloSistema by remember { mutableStateOf(false) }
+
     // Android 12+: BLUETOOTH_CONNECT é permissão de execução (o usuário aceita na hora)
     val pedirPermissao = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { versao++ }
+    ) { concedida ->
+        val activity = contexto.activityOuNull()
+        bloqueadoPeloSistema = !concedida && activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity, Manifest.permission.BLUETOOTH_CONNECT
+                )
+        versao++
+    }
+
+    val abrirPermissoesDoApp = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { versao++ } // voltou: talvez tenha liberado
 
     val ligarBluetooth = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -198,6 +220,25 @@ private fun ConexaoBastaoSheet(
             LinhaStatus(estado)
 
             when {
+                !temPermissao && bloqueadoPeloSistema -> {
+                    Text(
+                        "A permissão de Bluetooth foi recusada. Para usar o bastão, abra as " +
+                                "configurações do app, toque em Permissões > Dispositivos por perto " +
+                                "e escolha Permitir.",
+                        fontSize = 14.sp, color = TextPrimary
+                    )
+                    BotaoPrincipal("Abrir configurações do app") {
+                        runCatching {
+                            abrirPermissoesDoApp.launch(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", contexto.packageName, null)
+                                )
+                            )
+                        }
+                    }
+                }
+
                 !temPermissao -> {
                     Text(
                         "O app precisa da permissão de Bluetooth para falar com o bastão.",
@@ -331,4 +372,15 @@ private fun BotaoPrincipal(texto: String, onClick: () -> Unit) {
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = Surface)
     ) { Text(texto, fontWeight = FontWeight.SemiBold) }
+}
+
+
+/** A Activity por trás do contexto do Compose (null se não houver). */
+private fun Context.activityOuNull(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

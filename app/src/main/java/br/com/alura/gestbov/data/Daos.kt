@@ -46,6 +46,10 @@ interface AnimalDao {
      */
     @Query("DELETE FROM animais WHERE fazendaId = :fazendaId AND remotoId IS NULL")
     suspend fun excluirLocaisSemRemoto(fazendaId: String)
+
+    /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
+    @Query("DELETE FROM animais WHERE fazendaId = :fazendaId")
+    suspend fun apagarDaFazenda(fazendaId: String)
 }
 
 

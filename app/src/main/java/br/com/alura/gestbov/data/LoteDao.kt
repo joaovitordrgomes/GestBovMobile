@@ -20,4 +20,8 @@ interface LoteDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun inserir(lote: Lote): Long
+
+    /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
+    @Query("DELETE FROM lotes WHERE fazendaId = :fazendaId")
+    suspend fun apagarDaFazenda(fazendaId: String)
 }

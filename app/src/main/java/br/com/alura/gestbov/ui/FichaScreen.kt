@@ -109,7 +109,9 @@ fun FichaScreen(
     onAbrirOutro: (Animal) -> Unit,
     onCadastrarComRfid: (String) -> Unit,
     modifier: Modifier = Modifier,
-    bastao: BastaoBluetooth? = null
+    bastao: BastaoBluetooth? = null,
+    /** false = o cargo do usuário não permite excluir animais. */
+    podeExcluir: Boolean = true
 ) {
     var editando by remember { mutableStateOf(false) }
     var aplicando by rememberSaveable { mutableStateOf(false) }
@@ -220,7 +222,8 @@ fun FichaScreen(
             onDismiss = { editando = false; rfidParaVincular = null },
             onSalvar = onSalvarEdicao,
             onExcluir = { confirmarExclusao = true },
-            rfidLido = rfidParaVincular
+            rfidLido = rfidParaVincular,
+            podeExcluir = podeExcluir
         )
     }
 

@@ -45,4 +45,8 @@ interface AplicacaoPendenteDao {
 
     @Query("DELETE FROM aplicacoes_pendentes WHERE id = :id")
     suspend fun excluir(id: Long)
+
+    /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
+    @Query("DELETE FROM aplicacoes_pendentes WHERE fazendaId = :fazendaId")
+    suspend fun apagarDaFazenda(fazendaId: String)
 }

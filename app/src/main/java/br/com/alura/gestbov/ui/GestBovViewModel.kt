@@ -51,6 +51,7 @@ import br.com.alura.gestbov.data.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -174,8 +175,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- sincronia
     // Preferência própria da sincronia (o logout não limpa ela).
-    private val prefsSync = app.getSharedPreferences("gestbov_sync", Context.MODE_PRIVATE)
-    private var sincronizando = false
+    private val prefsSync = app.getSharedPreferences(arquivoSync, Context.MODE_PRIVATE)
+    // Atômico e marcado ANTES de iniciar: sincronizar() é chamado também pela thread do
+    // aviso de rede (onAvailable). Com um Boolean comum, duas sincronizações rodavam juntas
+    // e a fila de aplicações subia em dobro (baixa dupla no estoque).
+    private val sincronizando = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var jobSync: Job? = null
 
     private val _enviando = MutableStateFlow(false)
 
@@ -365,11 +370,50 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         _erroLogin.value = null
     }
 
+    /**
+     * Sai da conta e apaga do aparelho tudo o que é da fazenda (animais, histórico,
+     * fornecedores, fila offline e caches): a base continua com os dados e eles voltam
+     * no próximo login. Quem chama avisa antes se ainda há registros não enviados.
+     */
     fun logout() {
+        val fazendaId = _sessao.value?.fazendaId
         bastao.desconectar(esquecer = false)
         persistir = false
         store.limpar()
         _sessao.value = null
+        if (fazendaId != null) apagarDadosLocais(fazendaId)
+    }
+
+    private fun apagarDadosLocais(fazendaId: String) {
+        val emAndamento = listOfNotNull(jobSync, jobHistorico, jobLote, jobFicha)
+        viewModelScope.launch {
+            // uma sincronização no meio regravaria os dados logo depois de apagar
+            emAndamento.forEach { it.cancelAndJoin() }
+            try {
+                db.withTransaction {
+                    db.animalDao().apagarDaFazenda(fazendaId)
+                    db.eventoDao().apagarDaFazenda(fazendaId)
+                    db.fornecedorDao().apagarDaFazenda(fazendaId)
+                    db.loteDao().apagarDaFazenda(fazendaId)
+                    db.aplicacaoPendenteDao().apagarDaFazenda(fazendaId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Logout: não consegui apagar os dados locais: $e")
+            }
+            prefsSync.edit()
+                .remove("historico_completo_$fazendaId")
+                .remove("itens_sanitarios_$fazendaId")
+                .apply()
+            _carencias.value = emptyMap()
+            _ficha.value = FichaSanitaria()
+            _lote.value = EstadoLoteAplicacao()
+            itensCache = emptyMap()
+            cacheLotes = null
+            cachePastos = null
+            cacheParceiros = null
+        }
     }
 
     /** Chamado pelo interceptor quando a API responde 401: o token de 8h venceu. */
@@ -478,7 +522,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------- histórico vindo da base
 
-    private var sincronizandoHistorico = false
+    private val sincronizandoHistorico = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var jobHistorico: Job? = null
 
     /**
      * Traz o histórico da fazenda (GET /movimentacoes) para o Room. Na 1ª vez volta
@@ -487,9 +532,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun sincronizarHistorico(animaisAtivos: List<AnimalDto>? = null) {
         val fazendaId = _sessao.value?.fazendaId ?: return
-        if (sincronizandoHistorico) return
-        viewModelScope.launch {
-            sincronizandoHistorico = true
+        if (!sincronizandoHistorico.compareAndSet(false, true)) return
+        jobHistorico = viewModelScope.launch {
             try {
                 val chave = "historico_completo_$fazendaId"
                 val completo = prefsSync.getBoolean(chave, false)
@@ -517,7 +561,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 Log.w(TAG, "Histórico: não consegui sincronizar: $e")
             } finally {
-                sincronizandoHistorico = false
+                sincronizandoHistorico.set(false)
             }
         }
     }
@@ -1286,9 +1330,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun sincronizar() {
         val fazendaId = _sessao.value?.fazendaId ?: return
-        if (sincronizando) return
-        viewModelScope.launch {
-            sincronizando = true
+        if (!sincronizando.compareAndSet(false, true)) return
+        jobSync = viewModelScope.launch {
             _enviando.value = true
             _erroEnvio.value = null
             try {
@@ -1374,7 +1417,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 // sem rede / base dormindo: o aparelho mantém o cache atual
             } finally {
-                sincronizando = false
+                sincronizando.set(false)
                 _enviando.value = false
             }
         }
@@ -1475,7 +1518,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
         // O animal não tem coluna de fornecedor na base (fica no registro de compra);
         // por isso o vínculo animal-fornecedor ainda não é enviado.
-        api.criarAnimal(animal.paraCriarRequest(loteId, pastoId, paiId, maeId))
+        // sem garantirSucesso um 409/422 passava como sucesso: o duplicado era vinculado
+        // em silêncio e o erro de validação nunca chegava ao usuário
+        api.criarAnimal(animal.paraCriarRequest(loteId, pastoId, paiId, maeId)).garantirSucesso()
         return api.buscarPorCodigo(animal.brinco).firstOrNull()
     }
 
@@ -1490,6 +1535,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "GestBovViewModel"
+
+        /** Só os testes trocam, para não mexer nas preferências reais do aparelho. */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        var arquivoSync: String = "gestbov_sync"
 
         /** 500 páginas x 200 = 100 mil animais: bem acima de qualquer fazenda. */
         private const val MAX_PAGINAS_ANIMAIS = 500

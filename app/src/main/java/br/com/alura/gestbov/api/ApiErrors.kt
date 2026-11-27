@@ -4,9 +4,25 @@ import com.google.gson.Gson
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.Collections
+import java.util.WeakHashMap
+
+/**
+ * O corpo do erro é um stream: só pode ser lido UMA vez. Sem guardar, quem lia
+ * primeiro (ex.: o log) deixava a tela com a mensagem genérica "erro 422".
+ */
+private val corposLidos: MutableMap<HttpException, String?> =
+    Collections.synchronizedMap(WeakHashMap())
+
+private fun HttpException.corpoErro(): String? = synchronized(corposLidos) {
+    if (corposLidos.containsKey(this)) return corposLidos[this]
+    val corpo = runCatching { response()?.errorBody()?.string() }.getOrNull()
+    corposLidos[this] = corpo
+    corpo
+}
 
 private fun HttpException.codigoApi(): String? = try {
-    val corpo = response()?.errorBody()?.string()
+    val corpo = corpoErro()
     if (corpo.isNullOrBlank()) null
     else Gson().fromJson(corpo, ApiErrorBody::class.java)?.code
 } catch (_: Exception) {
@@ -20,7 +36,7 @@ private fun HttpException.codigoApi(): String? = try {
 fun Throwable.mensagemDaApi(): String? {
     if (this !is HttpException) return null
     return try {
-        val corpo = response()?.errorBody()?.string()
+        val corpo = corpoErro()
         if (corpo.isNullOrBlank()) return "A base recusou a operação (erro ${code()})."
         val erro = Gson().fromJson(corpo, ApiErrorBody::class.java) ?: return null
         val detalhe = erro.detail ?: return "A base recusou a operação (erro ${code()})."

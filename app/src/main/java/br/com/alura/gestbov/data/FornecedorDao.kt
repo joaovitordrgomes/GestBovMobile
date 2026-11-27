@@ -45,4 +45,8 @@ interface FornecedorDao {
         WHERE id = :id AND fazendaId = :fazendaId
     """)
     suspend fun excluir(id: Long, fazendaId: String)
+
+    /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
+    @Query("DELETE FROM fornecedores WHERE fazendaId = :fazendaId")
+    suspend fun apagarDaFazenda(fazendaId: String)
 }

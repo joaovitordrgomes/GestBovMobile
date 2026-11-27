@@ -170,6 +170,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
+        internal val MIGRACOES: Array<Migration> by lazy {
+            arrayOf(
+                MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+            )
+        }
+
+        /** Só para testes: usa um banco em memória no lugar do gestbov.db real (null volta ao normal). */
+        @androidx.annotation.VisibleForTesting
+        fun usarEmTestes(db: AppDatabase?) {
+            synchronized(this) { INSTANCE = db }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -179,7 +193,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                     // Migrações registradas preservam os dados do usuário.
                     // Sem fallback destrutivo: nunca apagamos os dados do usuário automaticamente.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(*MIGRACOES)
                     // Única exceção: o banco v1 (de antes das migrações) não tem caminho
                     // e faria o app fechar ao abrir. Só ele é recriado; os dados voltam da base.
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1)
