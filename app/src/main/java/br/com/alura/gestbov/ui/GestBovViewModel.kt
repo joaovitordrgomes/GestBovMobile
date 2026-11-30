@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import java.util.UUID
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.alura.gestbov.api.AnimalDto
@@ -40,6 +41,7 @@ import br.com.alura.gestbov.api.paraAnimalLocal
 import br.com.alura.gestbov.api.paraAtualizarRequest
 import br.com.alura.gestbov.api.paraCriarRequest
 import br.com.alura.gestbov.api.paraDataApi
+import br.com.alura.gestbov.api.sexoLocalDe
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
@@ -191,6 +193,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Por que um animal não subiu na última sincronização (null = nenhum problema). */
     val erroEnvio: StateFlow<String?> = _erroEnvio.asStateFlow()
+
+    private val _errosAnimais = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /** Motivo da recusa por animal ainda não enviado (id local -> motivo). */
+    val errosAnimais: StateFlow<Map<Long, String>> = _errosAnimais.asStateFlow()
     private var cacheLotes: List<LoteDto>? = null
     private var cachePastos: List<PastoDto>? = null
     private var cacheParceiros: List<ParceiroRemoto>? = null
@@ -725,7 +732,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val dao = db.animalDao()
-            val jaTem = dao.listar(fazendaId).map { it.brinco.lowercase() }.toSet()
+            val existentes = dao.listar(fazendaId)
+            val jaTem = existentes.map { it.brinco.lowercase() }.toSet()
+            val rfidsEmUso = existentes
+                .mapNotNull { a -> a.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { it to a.brinco } }
+                .toMap().toMutableMap()
             val duplicados = mutableListOf<String>()
             val erros = mutableListOf<String>()
             val paraGravar = mutableListOf<Animal>()
@@ -735,6 +746,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     duplicados += item.brinco
                     continue
                 }
+                val rfidItem = item.rfid?.trim().orEmpty()
+                if (rfidItem.isEmpty()) {
+                    erros += "Informe o RFID do brinco ${item.brinco}."
+                    continue
+                }
+                val donoDoRfid = rfidsEmUso[rfidItem]
+                if (donoDoRfid != null) {
+                    erros += "O RFID $rfidItem já é do brinco $donoDoRfid."
+                    continue
+                }
+                rfidsEmUso[rfidItem] = item.brinco
 
                 val local = Animal(
                     fazendaId = fazendaId,
@@ -781,7 +803,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     val confirmado = runCatching {
                         api.buscarPorCodigo(item.brinco).firstOrNull()
                     }.getOrNull()
-                    if (confirmado?.id != null) {
+                    if (confirmado?.id != null && mesmoCadastro(local, confirmado)) {
                         paraGravar += local.copy(remotoId = confirmado.id)
                     } else {
                         paraGravar += local // offline: sobe na próxima sincronização
@@ -825,13 +847,32 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             val dao = db.animalDao()
             val remotoId = animal.remotoId
 
+            // brinco e RFID não podem repetir (nem ficar sem RFID) — vale offline e online
+            val rfidEditado = animal.rfid?.trim().orEmpty()
+            if (rfidEditado.isEmpty()) {
+                onResultado("Informe o RFID do animal.")
+                return@launch
+            }
+            val outros = dao.listar(animal.fazendaId).filter { it.id != animal.id }
+            outros.firstOrNull { it.brinco.trim().equals(animal.brinco.trim(), ignoreCase = true) }?.let {
+                onResultado("Já existe um animal com o brinco ${animal.brinco}.")
+                return@launch
+            }
+            outros.firstOrNull { it.rfid?.trim() == rfidEditado }?.let {
+                onResultado("O RFID $rfidEditado já é do brinco ${it.brinco}.")
+                return@launch
+            }
+
             // animal só no aparelho (offline): mantém o comportamento de sempre
             if (remotoId == null) {
                 try {
                     val antes = dao.porId(animal.id)
                     dao.atualizar(animal)
                     registrarEventos(eventosDaEdicao(antes, animal))
+                    // corrigido: limpa o motivo antigo e tenta enviar de novo
+                    _errosAnimais.update { it - animal.id }
                     onResultado(null)
+                    if (_online.value) sincronizar()
                 } catch (e: SQLiteConstraintException) {
                     onResultado("Já existe um animal com o brinco ${animal.brinco}.")
                 }
@@ -868,7 +909,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: SQLiteConstraintException) {
                 onResultado("Já existe um animal com o brinco ${animal.brinco}.")
             } catch (e: HttpException) {
-                onResultado("A base recusou a alteração (erro ${e.code()}). Confira os dados.")
+                Log.w(TAG, "PATCH /animais recusou (HTTP ${e.code()}): ${e.mensagemDaApi()}")
+                onResultado(
+                    "A base recusou a alteração: " +
+                        (e.mensagemDaApi() ?: "erro ${e.code()}. Confira os dados (brinco ou RFID repetido?).")
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -905,6 +950,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             db.animalDao().excluir(animal)
+            _errosAnimais.update { it - animal.id }
             registrarEventos(
                 listOfNotNull(
                     evento(
@@ -915,6 +961,30 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 )
             )
             onResultado(null)
+        }
+    }
+
+    /**
+     * Descarta do celular os animais que a base recusou (os que aparecem com erro na faixa).
+     * Só mexe em animal que nunca subiu (sem id na base): nada é apagado na base. As aplicações
+     * na fila desses animais saem junto, porque sem o animal na base não teriam para onde ir.
+     * Devolve quantos animais foram removidos.
+     */
+    fun descartarNaoEnviados(onConcluido: (Int) -> Unit = {}) {
+        val fazendaId = _sessao.value?.fazendaId ?: return
+        viewModelScope.launch {
+            val dao = db.animalDao()
+            val comErro = _errosAnimais.value.keys
+            val alvos = dao.listar(fazendaId).filter { it.id in comErro && it.remotoId == null }
+            if (alvos.isNotEmpty()) {
+                val ids = alvos.map { it.id }.toSet()
+                val aplicacoes = db.aplicacaoPendenteDao()
+                aplicacoes.listar(fazendaId).filter { it.animalId in ids }.forEach { aplicacoes.excluir(it.id) }
+                alvos.forEach { dao.excluir(it) }
+                _errosAnimais.update { it - ids }
+                if (_errosAnimais.value.isEmpty()) _erroEnvio.value = null
+            }
+            onConcluido(alvos.size)
         }
     }
 
@@ -1096,7 +1166,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: HttpException) {
                 onResultado(e.mensagemDaApi() ?: "A base recusou a aplicação (erro ${e.code()}).")
             } catch (_: Exception) {
-                onResultado("Sem conexão com a base. Nada foi registrado; tente de novo.")
+                onResultado("Sem conexão com a base. Confira no histórico do animal se a aplicação entrou antes de tentar de novo.")
             }
         }
     }
@@ -1161,15 +1231,21 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             var semRede = !_online.value
             for (animal in animais) {
                 val remotoId = animal.remotoId
+                // um código por aplicação: vai junto no envio e na fila, para não duplicar
+                val chave = novaChaveAplicacao()
                 if (remotoId == null || semRede) {
                     // offline, ou animal que ainda só existe no aparelho: guarda e sobe depois
-                    if (guardarAplicacao(animal, dados, observacao, agora)) salvos++
+                    if (guardarAplicacao(animal, dados, observacao, agora, chave, talvezEnviada = false)) salvos++
                     else falhas += FalhaAplicacao(animal.id, animal.brinco, "Não foi possível salvar no aparelho.")
                 } else {
                     try {
                         api.criarAplicacao(
                             remotoId,
-                            CriarAplicacaoRequest(dados.item.id, dados.dosePorAnimal, data, observacao)
+                            CriarAplicacaoRequest(
+                                dados.item.id, dados.dosePorAnimal, data,
+                                observacaoComChave(observacao, chave)
+                            ),
+                            chave
                         ).garantirSucesso()
                         feitos++
                         registrarEventos(
@@ -1198,9 +1274,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                             e.mensagemDaApi() ?: "A base recusou (erro ${e.code()})."
                         )
                     } catch (_: Exception) {
-                        // a rede caiu: este e os próximos ficam na fila do aparelho
+                        // a rede caiu: este e os próximos ficam na fila do aparelho.
+                        // Este pode ter chegado na base sem a resposta voltar: fica marcado
+                        // para conferir antes de reenviar.
                         semRede = true
-                        if (guardarAplicacao(animal, dados, observacao, agora)) salvos++
+                        if (guardarAplicacao(animal, dados, observacao, agora, chave, talvezEnviada = true)) salvos++
                         else falhas += FalhaAplicacao(animal.id, animal.brinco, "Sem conexão com a base.")
                     }
                 }
@@ -1226,7 +1304,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         animal: Animal,
         dados: DadosAplicacao,
         observacao: String,
-        quando: Long
+        quando: Long,
+        chave: String,
+        talvezEnviada: Boolean
     ): Boolean {
         val fazendaId = _sessao.value?.fazendaId ?: return false
         return try {
@@ -1239,7 +1319,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     itemNome = dados.item.nome,
                     dose = dados.dosePorAnimal,
                     dataMillis = quando,
-                    observacao = observacao
+                    observacao = observacao,
+                    chave = chave,
+                    talvezEnviada = talvezEnviada
                 )
             )
             registrarEventos(
@@ -1287,10 +1369,33 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 continue
             }
             val remotoId = animal.remotoId ?: continue // ainda sobe o cadastro; fica para depois
+
+            // Envio anterior ficou sem resposta: a base pode já ter registrado. Confere pela
+            // marca "ref:" antes de mandar de novo; se não der para conferir, espera.
+            if (p.talvezEnviada && p.chave.isNotBlank()) {
+                val jaRegistrada = try {
+                    api.listarAplicacoes(remotoId).paraAplicacoes()
+                        .any { it.observacao?.contains(marcaDaChave(p.chave)) == true }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return
+                }
+                if (jaRegistrada) {
+                    fila.excluir(p.id)
+                    continue
+                }
+            }
+
             try {
                 api.criarAplicacao(
                     remotoId,
-                    CriarAplicacaoRequest(p.itemId, p.dose, p.dataMillis.paraDataApi(), p.observacao.ifBlank { null })
+                    CriarAplicacaoRequest(
+                        p.itemId, p.dose, p.dataMillis.paraDataApi(),
+                        if (p.chave.isBlank()) p.observacao.ifBlank { null }
+                        else observacaoComChave(p.observacao, p.chave)
+                    ),
+                    p.chave.ifBlank { null }
                 ).garantirSucesso()
                 fila.excluir(p.id)
             } catch (e: CancellationException) {
@@ -1300,13 +1405,25 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 if (c in 400..499 && c != 401 && c != 408 && c != 429) {
                     recusarAplicacao(p, e.mensagemDaApi() ?: "erro $c")
                 } else {
+                    // 5xx/timeout: a base pode ter gravado antes de falhar
+                    fila.marcarTalvezEnviada(p.id)
                     return
                 }
             } catch (_: Exception) {
+                fila.marcarTalvezEnviada(p.id)
                 return
             }
         }
     }
+
+    private fun novaChaveAplicacao(): String = UUID.randomUUID().toString().take(8)
+
+    private fun marcaDaChave(chave: String) = "ref:$chave"
+
+    /** Acrescenta a marca à observação (a base guarda e devolve esse campo). */
+    private fun observacaoComChave(observacao: String?, chave: String): String =
+        listOfNotNull(observacao?.takeIf { it.isNotBlank() }, marcaDaChave(chave))
+            .joinToString(" · ")
 
     private suspend fun recusarAplicacao(p: AplicacaoPendente, motivo: String) {
         db.aplicacaoPendenteDao().excluir(p.id)
@@ -1350,6 +1467,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 for (dto in remotos) {
                     val base = locais.find { it.remotoId != null && it.remotoId == dto.id }
                         ?: locais.find { it.brinco.equals(dto.brinco, ignoreCase = true) }
+                    // Cadastro offline (sem remotoId) com o mesmo brinco de OUTRO animal que subiu
+                    // pelo site: não sobrescreve. Os dados do celular ficam intactos e o conflito
+                    // é avisado no passo 4 (antes, os dados do site apagavam os do celular).
+                    if (base != null && base.remotoId == null && !mesmoCadastro(base, dto)) continue
                     val local = dto.paraAnimalLocal(fazendaId, base)
                     if (base != null) dao.atualizar(local)
                     else dao.inserirIgnorandoDuplicados(listOf(local))
@@ -1379,14 +1500,16 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
                 // 4) cadastros feitos offline: sobem agora
                 var erroEnvio: String? = null
+                val errosPorAnimal = mutableMapOf<Long, String>()
                 for (pendente in dao.listar(fazendaId).filter { it.remotoId == null }) {
                     try {
                         val criado = criarNoBanco(pendente)
                         if (criado?.id != null) {
                             dao.atualizar(pendente.copy(remotoId = criado.id))
                         } else {
-                            erroEnvio = erroEnvio
-                                ?: "Brinco ${pendente.brinco}: a base criou o animal mas não devolveu o cadastro."
+                            val motivo = "a base criou o animal mas não devolveu o cadastro."
+                            errosPorAnimal[pendente.id] = motivo
+                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -1395,21 +1518,41 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         val existente = if (e.code() == 409) {
                             runCatching { api.buscarPorCodigo(pendente.brinco).firstOrNull() }.getOrNull()
                         } else null
-                        if (existente?.id != null) {
+                        // 409 sem animal com esse brinco: o conflito pode ser o RFID
+                        val donoRfid = if (e.code() == 409 && existente == null) {
+                            pendente.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { r ->
+                                runCatching { api.buscarPorCodigo(r).firstOrNull() }.getOrNull()
+                            }
+                        } else null
+                        if (existente?.id != null && mesmoCadastro(pendente, existente)) {
+                            // reenvio de algo que já tinha subido: só vincula
                             dao.atualizar(pendente.copy(remotoId = existente.id))
+                        } else if (existente?.id != null) {
+                            val motivo = "já existe outro animal com esse brinco na base (cadastrado no site). " +
+                                "Os dados do celular foram mantidos: edite o brinco para enviar."
+                            errosPorAnimal[pendente.id] = motivo
+                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
+                        } else if (donoRfid != null) {
+                            val motivo = "o RFID ${pendente.rfid} já é do brinco ${donoRfid.brinco} na base. " +
+                                "Os dados do celular foram mantidos: corrija o RFID para enviar."
+                            errosPorAnimal[pendente.id] = motivo
+                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
                         } else {
                             Log.w(TAG, "Envio de ${pendente.brinco} recusado (HTTP ${e.code()}): ${e.mensagemDaApi()}")
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: " + if (e.code() == 409) {
+                            val motivo = if (e.code() == 409) {
                                 "já existe na base (talvez vendido ou inativo) e não deu para vincular."
                             } else {
                                 e.mensagemDaApi() ?: "a base recusou o cadastro (erro ${e.code()})."
                             }
+                            errosPorAnimal[pendente.id] = motivo
+                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
                         }
                     } catch (_: Exception) {
                         // sem rede: continua local; tenta de novo na próxima sincronização
                     }
                 }
                 _erroEnvio.value = erroEnvio
+                _errosAnimais.value = errosPorAnimal
                 enviarAplicacoesPendentes(fazendaId)
                 sincronizarHistorico(remotos)
             } catch (e: CancellationException) {
@@ -1421,6 +1564,19 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 _enviando.value = false
             }
         }
+    }
+
+    /**
+     * true se o animal do aparelho e o da base são o mesmo cadastro (caso de um envio que
+     * subiu mas a resposta se perdeu). Brinco igual com dados diferentes é outro animal.
+     */
+    private fun mesmoCadastro(local: Animal, dto: AnimalDto): Boolean {
+        fun n(t: String?) = t?.trim()?.lowercase().orEmpty()
+        return sexoLocalDe(dto.sexo).let { it == null || it == local.sexo } &&
+            n(dto.raca) == n(local.raca) &&
+            n(dto.rfid) == n(local.rfid) &&
+            n(dto.sisbov) == n(local.sisbov) &&
+            n(dto.nome) == n(local.nome)
     }
 
     private suspend fun buscarTodosAnimais(status: String = "ativo"): List<AnimalDto> {

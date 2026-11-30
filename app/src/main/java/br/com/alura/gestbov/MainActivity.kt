@@ -1,5 +1,7 @@
 package br.com.alura.gestbov
 
+import br.com.alura.gestbov.ui.AlertDialogPadrao
+
 import br.com.alura.gestbov.api.UsuarioDto
 
 import android.os.Bundle
@@ -45,7 +47,6 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
                 val carregando by viewModel.carregando.collectAsState()
                 val animais by viewModel.animais.collectAsState()
                 val fornecedores by viewModel.fornecedores.collectAsState()
+                val errosAnimais by viewModel.errosAnimais.collectAsState()
                 val carencias by viewModel.carencias.collectAsState()
 
                 // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
@@ -161,10 +163,16 @@ class MainActivity : ComponentActivity() {
                 val enviando by viewModel.enviando.collectAsState()
                 val erroEnvio by viewModel.erroEnvio.collectAsState()
                 var confirmarSaida by rememberSaveable { mutableStateOf(false) }
+                var confirmarExcluirErros by rememberSaveable { mutableStateOf(false) }
+                val qtdComErro = errosAnimais.size
                 // com o teclado aberto a faixa sai da frente
                 val tecladoAberto = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                // O usuário pode fechar o aviso. Ele só volta se algo mudar (conexão, contagem
+                // ou o motivo do erro); um erro que não some não fica na tela para sempre.
+                var faixaFechada by rememberSaveable { mutableStateOf<String?>(null) }
+                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$erroEnvio"
                 val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
-                        (!online || pendentes > 0) && !tecladoAberto
+                        (!online || pendentes > 0) && !tecladoAberto && faixaFechada != chaveFaixa
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -201,20 +209,20 @@ class MainActivity : ComponentActivity() {
                                         calcularResumo(animais, carencias, eventosInicio)
                                     }
                                     TelaInicialScreen(
-                                    nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
-                                        ?: usuario.email.substringBefore('@'))
-                                        .substringBefore(' '),
-                                    resumo = resumo,
-                                    onAbrirAnimais = { tela = Tela.ANIMAIS },
-                                    onAbrirManejo = { tela = Tela.MANEJO },
-                                    onAbrirHistorico = { tela = Tela.HISTORICO },
-                                    onSair = {
-                                        // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
-                                        if (pendentes > 0) confirmarSaida = true else viewModel.logout()
-                                    }
+                                        nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
+                                            ?: usuario.email.substringBefore('@'))
+                                            .substringBefore(' '),
+                                        resumo = resumo,
+                                        onAbrirAnimais = { tela = Tela.ANIMAIS },
+                                        onAbrirManejo = { tela = Tela.MANEJO },
+                                        onAbrirHistorico = { tela = Tela.HISTORICO },
+                                        onSair = {
+                                            // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
+                                            if (pendentes > 0) confirmarSaida = true else viewModel.logout()
+                                        }
                                     )
                                     if (confirmarSaida) {
-                                        AlertDialog(
+                                        AlertDialogPadrao(
                                             onDismissRequest = { confirmarSaida = false },
                                             title = { Text("Dados ainda não enviados") },
                                             text = {
@@ -302,7 +310,8 @@ class MainActivity : ComponentActivity() {
                                         bastao = viewModel.bastao,
                                         onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
                                         carencias = carencias,
-                                        ultimaPesagem = ultimaPesagem
+                                        ultimaPesagem = ultimaPesagem,
+                                        errosEnvio = errosAnimais
                                     )
                                 }
 
@@ -331,6 +340,9 @@ class MainActivity : ComponentActivity() {
                                             onSalvarEdicao = viewModel::salvarEdicao,
                                             onExcluir = viewModel::excluirAnimal,
                                             podeExcluir = usuario.podeExcluirAnimais(),
+                                            fornecedores = fornecedores,
+                                            onCadastrarFornecedor = viewModel::cadastrarFornecedor,
+                                            erroEnvio = errosAnimais[animal.id],
                                             onCarregarItens = viewModel::carregarItensSanitarios,
                                             onAplicar = { itemId, dose, data, obs, resultado ->
                                                 viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
@@ -381,7 +393,36 @@ class MainActivity : ComponentActivity() {
                             pendentesAplicacoes = pendentesAplicacoes,
                             onEnviarAgora = viewModel::sincronizar,
                             erro = erroEnvio,
-                            enviando = enviando
+                            enviando = enviando,
+                            onFechar = { faixaFechada = chaveFaixa },
+                            animaisComErro = qtdComErro,
+                            onExcluirComErro = { confirmarExcluirErros = true }
+                        )
+                    }
+                    if (confirmarExcluirErros && qtdComErro > 0) {
+                        AlertDialogPadrao(
+                            onDismissRequest = { confirmarExcluirErros = false },
+                            title = {
+                                Text(if (qtdComErro == 1) "Excluir este animal?" else "Excluir $qtdComErro animais?")
+                            },
+                            text = {
+                                Text(
+                                    "Os dados ${if (qtdComErro == 1) "dele" else "deles"} existem só neste celular " +
+                                            "e a base recusou o envio. Ao excluir, eles serão PERDIDOS, junto com " +
+                                            "as aplicações que ainda não subiram. Nada é apagado na base."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmarExcluirErros = false
+                                    viewModel.descartarNaoEnviados()
+                                }) {
+                                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmarExcluirErros = false }) { Text("Cancelar") }
+                            }
                         )
                     }
                 } // Column
@@ -589,7 +630,7 @@ fun CardLogin(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it; onCampoEditado() },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                     placeholder = { Text("seu@email.com") },
                     leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                     singleLine = true,
@@ -617,7 +658,7 @@ fun CardLogin(
                         if (!senhaLongaDemais) password = it
                         onCampoEditado()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                     placeholder = { Text("Digite sua senha") },
                     leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                     trailingIcon = {

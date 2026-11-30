@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,7 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,12 +32,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Fornecedor
+import br.com.alura.gestbov.ui.theme.DarkGreen
+import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.Surface
@@ -52,9 +60,24 @@ fun EditarAnimalSheet(
     // brinco eletrônico lido pelo bastão com esta folha aberta (ainda sem dono)
     rfidLido: String? = null,
     /** false = o cargo do usuário não permite excluir (o servidor também precisa barrar). */
-    podeExcluir: Boolean = true
+    podeExcluir: Boolean = true,
+    /** Fornecedores da fazenda (origem = compra) e o cadastro de um novo, só com o nome. */
+    fornecedores: List<Fornecedor> = emptyList(),
+    onCadastrarFornecedor: (String, (Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
+        r(null, "Cadastro de fornecedor indisponível.")
+    },
+    /** Por que a base recusou este animal (só quando ele ainda não foi enviado). */
+    erroEnvio: String? = null,
+    /** Rebanho da fazenda: confere brinco e RFID repetidos antes de salvar. */
+    animais: List<Animal> = emptyList()
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Com alterações não salvas, arrastar a folha para baixo não a fecha: pede confirmação.
+    var bloquearSaida by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { novo -> novo != SheetValue.Hidden || !bloquearSaida }
+    )
+    var confirmarSaida by remember { mutableStateOf(false) }
 
     var brinco by remember { mutableStateOf(animal.brinco) }
     var nome by remember { mutableStateOf(animal.nome) }
@@ -64,7 +87,23 @@ fun EditarAnimalSheet(
     var lote by remember { mutableStateOf(animal.lote) }
     var pasto by remember { mutableStateOf(animal.pasto) }
     var peso by remember { mutableStateOf(animal.pesoAtual?.toString() ?: "") }
-    var origem by remember { mutableStateOf(animal.origem ?: "") }
+    // "compra" etc. Texto antigo (livre) fica como está até o usuário escolher uma opção.
+    var origem by remember {
+        mutableStateOf(animal.origem?.trim()?.let { o -> o.lowercase().takeIf { it in ORIGENS.map { p -> p.first } } ?: o } ?: "")
+    }
+    val origemAntiga = origem.isNotBlank() && origem !in ORIGENS.map { it.first }
+    var fornecedorNome by remember {
+        mutableStateOf(fornecedores.firstOrNull { it.id == animal.fornecedorId }?.nome ?: "")
+    }
+    var dialogoFornecedor by remember { mutableStateOf(false) }
+    var novoFornecedor by remember { mutableStateOf("") }
+    var erroNovoFornecedor by remember { mutableStateOf<String?>(null) }
+    var salvandoFornecedor by remember { mutableStateOf(false) }
+    val fornecedorSelecionado = fornecedores.firstOrNull {
+        it.nome.equals(fornecedorNome.trim(), ignoreCase = true)
+    }
+    val fornecedorInvalido = origem == "compra" &&
+            fornecedorNome.isNotBlank() && fornecedorSelecionado == null
     var rfid by remember { mutableStateOf(animal.rfid ?: "") }
     LaunchedEffect(rfidLido) { rfidLido?.let { rfid = it } }
     var sisbov by remember { mutableStateOf(animal.sisbov ?: "") }
@@ -77,18 +116,128 @@ fun EditarAnimalSheet(
     var dataNascimentoTexto by remember {
         mutableStateOf(animal.dataNascimento?.toDataTexto() ?: "")
     }
+    // Nascimento: data ou idade em meses, como no cadastro
+    var modoIdade by remember { mutableStateOf(false) }
+    var idadeMesesTexto by remember { mutableStateOf("") }
     var erro by remember { mutableStateOf<String?>(null) }
     var salvando by remember { mutableStateOf(false) }
 
+    val outros = animais.filter { it.id != animal.id }
+    val brincoDuplicado = brinco.isNotBlank() &&
+            outros.any { it.brinco.trim().equals(brinco.trim(), ignoreCase = true) }
+    val rfidDono = rfid.trim().takeIf { it.isNotEmpty() }?.let { r ->
+        outros.firstOrNull { it.rfid?.trim() == r }?.brinco
+    }
+    val idadeInvalida = modoIdade && idadeMesesTexto.isNotBlank() &&
+            (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..999)
+
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
-    val dataNascInvalida = dataNascimentoTexto.isNotBlank() &&
-        dataNascimentoTexto.toDataOrNull() == null
-    val valido = brinco.isNotBlank() && raca.isNotBlank() &&
-        categoria.isNotBlank() && lote.isNotBlank() &&
-        !pesoInvalido && !dataNascInvalida
+    val dataNascFutura =
+        dataNascimentoTexto.toDataOrNull()?.let { it > System.currentTimeMillis() } == true
+    val dataNascInvalida = !modoIdade && dataNascimentoTexto.isNotBlank() &&
+            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura)
+    val valido = brinco.isNotBlank() && !brincoDuplicado &&
+            rfid.isNotBlank() && rfidDono == null &&
+            raca.isNotBlank() && categoria.isNotBlank() && lote.isNotBlank() &&
+            !pesoInvalido && !dataNascInvalida && !idadeInvalida && !fornecedorInvalido
+    // Nunca deixa o botão desligado sem dizer o motivo
+    val pendencias = listOfNotNull(
+        "brinco".takeIf { brinco.isBlank() },
+        "RFID".takeIf { rfid.isBlank() },
+        "raça".takeIf { raca.isBlank() },
+        "categoria".takeIf { categoria.isBlank() },
+        "lote".takeIf { lote.isBlank() }
+    )
+    val problemas = listOfNotNull(
+        "brinco repetido".takeIf { brincoDuplicado },
+        "RFID repetido".takeIf { rfidDono != null },
+        "peso inválido".takeIf { pesoInvalido },
+        "nascimento inválido".takeIf { dataNascInvalida || idadeInvalida },
+        "fornecedor não encontrado".takeIf { fornecedorInvalido }
+    )
+
+    // Alterou algo em relação ao que a folha mostrou ao abrir?
+    val camposAgora = listOf(
+        brinco, nome, raca, sexo, categoria, lote, pasto, peso, origem, fornecedorNome,
+        rfid, sisbov, rgd, rgn, pai, matriz, protocolo, observacoes, dataNascimentoTexto,
+        modoIdade, idadeMesesTexto
+    )
+    val camposAoAbrir = remember { camposAgora }
+    val alterado = camposAgora != camposAoAbrir
+    SideEffect { bloquearSaida = alterado && !salvando }
+    fun pedirSaida() {
+        if (alterado && !salvando) confirmarSaida = true else onDismiss()
+    }
+
+    if (confirmarSaida) {
+        AlertDialogPadrao(
+            onDismissRequest = { confirmarSaida = false },
+            title = { Text("Descartar alterações?") },
+            text = { Text("As mudanças feitas neste animal ainda não foram salvas.") },
+            confirmButton = {
+                TextButton(onClick = { confirmarSaida = false; onDismiss() }) {
+                    Text("Descartar", color = TextSecondary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarSaida = false }) {
+                    Text("Continuar editando", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    if (dialogoFornecedor) {
+        AlertDialogPadrao(
+            onDismissRequest = { if (!salvandoFornecedor) dialogoFornecedor = false },
+            title = { Text("Novo fornecedor") },
+            text = {
+                CampoRotulado(
+                    valor = novoFornecedor,
+                    onChange = { novoFornecedor = it; erroNovoFornecedor = null },
+                    rotulo = "Nome do fornecedor",
+                    placeholder = "Ex.: Fazenda Boa Vista",
+                    capitalizacao = KeyboardCapitalization.Words,
+                    isError = erroNovoFornecedor != null,
+                    ajuda = erroNovoFornecedor ?: "Só o nome por enquanto; o resto você completa no site.",
+                    imeAction = ImeAction.Done
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = novoFornecedor.isNotBlank() && !salvandoFornecedor,
+                    onClick = {
+                        salvandoFornecedor = true
+                        onCadastrarFornecedor(novoFornecedor) { fornecedor, mensagem ->
+                            salvandoFornecedor = false
+                            if (fornecedor == null) {
+                                erroNovoFornecedor = mensagem
+                            } else {
+                                fornecedorNome = fornecedor.nome
+                                novoFornecedor = ""
+                                dialogoFornecedor = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (salvandoFornecedor) "Salvando…" else "Salvar",
+                        color = DarkGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { dialogoFornecedor = false },
+                    enabled = !salvandoFornecedor
+                ) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { pedirSaida() },
         sheetState = sheetState,
         containerColor = Surface
     ) {
@@ -108,13 +257,29 @@ fun EditarAnimalSheet(
                 color = TextPrimary
             )
 
+            if (erroEnvio != null && animal.remotoId == null) {
+                Text(
+                    text = "Este animal não foi enviado para a base: $erroEnvio\n" +
+                            "Corrija o que for preciso e salve; o app tenta enviar de novo.",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+
             CampoRotulado(
                 valor = brinco,
                 onChange = { brinco = it.filterNot { c -> c.isWhitespace() }.take(BRINCO_MAX_DIGITOS); erro = null },
                 rotulo = "Brinco",
                 capitalizacao = KeyboardCapitalization.Characters,
-                isError = erro != null,
-                ajuda = erro
+                isError = brincoDuplicado || erro != null,
+                ajuda = when {
+                    brincoDuplicado -> "Já existe outro animal com este brinco."
+                    else -> erro
+                }
             )
 
             CampoRotulado(
@@ -142,14 +307,60 @@ fun EditarAnimalSheet(
                 ChipsSugestao(categoriasPara(sexo), categoria, { categoria = it })
             }
 
-            CampoData(
-                valor = dataNascimentoTexto,
-                onChange = { dataNascimentoTexto = it },
-                rotulo = "Data de nascimento",
-                isError = dataNascInvalida,
-                ajuda = if (dataNascInvalida) "Use o formato dd/mm/aaaa." else "Opcional.",
-                imeAction = ImeAction.Next
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Data de nascimento",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChipOpcao("Data", !modoIdade, {
+                        if (modoIdade) {
+                            // leva a idade digitada para a data, para não perder o que foi feito
+                            idadeMesesTexto.toIntOrNull()?.takeIf { it in 0..999 }?.let {
+                                dataNascimentoTexto = mesesParaData(it).toDataTexto()
+                            }
+                        }
+                        modoIdade = false
+                    })
+                    ChipOpcao("Idade (meses)", modoIdade, {
+                        if (!modoIdade) {
+                            dataNascimentoTexto.toDataOrNull()?.let { d ->
+                                idadeEmMeses(d)?.let { idadeMesesTexto = it.toString() }
+                            }
+                        }
+                        modoIdade = true
+                    })
+                }
+                if (modoIdade) {
+                    CampoRotulado(
+                        valor = idadeMesesTexto,
+                        onChange = { idadeMesesTexto = it.filter { c -> c.isDigit() }.take(3) },
+                        rotulo = "Idade (meses)",
+                        placeholder = "Ex.: 24",
+                        teclado = KeyboardType.Number,
+                        isError = idadeInvalida,
+                        ajuda = if (idadeInvalida) "Informe um número de 0 a 999."
+                        else "A data de nascimento é calculada a partir da idade.",
+                        imeAction = ImeAction.Next
+                    )
+                } else {
+                    CampoData(
+                        valor = dataNascimentoTexto,
+                        onChange = { dataNascimentoTexto = it },
+                        rotulo = "Data de nascimento",
+                        mostrarRotulo = false,
+                        isError = dataNascInvalida,
+                        ajuda = when {
+                            dataNascFutura -> "A data de nascimento não pode ser futura."
+                            dataNascInvalida -> "Use o formato dd/mm/aaaa."
+                            else -> "Opcional."
+                        },
+                        imeAction = ImeAction.Next
+                    )
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampoRotulado(lote, { lote = it }, "Lote", capitalizacao = KeyboardCapitalization.Words)
@@ -171,7 +382,66 @@ fun EditarAnimalSheet(
                 ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else null
             )
 
-            CampoRotulado(origem, { origem = it }, "Origem / compra (opcional)")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Origem",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ORIGENS.forEach { (valor, rotuloOrigem) ->
+                        ChipOpcao(
+                            texto = rotuloOrigem,
+                            selecionado = origem == valor,
+                            onClick = { origem = if (origem == valor) "" else valor },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (origemAntiga) {
+                    Text(
+                        text = "Origem anterior: \"$origem\". Escolha uma opção acima para padronizar.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
+
+            if (origem == "compra") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelecaoDropdown(
+                        valor = fornecedorNome,
+                        onChange = { fornecedorNome = it },
+                        rotulo = "Fornecedor",
+                        opcoes = fornecedores.map { it.nome },
+                        placeholder = "Digite o nome do fornecedor",
+                        limparLabel = "—",
+                        imeAction = ImeAction.Next
+                    )
+                    if (fornecedorInvalido) {
+                        Text(
+                            text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Text(
+                        text = "Fornecedor novo? Cadastrar",
+                        modifier = Modifier
+                            .clickable {
+                                novoFornecedor = fornecedorNome.trim()
+                                erroNovoFornecedor = null
+                                dialogoFornecedor = true
+                            }
+                            .padding(vertical = 6.dp),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = DarkGreen,
+                        textDecoration = TextDecoration.Underline
+                    )
+                }
+            }
 
             CampoRotulado(
                 valor = protocolo,
@@ -182,19 +452,24 @@ fun EditarAnimalSheet(
             )
 
             Text(
-                text = "Identificação e genealogia (opcional)",
+                text = "Identificação e genealogia",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 modifier = Modifier.padding(top = 4.dp)
             )
             CampoRotulado(
                 valor = rfid,
-                onChange = { rfid = it },
-                rotulo = "RFID",
+                onChange = { rfid = it; erro = null },
+                rotulo = "RFID (obrigatório)",
                 capitalizacao = KeyboardCapitalization.None,
-                ajuda = if (rfidLido != null && rfid == rfidLido && rfid != animal.rfid) {
-                    "Lido pelo bastão. Salve para vincular a este animal."
-                } else null
+                isError = rfidDono != null || rfid.isBlank(),
+                ajuda = when {
+                    rfidDono != null -> "Já é do brinco $rfidDono."
+                    rfid.isBlank() -> "Informe ou leia com o bastão."
+                    rfidLido != null && rfid == rfidLido && rfid != animal.rfid ->
+                        "Lido pelo bastão. Salve para vincular a este animal."
+                    else -> null
+                }
             )
             CampoRotulado(sisbov, { sisbov = it }, "SISBOV", capitalizacao = KeyboardCapitalization.None)
             CampoRotulado(rgd, { rgd = it }, "RGD", capitalizacao = KeyboardCapitalization.None)
@@ -219,6 +494,21 @@ fun EditarAnimalSheet(
 
             Spacer(Modifier.height(4.dp))
 
+            // o motivo aparece junto do botão (antes ficava lá em cima, sob o brinco)
+            val textoAviso = when {
+                erro != null -> erro
+                pendencias.isNotEmpty() -> "Falta preencher: ${pendencias.joinToString(", ")}."
+                problemas.isNotEmpty() -> "Corrija: ${problemas.joinToString(", ")}."
+                else -> null
+            }
+            if (textoAviso != null) {
+                Text(
+                    text = textoAviso,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             Button(
                 onClick = {
                     salvando = true
@@ -232,6 +522,7 @@ fun EditarAnimalSheet(
                         pasto = pasto.trim(),
                         pesoAtual = peso.toPesoOrNull(),
                         origem = origem.trim().ifEmpty { null },
+                        fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null,
                         rfid = rfid.trim().ifEmpty { null },
                         sisbov = sisbov.trim().ifEmpty { null },
                         rgd = rgd.trim().ifEmpty { null },
@@ -240,7 +531,9 @@ fun EditarAnimalSheet(
                         matriz = matriz.trim().ifEmpty { null },
                         protocoloEntrada = protocolo.trim(),
                         observacoes = observacoes.trim(),
-                        dataNascimento = dataNascimentoTexto.toDataOrNull()
+                        dataNascimento = if (modoIdade) {
+                            idadeMesesTexto.trim().toIntOrNull()?.let { mesesParaData(it) }
+                        } else dataNascimentoTexto.toDataOrNull()
                     )
                     onSalvar(editado) { mensagem ->
                         salvando = false

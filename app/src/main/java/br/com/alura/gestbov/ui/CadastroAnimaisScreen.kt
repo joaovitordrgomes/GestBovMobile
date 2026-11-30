@@ -64,7 +64,7 @@ import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.Sexo
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.AlertDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextDecoration
 import br.com.alura.gestbov.ui.theme.Border
@@ -80,12 +80,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val ORIGENS = listOf(
-    "nascimento" to "Nascimento",
-    "compra" to "Compra",
-    "transferencia" to "Transferência"
-)
 
 /** Aviso transitório no topo do formulário (sucesso ou erro). */
 private data class Aviso(val texto: String, val erro: Boolean)
@@ -216,13 +210,16 @@ fun CadastroAnimaisScreen(
             machosExistentes != null && !machosExistentes.contemBrinco(pai)
 
     // Data de nascimento: no modo data valida o formato; no modo idade valida os meses
-    val dataNascInvalida = !modoIdade &&
-            dataNascimentoTexto.isNotBlank() && dataNascimentoTexto.toDataOrNull() == null
+    val dataNascFutura = !modoIdade &&
+            (dataNascimentoTexto.toDataOrNull()?.let { it > System.currentTimeMillis() } == true)
+    val dataNascInvalida = !modoIdade && dataNascimentoTexto.isNotBlank() &&
+            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura)
     val idadeInvalida = modoIdade &&
             idadeMesesTexto.isNotBlank() &&
             (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..999)
 
     val podeSalvar = brinco.isNotBlank() &&
+            rfid.isNotBlank() &&
             !brincoDuplicado &&
             !dataEntradaInvalida &&
             rfidDonoExistente == null &&
@@ -337,8 +334,38 @@ fun CadastroAnimaisScreen(
         }
     }
 
+    // Sair com dados digitados e ainda não salvos pede confirmação.
+    // Só conta o que é individual de cada animal: raça, lote etc. se repetem e não pesam.
+    var confirmarSaida by rememberSaveable { mutableStateOf(false) }
+    val temDadosNaoSalvos = brinco.isNotBlank() || sisbov.isNotBlank() || nome.isNotBlank() ||
+            peso.isNotBlank() || matriz.isNotBlank() || pai.isNotBlank() ||
+            observacoes.isNotBlank() || dataNascimentoTexto.isNotBlank() ||
+            idadeMesesTexto.isNotBlank() || rfid != rfidInicial.orEmpty()
+    fun pedirSaida() {
+        if (temDadosNaoSalvos && !salvando) confirmarSaida = true else onVoltar()
+    }
+    BackHandler(enabled = !dialogoFornecedor) { pedirSaida() }
+
+    if (confirmarSaida) {
+        AlertDialogPadrao(
+            onDismissRequest = { confirmarSaida = false },
+            title = { Text("Sair sem salvar?") },
+            text = { Text("Os dados deste animal ainda não foram salvos e serão perdidos.") },
+            confirmButton = {
+                TextButton(onClick = { confirmarSaida = false; onVoltar() }) {
+                    Text("Sair sem salvar", color = TextSecondary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarSaida = false }) {
+                    Text("Continuar editando", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
     if (dialogoFornecedor) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { if (!salvandoFornecedor) dialogoFornecedor = false },
             title = { Text("Novo fornecedor") },
             text = {
@@ -402,7 +429,7 @@ fun CadastroAnimaisScreen(
                     "$n ${if (n == 1) "animal" else "animais"} " +
                             "cadastrado${if (n == 1) "" else "s"} nesta sessão"
                 },
-                onFechar = onVoltar,
+                onFechar = { pedirSaida() },
                 acao = { BotaoBastao(bastao) }
             )
         },
@@ -412,7 +439,7 @@ fun CadastroAnimaisScreen(
                 salvando = salvando,
                 onSalvarEContinuar = { salvar(cadastrarOutro = true) },
                 onCadastrar = { salvar(cadastrarOutro = false) },
-                onCancelar = onVoltar
+                onCancelar = { pedirSaida() }
             )
         }
     ) { padding ->
@@ -466,22 +493,22 @@ fun CadastroAnimaisScreen(
                             imeAction = ImeAction.Next
                         )
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CampoRotulado(
                                 valor = rfid,
                                 onChange = { rfid = it },
-                                rotulo = "RFID",
-                                placeholder = if (bastaoConectado) "Leia com o bastão" else "Opcional",
+                                rotulo = "RFID (obrigatório)",
+                                placeholder = if (bastaoConectado) "Leia com o bastão" else "Digite o RFID",
                                 teclado = KeyboardType.Number,
                                 capitalizacao = KeyboardCapitalization.Characters,
                                 imeAction = ImeAction.Next,
                                 isError = rfidDonoExistente != null,
                                 ajuda = when {
                                     rfidDonoExistente != null -> "Já é do brinco $rfidDonoExistente."
+                                    rfid.isBlank() -> "Obrigatório."
                                     bastaoConectado -> "Bastão pronto."
                                     else -> null
                                 },
-                                modifier = Modifier.weight(1f)
                             )
                             CampoRotulado(
                                 valor = sisbov,
@@ -490,7 +517,6 @@ fun CadastroAnimaisScreen(
                                 placeholder = "Opcional",
                                 teclado = KeyboardType.Number,
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -535,7 +561,7 @@ fun CadastroAnimaisScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SelecaoDropdown(
                                 valor = categoria,
                                 onChange = { categoria = it },
@@ -544,7 +570,6 @@ fun CadastroAnimaisScreen(
                                 placeholder = "Selecione",
                                 limparLabel = "—",
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
 
                             SelecaoDropdown(
@@ -555,7 +580,6 @@ fun CadastroAnimaisScreen(
                                 placeholder = "Selecione",
                                 limparLabel = "—",
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
                         }
 
@@ -604,7 +628,8 @@ fun CadastroAnimaisScreen(
                                     mostrarRotulo = false,
                                     isError = dataNascInvalida,
                                     ajuda = if (dataNascInvalida) {
-                                        "Use o formato dd/mm/aaaa."
+                                        if (dataNascFutura) "A data de nascimento não pode ser futura."
+                                        else "Use o formato dd/mm/aaaa."
                                     } else {
                                         "Opcional."
                                     },
@@ -618,7 +643,7 @@ fun CadastroAnimaisScreen(
                 // MANEJO
                 item(key = "manejo") {
                     SecaoFormulario("Manejo") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SelecaoDropdown(
                                 valor = lote,
                                 onChange = { lote = it },
@@ -627,7 +652,6 @@ fun CadastroAnimaisScreen(
                                 placeholder = "Selecione ou digite",
                                 limparLabel = "—",
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
 
                             SelecaoDropdown(
@@ -638,7 +662,6 @@ fun CadastroAnimaisScreen(
                                 placeholder = "Selecione ou digite",
                                 limparLabel = "—",
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
                         }
 
@@ -740,7 +763,7 @@ fun CadastroAnimaisScreen(
                 // GENEALOGIA
                 item(key = "genealogia") {
                     SecaoFormulario("Genealogia") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CampoRotulado(
                                 valor = matriz,
                                 onChange = { matriz = it },
@@ -750,7 +773,6 @@ fun CadastroAnimaisScreen(
                                 isError = matrizInvalida,
                                 ajuda = "Precisa ser uma fêmea cadastrada.",
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f)
                             )
 
                             CampoRotulado(
@@ -762,7 +784,6 @@ fun CadastroAnimaisScreen(
                                 isError = paiInvalido,
                                 ajuda = "Precisa ser um macho cadastrado.",
                                 imeAction = ImeAction.Done,
-                                modifier = Modifier.weight(1f)
                             )
                         }
                     }

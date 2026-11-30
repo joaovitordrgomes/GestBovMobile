@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -525,26 +524,21 @@ fun AplicacaoManejoScreen(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 CampoManejo(
                                     valor = dose,
                                     onChange = { dose = it },
                                     rotulo = if (unidade.isBlank()) "Dose por animal" else "Dose por animal ($unidade)",
                                     placeholder = "Ex.: 2",
                                     teclado = KeyboardType.Decimal,
-                                    isError = dose.isNotBlank() && doseValor == null,
-                                    modifier = Modifier.weight(1f)
+                                    isError = dose.isNotBlank() && doseValor == null
                                 )
                                 CampoManejo(
                                     valor = loteProduto,
                                     onChange = { loteProduto = it },
                                     rotulo = "Lote do produto",
                                     placeholder = "Opcional",
-                                    capitalizacao = KeyboardCapitalization.Characters,
-                                    modifier = Modifier.weight(1f)
+                                    capitalizacao = KeyboardCapitalization.Characters
                                 )
                             }
 
@@ -598,8 +592,10 @@ fun AplicacaoManejoScreen(
                             onValueChange = { brincoManual = it.filterNot { c -> c.isWhitespace() } },
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 68.dp)
                                 .focusRequester(focoManual),
-                            placeholder = { Text("Digitar brinco") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                            placeholder = { Text("Digitar brinco", fontSize = 16.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(
@@ -622,7 +618,7 @@ fun AplicacaoManejoScreen(
                                 runCatching { focoManual.requestFocus() }
                             },
                             enabled = brincoManual.isNotBlank() && !bloqueado,
-                            modifier = Modifier.height(56.dp),
+                            modifier = Modifier.height(68.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PrimaryGreen,
@@ -696,7 +692,7 @@ fun AplicacaoManejoScreen(
 
     // ---------------------------------------------------- envio e resultado
     if (lote.aplicando) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { },
             title = { Text("Aplicando…") },
             text = {
@@ -717,7 +713,7 @@ fun AplicacaoManejoScreen(
             confirmButton = { }
         )
     } else if (lote.concluido && lote.falhas.isEmpty()) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { },
             title = { Text("Aplicação concluída") },
             text = {
@@ -737,7 +733,7 @@ fun AplicacaoManejoScreen(
             }
         )
     } else if (lote.concluido) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { },
             title = { Text("Aplicado em ${lote.feitos + lote.salvos} de ${lote.total}") },
             text = {
@@ -1258,12 +1254,13 @@ private fun CampoManejo(
     isError: Boolean = false
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(rotulo, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+        Text(rotulo, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(placeholder) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+            placeholder = { Text(placeholder, fontSize = 16.sp) },
             singleLine = true,
             isError = isError,
             shape = RoundedCornerShape(14.dp),

@@ -50,6 +50,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Sexo
@@ -114,6 +117,20 @@ fun String.toDoseOrNull(): Double? = toNumeroPositivoOrNull(casas = 3, maximo = 
 
 /** Datas antes disso são erro de digitação (ex.: 01/01/0001). */
 private const val ANO_MINIMO = 1900
+
+/**
+ * Máscara de digitação: só números, e as barras entram sozinhas (15032020 -> 15/03/2020).
+ * A barra só aparece quando já há um dígito depois dela, então apagar não "trava".
+ */
+fun String.mascararData(): String {
+    val digitos = filter { it.isDigit() }.take(8)
+    return buildString {
+        digitos.forEachIndexed { i, c ->
+            if (i == 2 || i == 4) append('/')
+            append(c)
+        }
+    }
+}
 
 /** "23/11/2026" -> epoch millis (meia-noite local). Vazio, inválido ou antes de 1900 -> null. */
 fun String.toDataOrNull(): Long? {
@@ -241,15 +258,15 @@ fun CampoRotulado(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = rotulo,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary
         )
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
             placeholder = placeholder?.let { { Text(it, fontSize = 16.sp) } },
             singleLine = singleLine,
             minLines = minLines,
@@ -293,20 +310,36 @@ fun CampoData(
 ) {
     var mostrarPicker by remember { mutableStateOf(false) }
 
+    // Guardamos o cursor junto do texto: ao inserir as barras o texto muda de tamanho e,
+    // sem isso, o cursor ficava para trás (digitar 09 virava 90).
+    var campo by remember { mutableStateOf(TextFieldValue(valor, TextRange(valor.length))) }
+    LaunchedEffect(valor) {
+        // mudou por fora (calendário, limpar...): acompanha, com o cursor no fim
+        if (campo.text != valor) campo = TextFieldValue(valor, TextRange(valor.length))
+    }
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (mostrarRotulo) {
             Text(
                 text = rotulo,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = TextPrimary
             )
         }
         OutlinedTextField(
-            value = valor,
-            onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+            value = campo,
+            onValueChange = { novo ->
+                val formatado = novo.text.mascararData()
+                // cursor: mesma quantidade de dígitos antes dele, já contando as barras
+                val digitosAntes = novo.text.take(novo.selection.end).count { it.isDigit() }.coerceAtMost(8)
+                val posicao = (digitosAntes + (if (digitosAntes > 2) 1 else 0) +
+                        (if (digitosAntes > 4) 1 else 0)).coerceAtMost(formatado.length)
+                campo = TextFieldValue(formatado, TextRange(posicao))
+                if (formatado != valor) onChange(formatado)
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
             placeholder = { Text(placeholder, fontSize = 16.sp) },
             singleLine = true,
             isError = isError,
@@ -321,7 +354,7 @@ fun CampoData(
                     }
                 }
             } else null,
-            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction),
             colors = gestbovFieldColors()
         )
         if (ajuda != null) {
@@ -489,8 +522,8 @@ fun SelecaoDropdown(
             OutlinedTextField(
                 value = valor,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 17.sp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
                 placeholder = { Text(placeholder, fontSize = 16.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -617,3 +650,17 @@ fun CampoSomenteLeitura(
         }
     }
 }
+
+/** Origens aceitas pela base (valor guardado -> rótulo na tela). */
+val ORIGENS = listOf(
+    "nascimento" to "Nascimento",
+    "compra" to "Compra",
+    "transferencia" to "Transferência"
+)
+
+/** "compra" -> "Compra". Texto antigo/livre é mostrado como está. */
+fun String?.rotuloOrigem(): String {
+    val texto = this?.trim().orEmpty()
+    return ORIGENS.firstOrNull { it.first == texto.lowercase() }?.second ?: texto
+}
+

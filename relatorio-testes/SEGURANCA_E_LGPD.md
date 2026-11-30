@@ -46,9 +46,35 @@ Testes feitos no emulador (Android 9) com sessão falsa e sem internet. Nenhuma 
 
 **Resultado:** 37 testes unitários e 47 instrumentados passando (emulador Android 9).
 
+### ✅ Release testado no celular real com a conta em uso (27/11/2026)
+Galaxy A14, Android 15, build de **release com R8**, instalado por cima da versão anterior. **Somente leitura**: nada foi cadastrado, editado, aplicado ou excluído na conta.
+
+| Etapa | Resultado |
+|---|---|
+| Atualização | ✅ A sessão antiga, em texto puro, foi **migrada para o formato cifrado** e o app abriu já logado. Mostra que Keystore, Gson e a migração funcionam com o R8 |
+| Tela inicial | ✅ Resumo vindo do servidor (3 animais, 1 em carência, pesagem de hoje). Abertura em 1,6 s |
+| Lista de animais | ✅ Indicadores, filtros (sexo, categoria, pasto, carência, lote) e tabela |
+| Ficha | ✅ Dados do servidor (fornecedor, RFID, pesos, origem) e histórico sanitário |
+| Edição | ✅ Abre e fecha sem salvar; "Excluir animal" visível para o cargo da conta |
+| Manejo sanitário | ✅ Estoque carregado do servidor (produto, saldo, carência) |
+| Histórico | ✅ 10 registros do servidor, com o autor de cada um; os 4 filtros funcionam |
+| Erros | ✅ Nenhum crash, travamento ou erro de classe renomeada pelo R8 durante toda a sessão |
+
+Prints em `screens/release-celular/`.
+
 **Ainda pendente no app:**
 - Telas de **Política de privacidade**, **Termos de uso** e **Excluir minha conta**. Dependem dos textos (jurídico) e de uma rota no backend para excluir a conta.
-- Os fluxos logados no build de release (lista, cadastro, sincronização) não foram exercitados com o R8 ligado: o release não deixa injetar a sessão de teste. Vale um teste manual com uma conta real antes de publicar.
+### ✅ Ações que gravam, no release, com o animal de teste 9999 (autorizado pelo dono da conta)
+
+| Ação | Resultado |
+|---|---|
+| Cadastrar o 9999 (só o brinco) | ✅ Subiu para o servidor na hora (sem aviso de pendência; a ficha buscou o histórico dele lá) |
+| Editar (nome TESTE-SEG, raça, categoria, lote WPT) | ✅ Salvo no servidor. ⚠️ **Bug: a edição exige raça, categoria e lote, mas o cadastro não.** Um animal cadastrado só com o brinco fica com "Salvar alterações" apagado, sem explicação na tela |
+| Aplicar medicamento (Trembolona, **0,001 ml**) | ✅ Registrado; o servidor calculou a carência (até 07/03/2027) e ela apareceu na ficha |
+| Excluir o 9999 | ✅ Confirmação clara. Depois de fechar e reabrir o app, o rebanho veio do servidor sem o 9999 (3 animais, 1 em carência, como antes) |
+| Sair | ✅ Volta ao login e continua deslogado depois de reaberto. Os arquivos do app não são acessíveis pelo cabo no release (`Permission denied`) |
+
+**Efeitos que ficaram na conta real:** o estoque de Trembolona baixou **0,001 ml**, e o histórico da fazenda pode manter registros do 9999 (entrada, aplicação, saída), conforme a base guarda movimentações de animais excluídos. Nenhum outro dado foi alterado.
 
 ## Resumo
 

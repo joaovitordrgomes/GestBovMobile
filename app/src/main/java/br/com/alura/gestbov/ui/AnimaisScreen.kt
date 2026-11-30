@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sell
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -116,7 +115,9 @@ fun AnimaisScreen(
     /** Animais em carência (id na base -> data final). Vazio = não mostra o selo. */
     carencias: Map<String, String> = emptyMap(),
     /** Última pesagem de cada animal (brinco em minúsculas -> data em millis). */
-    ultimaPesagem: Map<String, Long> = emptyMap()
+    ultimaPesagem: Map<String, Long> = emptyMap(),
+    /** Motivo da recusa por animal ainda não enviado (id local -> motivo). */
+    errosEnvio: Map<Long, String> = emptyMap()
 ) {
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
@@ -125,6 +126,7 @@ fun AnimaisScreen(
     var loteSelecionado by rememberSaveable { mutableStateOf("") }
     var soEmCarencia by rememberSaveable { mutableStateOf(false) }
     var soSemPesagem by rememberSaveable { mutableStateOf(false) }
+    var soNaoEnviados by rememberSaveable { mutableStateOf(false) }
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
 
     // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
@@ -170,12 +172,13 @@ fun AnimaisScreen(
     fun emCarencia(a: Animal) = a.remotoId?.let { it in carencias } == true
     fun semPesagemRecente(a: Animal) =
         (ultimaPesagem[a.brinco.trim().lowercase()] ?: Long.MIN_VALUE) < limitePesagem
+    val qtdNaoEnviados = remember(animais) { animais.count { it.remotoId == null } }
     val qtdEmCarencia = remember(animais, carencias) { animais.count { emCarencia(it) } }
     val qtdSemPesagem = remember(animais, ultimaPesagem, limitePesagem) { animais.count { semPesagemRecente(it) } }
 
     val filtrados = remember(
         animais, busca, filtro, filtroCategoria, filtroPasto, loteSelecionado,
-        soEmCarencia, soSemPesagem, carencias, ultimaPesagem, limitePesagem
+        soEmCarencia, soSemPesagem, soNaoEnviados, carencias, ultimaPesagem, limitePesagem
     ) {
         val termo = busca.trim()
         animais.filter { a ->
@@ -197,6 +200,7 @@ fun AnimaisScreen(
                     a.brinco.contains(termo, ignoreCase = true) ||
                     a.nome.contains(termo, ignoreCase = true) ||
                     a.rfid?.contains(termo, ignoreCase = true) == true ||
+                    a.sisbov?.contains(termo, ignoreCase = true) == true ||
                     a.raca.contains(termo, ignoreCase = true) ||
                     a.categoria.contains(termo, ignoreCase = true) ||
                     a.lote.contains(termo, ignoreCase = true) ||
@@ -205,9 +209,10 @@ fun AnimaisScreen(
 
             val passaCarencia = !soEmCarencia || emCarencia(a)
             val passaPesagem = !soSemPesagem || semPesagemRecente(a)
+            val passaEnvio = !soNaoEnviados || a.remotoId == null
 
             passaSexo && passaCategoria && passaPasto && passaLote && passaBusca &&
-                    passaCarencia && passaPesagem
+                    passaCarencia && passaPesagem && passaEnvio
         }
     }
 
@@ -289,8 +294,8 @@ fun AnimaisScreen(
                         OutlinedTextField(
                             value = busca,
                             onValueChange = { busca = it },
-                            modifier = Modifier.fillMaxWidth().height(55.dp),
-                            placeholder = { Text("Brinco, nome, RFID ou lote", fontSize = 14.sp) },
+                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                            placeholder = { Text("Brinco, nome, RFID, SISBOV ou lote", fontSize = 14.sp) },
                             leadingIcon = {
                                 Icon(
                                     Icons.Outlined.Search,
@@ -382,9 +387,19 @@ fun AnimaisScreen(
                             )
                         }
 
+                        // só aparece quando há animal preso no aparelho (ou o filtro está ligado)
+                        if (qtdNaoEnviados > 0 || soNaoEnviados) {
+                            ChipLote(
+                                nome = "Não enviados",
+                                contagem = qtdNaoEnviados,
+                                selecionado = soNaoEnviados,
+                                onClick = { soNaoEnviados = !soNaoEnviados }
+                            )
+                        }
+
                         val filtrando = busca.isNotEmpty() || filtro != FiltroSexo.TODOS ||
                                 filtroCategoria.isNotEmpty() || filtroPasto.isNotEmpty() ||
-                                loteSelecionado.isNotEmpty() || soEmCarencia || soSemPesagem
+                                loteSelecionado.isNotEmpty() || soEmCarencia || soSemPesagem || soNaoEnviados
                         if (filtrando) {
                             TextButton(
                                 onClick = {
@@ -395,6 +410,7 @@ fun AnimaisScreen(
                                     loteSelecionado = ""
                                     soEmCarencia = false
                                     soSemPesagem = false
+                                    soNaoEnviados = false
                                 }
                             ) {
                                 Text("Limpar filtros", color = DarkGreen, fontWeight = FontWeight.SemiBold)
@@ -458,6 +474,8 @@ fun AnimaisScreen(
                                     animal = animal,
                                     numero = indice + 1,
                                     emCarencia = animal.remotoId?.let { it in carencias } == true,
+                                    naoEnviado = animal.remotoId == null,
+                                    erroEnvio = errosEnvio[animal.id],
                                     onClick = { onAbrirFicha(animal) }
                                 )
                             }
@@ -473,7 +491,7 @@ fun AnimaisScreen(
     }
 
     rfidNaoEncontrado?.let { codigo ->
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { rfidNaoEncontrado = null },
             title = { Text("Brinco não cadastrado") },
             text = { Text("Nenhum animal tem o RFID $codigo.") },
@@ -616,7 +634,7 @@ private fun FiltroDropdown(
             onClick = { expandido = true },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(52.dp),
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, Border),
             colors = ButtonDefaults.buttonColors(
@@ -628,7 +646,7 @@ private fun FiltroDropdown(
             Text(
                 text = texto,
                 modifier = Modifier.weight(1f),
-                fontSize = 13.5.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -775,7 +793,14 @@ private fun CabecalhoTabela() {
 }
 
 @Composable
-private fun LinhaTabela(animal: Animal, numero: Int, emCarencia: Boolean, onClick: () -> Unit) {
+private fun LinhaTabela(
+    animal: Animal,
+    numero: Int,
+    emCarencia: Boolean,
+    naoEnviado: Boolean,
+    erroEnvio: String?,
+    onClick: () -> Unit
+) {
     val sexo = if (animal.sexo == Sexo.MACHO) "M" else "F"
     val linhaInfo = listOf(
         animal.nome.trim(),
@@ -787,7 +812,7 @@ private fun LinhaTabela(animal: Animal, numero: Int, emCarencia: Boolean, onClic
     val linhaGestao = listOf(
         animal.lote.trim(),
         animal.pasto.trim(),
-        animal.origem?.trim().orEmpty()
+        animal.origem.rotuloOrigem()
     ).filter { it.isNotEmpty() }.joinToString(" · ")
 
     val idadeTexto = formatarIdade(idadeEmMeses(animal.dataNascimento))
@@ -836,6 +861,15 @@ private fun LinhaTabela(animal: Animal, numero: Int, emCarencia: Boolean, onClic
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (naoEnviado && erroEnvio != null) {
+                Text(
+                    text = "Não enviado: $erroEnvio",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Box(
@@ -846,7 +880,19 @@ private fun LinhaTabela(animal: Animal, numero: Int, emCarencia: Boolean, onClic
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Badge(texto = "Ativo", fundo = SuccessBg, cor = SuccessText)
+                if (naoEnviado) {
+                    if (erroEnvio != null) {
+                        Badge(
+                            texto = "Recusado",
+                            fundo = MaterialTheme.colorScheme.errorContainer,
+                            cor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    } else {
+                        Badge(texto = "Pendente", fundo = WarningBg, cor = WarningText)
+                    }
+                } else {
+                    Badge(texto = "Ativo", fundo = SuccessBg, cor = SuccessText)
+                }
                 if (emCarencia) {
                     Badge(texto = "Carência", fundo = WarningBg, cor = WarningText)
                 }

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -111,7 +110,13 @@ fun FichaScreen(
     modifier: Modifier = Modifier,
     bastao: BastaoBluetooth? = null,
     /** false = o cargo do usuário não permite excluir animais. */
-    podeExcluir: Boolean = true
+    podeExcluir: Boolean = true,
+    fornecedores: List<br.com.alura.gestbov.data.Fornecedor> = emptyList(),
+    onCadastrarFornecedor: (String, (br.com.alura.gestbov.data.Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
+        r(null, "Cadastro de fornecedor indisponível.")
+    },
+    /** Por que a base recusou este animal (só quando ainda não foi enviado). */
+    erroEnvio: String? = null
 ) {
     var editando by remember { mutableStateOf(false) }
     var aplicando by rememberSaveable { mutableStateOf(false) }
@@ -166,6 +171,26 @@ fun FichaScreen(
                 onEditar = { rfidParaVincular = null; editando = true },
                 bastao = bastao
             )
+        }
+
+        if (animal.remotoId == null) {
+            item(key = "naoEnviado") {
+                Text(
+                    text = if (erroEnvio != null) {
+                        "Este animal não foi enviado para a base: $erroEnvio\n" +
+                                "Toque em Editar para corrigir, ou exclua o animal."
+                    } else {
+                        "Este animal ainda não foi enviado para a base. Ele sobe sozinho quando houver internet."
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .background(WarningBg, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    fontSize = 13.sp,
+                    color = WarningText
+                )
+            }
         }
 
         aviso?.let { texto ->
@@ -223,7 +248,11 @@ fun FichaScreen(
             onSalvar = onSalvarEdicao,
             onExcluir = { confirmarExclusao = true },
             rfidLido = rfidParaVincular,
-            podeExcluir = podeExcluir
+            podeExcluir = podeExcluir,
+            fornecedores = fornecedores,
+            onCadastrarFornecedor = onCadastrarFornecedor,
+            erroEnvio = erroEnvio,
+            animais = animais
         )
     }
 
@@ -238,7 +267,7 @@ fun FichaScreen(
     }
 
     rfidNaoEncontrado?.let { codigo ->
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { rfidNaoEncontrado = null },
             title = { Text("Brinco não cadastrado") },
             text = { Text("Nenhum animal tem o RFID $codigo.") },
@@ -255,7 +284,7 @@ fun FichaScreen(
     }
 
     if (confirmarExclusao) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { confirmarExclusao = false; erroExclusao = null },
             title = { Text("Excluir animal") },
             text = {
@@ -484,7 +513,7 @@ private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
         when {
             ficha.semSincronia -> Text(
                 "Este animal foi cadastrado sem internet e ainda não subiu para a base. " +
-                    "O histórico e as aplicações aparecem depois da sincronização.",
+                        "O histórico e as aplicações aparecem depois da sincronização.",
                 fontSize = 13.sp, color = TextSecondary
             )
             ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
@@ -584,7 +613,7 @@ private fun AplicarMedicamentoSheet(
         else -> null
     }
     val podeAplicar = item != null && dose != null && data != null &&
-        erroDose == null && erroData == null && !salvando
+            erroDose == null && erroData == null && !salvando
 
     ModalBottomSheet(
         onDismissRequest = { if (!salvando) onDismiss() },
@@ -791,7 +820,7 @@ private fun idadeTexto(meses: Int?): String? = when {
         val anos = meses / 12
         val resto = meses % 12
         "$anos ${if (anos == 1) "ano" else "anos"}" +
-            if (resto > 0) " e $resto ${if (resto == 1) "mês" else "meses"}" else ""
+                if (resto > 0) " e $resto ${if (resto == 1) "mês" else "meses"}" else ""
     }
 }
 

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +39,13 @@ fun FaixaConexao(
     modifier: Modifier = Modifier,
     /** Por que algo não subiu (mostrado abaixo do contador). */
     erro: String? = null,
-    enviando: Boolean = false
+    enviando: Boolean = false,
+    /** Fecha o aviso (volta sozinho se a situação mudar). null = sem botão de fechar. */
+    onFechar: (() -> Unit)? = null,
+    /** Quantos animais a base recusou (presos no celular com erro). */
+    animaisComErro: Int = 0,
+    /** Pede para descartar esses animais do celular. null = sem o botão. */
+    onExcluirComErro: (() -> Unit)? = null
 ) {
     val pendentes = pendentesAnimais + pendentesAplicacoes
     val partes = listOfNotNull(
@@ -86,14 +94,38 @@ fun FaixaConexao(
                     )
                 }
             }
+            if (onFechar != null) {
+                IconButton(onClick = onFechar) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Fechar aviso",
+                        tint = WarningText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
         if (erro != null && pendentes > 0) {
             Text(
-                text = erro,
-                modifier = Modifier.padding(start = 46.dp, end = 16.dp, bottom = 8.dp),
+                text = erro + " Toque no animal na lista para corrigir ou excluir.",
+                modifier = Modifier.padding(start = 46.dp, end = 16.dp, bottom = if (animaisComErro > 0 && onExcluirComErro != null) 0.dp else 8.dp),
                 fontSize = 12.sp,
                 color = WarningText
             )
+        }
+        if (animaisComErro > 0 && onExcluirComErro != null) {
+            TextButton(
+                onClick = onExcluirComErro,
+                modifier = Modifier.padding(start = 38.dp, bottom = 2.dp)
+            ) {
+                Text(
+                    if (animaisComErro == 1) "Excluir este animal do celular"
+                    else "Excluir os $animaisComErro animais com erro",
+                    color = WarningText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
         }
     }
 }

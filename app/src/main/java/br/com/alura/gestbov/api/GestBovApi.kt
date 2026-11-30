@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -63,7 +64,9 @@ interface GestBovApi {
     @POST("animais/{animal_id}/aplicacoes")
     suspend fun criarAplicacao(
         @Path("animal_id") animalId: String,
-        @Body body: CriarAplicacaoRequest
+        @Body body: CriarAplicacaoRequest,
+        /** Se a base passar a aceitar, repetir a mesma chave não duplica. Hoje é ignorado por ela. */
+        @Header("Idempotency-Key") chave: String? = null
     ): Response<JsonElement>
 
     @GET("estoque/itens")

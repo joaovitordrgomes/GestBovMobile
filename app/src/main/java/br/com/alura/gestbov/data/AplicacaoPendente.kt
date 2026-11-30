@@ -2,6 +2,7 @@ package br.com.alura.gestbov.data
 
 import androidx.room.Dao
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
@@ -28,7 +29,15 @@ data class AplicacaoPendente(
     val dose: Double,
     val dataMillis: Long,
     val observacao: String,
-    val criadoEm: Long = System.currentTimeMillis()
+    val criadoEm: Long = System.currentTimeMillis(),
+    /**
+     * Código único desta aplicação. Vai na observação ("ref:abc12345") e no cabeçalho
+     * Idempotency-Key, para o app reconhecer, depois de um envio incerto, se a base já
+     * registrou. Vazio nas linhas antigas (de antes da versão 10).
+     */
+    @ColumnInfo(defaultValue = "''") val chave: String = "",
+    /** true = um envio terminou sem resposta: a base pode ter registrado. Confere antes de reenviar. */
+    @ColumnInfo(defaultValue = "0") val talvezEnviada: Boolean = false
 )
 
 @Dao
@@ -45,6 +54,9 @@ interface AplicacaoPendenteDao {
 
     @Query("DELETE FROM aplicacoes_pendentes WHERE id = :id")
     suspend fun excluir(id: Long)
+
+    @Query("UPDATE aplicacoes_pendentes SET talvezEnviada = 1 WHERE id = :id")
+    suspend fun marcarTalvezEnviada(id: Long)
 
     /** Logout: o que é desta fazenda sai do aparelho (a base continua com tudo). */
     @Query("DELETE FROM aplicacoes_pendentes WHERE fazendaId = :fazendaId")
