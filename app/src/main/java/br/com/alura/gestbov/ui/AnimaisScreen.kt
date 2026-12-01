@@ -1,6 +1,23 @@
 package br.com.alura.gestbov.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +53,9 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
@@ -43,6 +64,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +96,12 @@ import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.InfoBg
+import br.com.alura.gestbov.ui.theme.InfoText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -117,8 +145,14 @@ fun AnimaisScreen(
     /** Última pesagem de cada animal (brinco em minúsculas -> data em millis). */
     ultimaPesagem: Map<String, Long> = emptyMap(),
     /** Motivo da recusa por animal ainda não enviado (id local -> motivo). */
-    errosEnvio: Map<Long, String> = emptyMap()
+    errosEnvio: Map<Long, String> = emptyMap(),
+    /** true enquanto baixa o rebanho: com a lista vazia mostra o esqueleto, não "nenhum animal". */
+    carregando: Boolean = false,
+    /** Deslizar a linha para a esquerda: aplicar medicamento nesse animal. null = sem o gesto. */
+    onAplicar: ((Animal) -> Unit)? = null
 ) {
+    var agruparPorLote by rememberSaveable { mutableStateOf(false) }
+    var lotesRecolhidos by remember { mutableStateOf(emptySet<String>()) }
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
     var filtroCategoria by rememberSaveable { mutableStateOf("") }
@@ -216,22 +250,41 @@ fun AnimaisScreen(
         }
     }
 
+    // lista agrupada: um bloco por lote (sem lote primeiro), cada um recolhível
+    val gruposPorLote = remember(filtrados) {
+        filtrados.groupBy { it.lote.trim() }
+            .toList()
+            .sortedWith(
+                compareByDescending<Pair<String, List<Animal>>> { it.first.isEmpty() }
+                    .thenBy { it.first.lowercase() }
+            )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Background,
         floatingActionButton = {
-            FloatingActionButton(
+            // botão largo, no canto onde o polegar alcança, legível de longe
+            ExtendedFloatingActionButton(
                 onClick = onCadastrar,
                 containerColor = PrimaryGreen,
-                contentColor = Surface,
-                shape = CircleShape
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Cadastrar animal",
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+                contentColor = OnBrand,
+                shape = RoundedCornerShape(20.dp),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp)
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Cadastrar animal",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                modifier = Modifier.heightIn(min = 64.dp)
+            )
         }
     ) { padding ->
         Column(
@@ -257,8 +310,7 @@ fun AnimaisScreen(
                 Text(
                     text = "Animais",
                     modifier = Modifier.weight(1f),
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.displaySmall,
                     color = TextPrimary,
                     maxLines = 1
                 )
@@ -269,7 +321,7 @@ fun AnimaisScreen(
             Text(
                 text = subtitulo,
                 modifier = Modifier.padding(start = 70.dp, end = 16.dp, bottom = 6.dp),
-                fontSize = 12.5.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -294,13 +346,14 @@ fun AnimaisScreen(
                         OutlinedTextField(
                             value = busca,
                             onValueChange = { busca = it },
-                            modifier = Modifier.fillMaxWidth().height(64.dp),
-                            placeholder = { Text("Brinco, nome, RFID, SISBOV ou lote", fontSize = 14.sp) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                            // com letra grande o texto quebra em duas linhas em vez de ser cortado
+                            placeholder = { Text("Brinco, nome, RFID, SISBOV ou lote", style = MaterialTheme.typography.bodyMedium, maxLines = 2) },
                             leadingIcon = {
                                 Icon(
                                     Icons.Outlined.Search,
                                     contentDescription = null,
-                                    tint = PrimaryGreen
+                                    tint = AccentIcon
                                 )
                             },
                             trailingIcon = {
@@ -314,7 +367,8 @@ fun AnimaisScreen(
                                     }
                                 }
                             },
-                            singleLine = true,
+                            singleLine = false,
+                            maxLines = 2,
                             shape = RoundedCornerShape(10.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             colors = gestbovFieldColors()
@@ -387,14 +441,25 @@ fun AnimaisScreen(
                             )
                         }
 
-                        // só aparece quando há animal preso no aparelho (ou o filtro está ligado)
-                        if (qtdNaoEnviados > 0 || soNaoEnviados) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             ChipLote(
-                                nome = "Não enviados",
-                                contagem = qtdNaoEnviados,
-                                selecionado = soNaoEnviados,
-                                onClick = { soNaoEnviados = !soNaoEnviados }
+                                nome = "Agrupar por lote",
+                                selecionado = agruparPorLote,
+                                onClick = { agruparPorLote = !agruparPorLote }
                             )
+                            // só aparece quando há animal preso no aparelho (ou o filtro está ligado)
+                            if (qtdNaoEnviados > 0 || soNaoEnviados) {
+                                ChipLote(
+                                    nome = "Não enviados",
+                                    contagem = qtdNaoEnviados,
+                                    selecionado = soNaoEnviados,
+                                    onClick = { soNaoEnviados = !soNaoEnviados }
+                                )
+                            }
                         }
 
                         val filtrando = busca.isNotEmpty() || filtro != FiltroSexo.TODOS ||
@@ -413,7 +478,7 @@ fun AnimaisScreen(
                                     soNaoEnviados = false
                                 }
                             ) {
-                                Text("Limpar filtros", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                                Text("Limpar filtros", color = AccentText)
                             }
                         }
 
@@ -462,22 +527,68 @@ fun AnimaisScreen(
 
                         if (filtrados.isEmpty()) {
                             item(key = "vazio") {
-                                if (animais.isEmpty()) EstadoVazio(onCadastrar)
-                                else NenhumEncontrado()
+                                when {
+                                    animais.isEmpty() && carregando -> EsqueletoLista()
+                                    animais.isEmpty() -> EstadoVazio(onCadastrar)
+                                    else -> NenhumEncontrado()
+                                }
+                            }
+                        } else if (agruparPorLote) {
+                            var contados = 0
+                            gruposPorLote.forEach { (nomeLote, lista) ->
+                                val recolhido = nomeLote in lotesRecolhidos
+                                val primeiroNumero = contados
+                                contados += lista.size
+                                item(key = "lote-$nomeLote") {
+                                    CabecalhoLote(
+                                        nome = nomeLote.ifEmpty { "(sem lote)" },
+                                        quantidade = lista.size,
+                                        recolhido = recolhido,
+                                        onClick = {
+                                            lotesRecolhidos = if (recolhido) lotesRecolhidos - nomeLote
+                                            else lotesRecolhidos + nomeLote
+                                        }
+                                    )
+                                }
+                                if (!recolhido) {
+                                    itemsIndexed(lista, key = { _, a -> a.id }) { indice, animal ->
+                                        if (indice > 0) {
+                                            HorizontalDivider(color = Border, thickness = 1.dp)
+                                        }
+                                        LinhaDeslizavel(
+                                            onAbrir = { onAbrirFicha(animal) },
+                                            onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } }
+                                        ) {
+                                            LinhaTabela(
+                                                animal = animal,
+                                                numero = primeiroNumero + indice + 1,
+                                                emCarencia = animal.remotoId?.let { it in carencias } == true,
+                                                naoEnviado = animal.remotoId == null,
+                                                erroEnvio = errosEnvio[animal.id],
+                                                onClick = { onAbrirFicha(animal) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         } else {
                             itemsIndexed(filtrados, key = { _, a -> a.id }) { indice, animal ->
                                 if (indice > 0) {
                                     HorizontalDivider(color = Border, thickness = 1.dp)
                                 }
-                                LinhaTabela(
-                                    animal = animal,
-                                    numero = indice + 1,
-                                    emCarencia = animal.remotoId?.let { it in carencias } == true,
-                                    naoEnviado = animal.remotoId == null,
-                                    erroEnvio = errosEnvio[animal.id],
-                                    onClick = { onAbrirFicha(animal) }
-                                )
+                                LinhaDeslizavel(
+                                    onAbrir = { onAbrirFicha(animal) },
+                                    onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } }
+                                ) {
+                                    LinhaTabela(
+                                        animal = animal,
+                                        numero = indice + 1,
+                                        emCarencia = animal.remotoId?.let { it in carencias } == true,
+                                        naoEnviado = animal.remotoId == null,
+                                        erroEnvio = errosEnvio[animal.id],
+                                        onClick = { onAbrirFicha(animal) }
+                                    )
+                                }
                             }
                         }
 
@@ -528,7 +639,7 @@ private fun ResumoRebanho(animais: List<Animal>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(100.dp)
+            .heightIn(min = 100.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .shadow(
                 elevation = 10.dp,
@@ -554,22 +665,20 @@ private fun ResumoRebanho(animais: List<Animal>) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "Rebanho",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = SageGreen,
                     maxLines = 1
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = total.toString(),
-                        fontSize = 26.sp,
+                        style = MaterialTheme.typography.displaySmall,
                         lineHeight = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Surface
+                        color = OnBrand
                     )
                     Text(
                         text = if (total == 1) "animal" else "animais",
-                        fontSize = 12.5.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = SageGreen,
                         modifier = Modifier.padding(start = 5.dp, bottom = 3.dp),
                         maxLines = 1
@@ -600,16 +709,15 @@ private fun Indicador(titulo: String, valor: String, modifier: Modifier = Modifi
     ) {
         Text(
             text = titulo,
-            fontSize = 10.sp,
+            style = MaterialTheme.typography.labelSmall,
             color = SageGreen,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = valor,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = Surface,
+            style = MaterialTheme.typography.titleSmall,
+            color = OnBrand,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -634,7 +742,7 @@ private fun FiltroDropdown(
             onClick = { expandido = true },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .heightIn(min = 52.dp),
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, Border),
             colors = ButtonDefaults.buttonColors(
@@ -646,8 +754,7 @@ private fun FiltroDropdown(
             Text(
                 text = texto,
                 modifier = Modifier.weight(1f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Start
@@ -681,7 +788,7 @@ private fun FiltroDropdown(
                                 Icon(
                                     imageVector = Icons.Outlined.Check,
                                     contentDescription = null,
-                                    tint = PrimaryGreen,
+                                    tint = AccentIcon,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -701,9 +808,9 @@ private fun FiltroDropdown(
 @Composable
 private fun ChipLote(
     nome: String,
-    contagem: Int,
     selecionado: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    contagem: Int? = null
 ) {
     val forma = RoundedCornerShape(10.dp)
 
@@ -713,26 +820,27 @@ private fun ChipLote(
             .background(if (selecionado) DarkGreen else Surface, forma)
             .border(1.dp, if (selecionado) DarkGreen else Border, forma)
             .clickable(onClick = onClick)
+            .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = nome,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selecionado) Surface else TextPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selecionado) OnBrand else TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 150.dp)
         )
-        Text(
-            text = contagem.toString(),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selecionado) SageGreen else TextSecondary,
-            maxLines = 1
-        )
+        if (contagem != null) {
+            Text(
+                text = contagem.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selecionado) SageGreen else TextSecondary,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -751,16 +859,14 @@ private fun CabecalhoTabela() {
             Text(
                 text = "#",
                 modifier = Modifier.width(24.dp),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelSmall,
                 letterSpacing = 0.6.sp,
                 color = TextSecondary
             )
             Text(
                 text = "BRINCO",
                 modifier = Modifier.weight(1f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelSmall,
                 letterSpacing = 0.6.sp,
                 color = TextSecondary
             )
@@ -770,8 +876,7 @@ private fun CabecalhoTabela() {
             ) {
                 Text(
                     text = "SITUAÇÃO",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall,
                     letterSpacing = 0.6.sp,
                     color = TextSecondary,
                     maxLines = 1
@@ -780,8 +885,7 @@ private fun CabecalhoTabela() {
             Text(
                 text = "PESO",
                 modifier = Modifier.width(64.dp),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelSmall,
                 letterSpacing = 0.6.sp,
                 color = TextSecondary,
                 textAlign = TextAlign.End
@@ -816,6 +920,8 @@ private fun LinhaTabela(
     ).filter { it.isNotEmpty() }.joinToString(" · ")
 
     val idadeTexto = formatarIdade(idadeEmMeses(animal.dataNascimento))
+    // o que o campeiro procura de relance, colado no brinco: idade (ou, sem ela, a categoria)
+    val destaque = idadeTexto ?: animal.categoria.trim().takeIf { it.isNotEmpty() }
 
     Row(
         modifier = Modifier
@@ -828,7 +934,7 @@ private fun LinhaTabela(
         Text(
             text = numero.toString(),
             modifier = Modifier.width(24.dp),
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = TextSecondary
         )
 
@@ -836,17 +942,33 @@ private fun LinhaTabela(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(
-                text = animal.brinco,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = DarkGreen,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = animal.brinco,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AccentText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (destaque != null) {
+                    Text(
+                        text = destaque,
+                        modifier = Modifier
+                            .background(SageSurface, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AccentText,
+                        maxLines = 1
+                    )
+                }
+            }
             Text(
                 text = linhaInfo.ifEmpty { "—" },
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -854,17 +976,16 @@ private fun LinhaTabela(
             if (linhaGestao.isNotEmpty()) {
                 Text(
                     text = linhaGestao,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = DarkGreen,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (naoEnviado && erroEnvio != null) {
                 Text(
-                    text = "Não enviado: $erroEnvio",
-                    fontSize = 11.5.sp,
+                    text = "Não enviado: $erroEnvio Toque para corrigir.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -906,28 +1027,17 @@ private fun LinhaTabela(
         ) {
             Text(
                 text = formatarPeso(animal.pesoAtual),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (idadeTexto != null) {
-                Text(
-                    text = idadeTexto,
-                    fontSize = 10.5.sp,
-                    color = TextSecondary,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
 
         IconButton(
             onClick = onClick,
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Edit,
@@ -965,8 +1075,179 @@ private fun RodapeTabela(exibindo: Int, total: Int) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 12.dp),
-            fontSize = 12.5.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = TextSecondary
+        )
+    }
+}
+
+// ------------------------------------------------------------ agrupar e deslizar
+
+/** Cabeçalho de um lote na lista agrupada; tocar recolhe ou abre os animais do lote. */
+@Composable
+private fun CabecalhoLote(
+    nome: String,
+    quantidade: Int,
+    recolhido: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SageSurface)
+            .clickable(onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (nome == "(sem lote)") nome else "Lote $nome",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            color = AccentText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "$quantidade ${if (quantidade == 1) "animal" else "animais"}",
+            style = MaterialTheme.typography.labelMedium,
+            color = TextSecondary,
+            maxLines = 1
+        )
+        Icon(
+            imageVector = if (recolhido) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+            contentDescription = if (recolhido) "Abrir lote" else "Recolher lote",
+            tint = AccentText,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+    HorizontalDivider(color = Border, thickness = 1.dp)
+}
+
+/**
+ * Linha que dá para arrastar para o lado:
+ *  - para a direita: abre a ficha;
+ *  - para a esquerda: aplicar medicamento (só se [onAplicar] não for null).
+ * Soltou depois de passar do limite, executa e a linha volta para o lugar.
+ */
+@Composable
+private fun LinhaDeslizavel(
+    onAbrir: () -> Unit,
+    onAplicar: (() -> Unit)?,
+    conteudo: @Composable () -> Unit
+) {
+    val escopo = rememberCoroutineScope()
+    val haptico = LocalHapticFeedback.current
+    val deslocamento = remember { Animatable(0f) }
+    val limite = with(LocalDensity.current) { 88.dp.toPx() }
+    val minimo = if (onAplicar != null) -limite * 1.4f else 0f
+
+    Box {
+        // fundo que aparece conforme a linha desliza
+        val direita = deslocamento.value > 0f
+        val esquerda = deslocamento.value < 0f
+        if (direita || esquerda) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(if (direita) SuccessBg else InfoBg)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (direita) Arrangement.Start else Arrangement.End
+            ) {
+                Icon(
+                    imageVector = if (direita) Icons.Outlined.Edit else Icons.Outlined.HealthAndSafety,
+                    contentDescription = null,
+                    tint = if (direita) SuccessText else InfoText,
+                    modifier = Modifier.size(26.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (direita) "Abrir ficha" else "Aplicar",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (direita) SuccessText else InfoText
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(deslocamento.value.roundToInt(), 0) }
+                .background(Surface)
+                .pointerInput(onAplicar != null) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val final = deslocamento.value
+                            escopo.launch {
+                                when {
+                                    final >= limite -> {
+                                        haptico.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onAbrir()
+                                    }
+                                    final <= -limite && onAplicar != null -> {
+                                        haptico.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onAplicar()
+                                    }
+                                }
+                                deslocamento.animateTo(0f, tween(180))
+                            }
+                        },
+                        onDragCancel = { escopo.launch { deslocamento.animateTo(0f, tween(180)) } }
+                    ) { change, quanto ->
+                        change.consume()
+                        escopo.launch {
+                            deslocamento.snapTo(
+                                (deslocamento.value + quanto).coerceIn(minimo, limite * 1.4f)
+                            )
+                        }
+                    }
+                }
+        ) { conteudo() }
+    }
+}
+
+// ----------------------------------------------------------------- esqueleto
+
+/** Linhas cinzas pulsando enquanto o rebanho é baixado (no lugar da tela vazia). */
+@Composable
+private fun EsqueletoLista() {
+    val transicao = rememberInfiniteTransition(label = "esqueleto")
+    val brilho by transicao.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "brilho"
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        repeat(6) { i ->
+            if (i > 0) HorizontalDivider(color = Border, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                    .alpha(brilho),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.width(110.dp).height(16.dp).background(Border, RoundedCornerShape(6.dp)))
+                    Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(Border, RoundedCornerShape(6.dp)))
+                }
+                Box(Modifier.width(60.dp).height(24.dp).background(Border, RoundedCornerShape(8.dp)))
+            }
+        }
+        Text(
+            text = "Carregando o rebanho…",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -978,7 +1259,7 @@ private fun IconeEmDestaque(tamanho: Dp = 64.dp, conteudo: @Composable () -> Uni
     Box(
         modifier = Modifier
             .size(tamanho)
-            .background(SageGreen, RoundedCornerShape(22.dp)),
+            .background(SageSurface, RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center
     ) { conteudo() }
 }
@@ -996,33 +1277,32 @@ private fun EstadoVazio(onCadastrar: () -> Unit) {
             Icon(
                 imageVector = Icons.Outlined.Sell,
                 contentDescription = null,
-                tint = DarkGreen,
+                tint = AccentText,
                 modifier = Modifier.size(30.dp)
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = "Nenhum animal cadastrado",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
             color = TextPrimary
         )
         Text(
-            text = "Cadastre um ou vários animais de uma só vez.",
-            fontSize = 14.sp,
+            text = "Toque em Cadastrar animais para registrar o primeiro. Dá para cadastrar vários em sequência.",
+            style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = onCadastrar,
-            modifier = Modifier.height(52.dp),
+            modifier = Modifier.heightIn(min = 52.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = PrimaryGreen,
-                contentColor = Surface
+                contentColor = OnBrand
             )
-        ) { Text("Cadastrar animais", fontWeight = FontWeight.SemiBold) }
+        ) { Text("Cadastrar animais") }
     }
 }
 
@@ -1039,20 +1319,19 @@ private fun NenhumEncontrado() {
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
-                tint = DarkGreen,
+                tint = AccentText,
                 modifier = Modifier.size(28.dp)
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = "Nenhum animal encontrado",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
             color = TextPrimary
         )
         Text(
             text = "Tente outro termo ou mude o filtro.",
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
     }

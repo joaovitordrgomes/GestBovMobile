@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -81,8 +82,7 @@ fun FaixaConexao(
             Text(
                 text = texto,
                 modifier = Modifier.weight(1f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium,
                 color = WarningText
             )
             if (online && pendentes > 0) {
@@ -90,7 +90,6 @@ fun FaixaConexao(
                     Text(
                         if (enviando) "Enviando…" else "Enviar agora",
                         color = WarningText,
-                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -109,7 +108,7 @@ fun FaixaConexao(
             Text(
                 text = erro + " Toque no animal na lista para corrigir ou excluir.",
                 modifier = Modifier.padding(start = 46.dp, end = 16.dp, bottom = if (animaisComErro > 0 && onExcluirComErro != null) 0.dp else 8.dp),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = WarningText
             )
         }
@@ -122,8 +121,7 @@ fun FaixaConexao(
                     if (animaisComErro == 1) "Excluir este animal do celular"
                     else "Excluir os $animaisComErro animais com erro",
                     color = WarningText,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }

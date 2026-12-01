@@ -1,0 +1,160 @@
+package br.com.alura.gestbov.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.Aparencia
+import br.com.alura.gestbov.ui.theme.Border
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.PrimaryGreen
+import br.com.alura.gestbov.ui.theme.TextPrimary
+import br.com.alura.gestbov.ui.theme.TextSecondary
+
+/**
+ * "Aparência e uso": tamanho da letra, alto contraste (leitura no sol) e o salvamento
+ * automático ao ler o bastão. Tudo vale na hora e fica guardado no celular.
+ */
+@Composable
+fun AparenciaDialog(onFechar: () -> Unit) {
+    AlertDialogPadrao(
+        onDismissRequest = onFechar,
+        title = { Text("Aparência e uso", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Tamanho da letra",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                OpcaoFonte("Normal", Aparencia.FONTE_NORMAL)
+                OpcaoFonte("Grande", Aparencia.FONTE_GRANDE)
+                OpcaoFonte("Muito grande", Aparencia.FONTE_MUITO_GRANDE)
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = Border
+                )
+
+                LinhaSwitch(
+                    titulo = "Alto contraste",
+                    descricao = "Letras e bordas mais fortes, para ler no sol.",
+                    marcado = Aparencia.altoContraste,
+                    onMudar = Aparencia::definirAltoContraste
+                )
+                LinhaSwitch(
+                    titulo = "Salvar ao ler o bastão",
+                    descricao = "No cadastro, com o brinco digitado, ler o chip salva o animal e abre o próximo.",
+                    marcado = Aparencia.salvarAoLerBastao,
+                    onMudar = Aparencia::definirSalvarAoLerBastao
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onFechar,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Pronto", color = AccentText) }
+        }
+    )
+}
+
+@Composable
+private fun OpcaoFonte(rotulo: String, escala: Float) {
+    val selecionado = Aparencia.escalaFonte == escala
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .selectable(
+                selected = selecionado,
+                onClick = { Aparencia.definirEscalaFonte(escala) },
+                role = Role.RadioButton
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selecionado,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = AccentIcon,
+                unselectedColor = TextSecondary
+            )
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = rotulo,
+            style = MaterialTheme.typography.bodyLarge,
+            color = TextPrimary
+        )
+    }
+}
+
+/** Linha grande (fácil de tocar com luva) com título, explicação e chave liga/desliga. */
+@Composable
+fun LinhaSwitch(
+    titulo: String,
+    descricao: String,
+    marcado: Boolean,
+    onMudar: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = marcado, onValueChange = onMudar, role = Role.Switch)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary
+            )
+            Text(
+                text = descricao,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+        Switch(
+            checked = marcado,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = OnBrand,
+                checkedTrackColor = PrimaryGreen,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = Border
+            )
+        )
+    }
+}

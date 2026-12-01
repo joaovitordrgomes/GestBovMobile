@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -44,6 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.TipoEvento
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.DangerBg
+import br.com.alura.gestbov.ui.theme.DangerText
+import br.com.alura.gestbov.ui.theme.InfoBg
+import br.com.alura.gestbov.ui.theme.InfoText
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -148,13 +155,12 @@ fun HistoricoScreen(
                         ) {
                             Text(
                                 text = titulo,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DarkGreen
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AccentText
                             )
                             Text(
                                 text = "${lista.size} registro${if (lista.size == 1) "" else "s"}",
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
                         }
@@ -172,12 +178,12 @@ private val FORMATO_HORA = SimpleDateFormat("HH:mm", PT_BR)
 private data class VisualEvento(val icone: ImageVector, val fundo: Color, val cor: Color)
 
 private fun visualDe(tipo: String): VisualEvento = when (tipo) {
-    TipoEvento.PESAGEM -> VisualEvento(Icons.Outlined.Scale, Color(0xFFE3ECF7), Color(0xFF2C5A8C))
+    TipoEvento.PESAGEM -> VisualEvento(Icons.Outlined.Scale, InfoBg, InfoText)
     TipoEvento.APLICACAO -> VisualEvento(Icons.Outlined.HealthAndSafety, SuccessBg, SuccessText)
-    TipoEvento.ENTRADA -> VisualEvento(Icons.AutoMirrored.Outlined.Login, SageGreen, DarkGreen)
-    TipoEvento.SAIDA -> VisualEvento(Icons.AutoMirrored.Outlined.Logout, Color(0xFFF8E1DE), Color(0xFFA33A2E))
+    TipoEvento.ENTRADA -> VisualEvento(Icons.AutoMirrored.Outlined.Login, SageSurface, AccentText)
+    TipoEvento.SAIDA -> VisualEvento(Icons.AutoMirrored.Outlined.Logout, DangerBg, DangerText)
     TipoEvento.TRANSFERENCIA -> VisualEvento(Icons.Outlined.SwapHoriz, WarningBg, WarningText)
-    else -> VisualEvento(Icons.Outlined.History, SageGreen, DarkGreen)
+    else -> VisualEvento(Icons.Outlined.History, SageSurface, AccentText)
 }
 
 @Composable
@@ -207,15 +213,14 @@ private fun LinhaHistorico(evento: Evento) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = evento.titulo,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = listOfNotNull("Brinco ${evento.brinco}", evento.detalhe).joinToString(" · "),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -228,8 +233,7 @@ private fun LinhaHistorico(evento: Evento) {
         ) {
             Text(
                 text = FORMATO_DIA.format(data),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium,
                 color = TextPrimary,
                 textAlign = TextAlign.End,
                 maxLines = 1
@@ -237,7 +241,7 @@ private fun LinhaHistorico(evento: Evento) {
             if (evento.comHora) {
                 Text(
                     text = FORMATO_HORA.format(data),
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.End,
                     maxLines = 1
@@ -258,14 +262,13 @@ private fun HistoricoVazio(temRegistros: Boolean) {
     ) {
         Text(
             text = if (temRegistros) "Nenhum registro deste tipo." else "Nada registrado ainda.",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium,
             color = TextPrimary
         )
         if (!temRegistros) {
             Text(
                 text = "Os registros da fazenda aparecem aqui assim que o app sincronizar com a base.",
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
             )

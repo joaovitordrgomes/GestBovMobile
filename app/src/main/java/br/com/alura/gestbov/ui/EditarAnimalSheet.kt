@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Fornecedor
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.data.Sexo
@@ -181,7 +184,7 @@ fun EditarAnimalSheet(
             },
             dismissButton = {
                 TextButton(onClick = { confirmarSaida = false }) {
-                    Text("Continuar editando", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                    Text("Continuar editando", color = AccentText)
                 }
             }
         )
@@ -222,8 +225,7 @@ fun EditarAnimalSheet(
                 ) {
                     Text(
                         text = if (salvandoFornecedor) "Salvando…" else "Salvar",
-                        color = DarkGreen,
-                        fontWeight = FontWeight.SemiBold
+                        color = AccentText,
                     )
                 }
             },
@@ -265,7 +267,7 @@ fun EditarAnimalSheet(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp))
                         .padding(12.dp),
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
@@ -295,7 +297,7 @@ fun EditarAnimalSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Sexo", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                Text("Sexo", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChipOpcao("Macho", sexo == Sexo.MACHO, { sexo = Sexo.MACHO })
                     ChipOpcao("Fêmea", sexo == Sexo.FEMEA, { sexo = Sexo.FEMEA })
@@ -310,8 +312,7 @@ fun EditarAnimalSheet(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Data de nascimento",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -385,8 +386,7 @@ fun EditarAnimalSheet(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Origem",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -402,7 +402,7 @@ fun EditarAnimalSheet(
                 if (origemAntiga) {
                     Text(
                         text = "Origem anterior: \"$origem\". Escolha uma opção acima para padronizar.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 }
@@ -422,7 +422,7 @@ fun EditarAnimalSheet(
                     if (fornecedorInvalido) {
                         Text(
                             text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -435,9 +435,8 @@ fun EditarAnimalSheet(
                                 dialogoFornecedor = true
                             }
                             .padding(vertical = 6.dp),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = DarkGreen,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AccentText,
                         textDecoration = TextDecoration.Underline
                     )
                 }
@@ -504,7 +503,7 @@ fun EditarAnimalSheet(
             if (textoAviso != null) {
                 Text(
                     text = textoAviso,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -543,16 +542,16 @@ fun EditarAnimalSheet(
                 enabled = valido && !salvando,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .heightIn(min = 56.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryGreen,
-                    contentColor = Surface,
+                    contentColor = OnBrand,
                     disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                    disabledContentColor = Surface
+                    disabledContentColor = OnBrand
                 )
             ) {
-                Text("Salvar alterações", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Salvar alterações", style = MaterialTheme.typography.titleMedium,)
             }
 
             if (podeExcluir) {

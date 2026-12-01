@@ -1,6 +1,11 @@
 package br.com.alura.gestbov.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,10 +26,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -59,6 +67,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import br.com.alura.gestbov.ui.theme.Aparencia
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Fornecedor
@@ -67,6 +80,10 @@ import androidx.compose.foundation.clickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextDecoration
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.PrimaryGreen
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.SageGreen
@@ -109,11 +126,20 @@ fun CadastroAnimaisScreen(
     fornecedores: List<Fornecedor> = emptyList(),
     onCadastrarFornecedor: (String, (Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
         r(null, "Cadastro de fornecedor indisponível.")
+    },
+    // Protocolos de entrada já cadastrados na base e o cadastro de um novo, só com o nome
+    protocolosExistentes: List<String> = emptyList(),
+    avisoProtocolos: String? = null,
+    onCadastrarProtocolo: (String, (String?, String?) -> Unit) -> Unit = { _, r ->
+        r(null, "Cadastro de protocolo indisponível.")
     }
 ) {
     val escopo = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val focoBrinco = remember { FocusRequester() }
+    // guarda o último fornecedor usado, para já vir escolhido na próxima vez
+    val prefsCadastro = LocalContext.current
+        .getSharedPreferences("gestbov_cadastro", Context.MODE_PRIVATE)
 
     // Identificação (muda a cada animal)
     var brinco by rememberSaveable { mutableStateOf("") }
@@ -130,19 +156,24 @@ fun CadastroAnimaisScreen(
     var nome by rememberSaveable { mutableStateOf("") }
 
     // Características e manejo (costumam se repetir entre animais seguidos)
-    var raca by rememberSaveable { mutableStateOf("") }
-    var sexo by rememberSaveable { mutableStateOf(Sexo.MACHO) }
-    var categoria by rememberSaveable { mutableStateOf("") }
+    // Já vêm preenchidos com o mais comum (fêmea, novilha, nelore, compra); dá para trocar
+    var raca by rememberSaveable { mutableStateOf("Nelore") }
+    var sexo by rememberSaveable { mutableStateOf(Sexo.FEMEA) }
+    var categoria by rememberSaveable { mutableStateOf("Novilha") }
     var lote by rememberSaveable { mutableStateOf("") }
     var pasto by rememberSaveable { mutableStateOf("") }
     // "nascimento" | "compra" | "transferencia" (os valores que a base aceita) ou vazio
-    var origem by rememberSaveable { mutableStateOf("") }
+    var origem by rememberSaveable { mutableStateOf("compra") }
     var fornecedorNome by rememberSaveable { mutableStateOf("") }
     var dialogoFornecedor by rememberSaveable { mutableStateOf(false) }
     var novoFornecedor by rememberSaveable { mutableStateOf("") }
     var erroNovoFornecedor by remember { mutableStateOf<String?>(null) }
     var salvandoFornecedor by remember { mutableStateOf(false) }
     var protocolo by rememberSaveable { mutableStateOf("") }
+    var dialogoProtocolo by rememberSaveable { mutableStateOf(false) }
+    var novoProtocolo by rememberSaveable { mutableStateOf("") }
+    var erroNovoProtocolo by remember { mutableStateOf<String?>(null) }
+    var salvandoProtocolo by remember { mutableStateOf(false) }
 
     // Individuais (limpam a cada animal)
     var peso by rememberSaveable { mutableStateOf("") }
@@ -153,13 +184,40 @@ fun CadastroAnimaisScreen(
     // Data de nascimento: entra como data ou como idade (meses), como no site
     var dataNascimentoTexto by rememberSaveable { mutableStateOf("") }
     var idadeMesesTexto by rememberSaveable { mutableStateOf("") }
-    var modoIdade by rememberSaveable { mutableStateOf(false) }
+    // padrão: idade em meses (o jeito mais comum no curral); a data exata é a outra opção
+    var modoIdade by rememberSaveable { mutableStateOf(true) }
 
     var salvando by remember { mutableStateOf(false) }
     var cadastradosNaSessao by rememberSaveable { mutableStateOf(0) }
     /** Brincos cadastrados nesta sessão para evitar duplicados locais imediatos. */
     var brincosCadastradosSessao by remember { mutableStateOf(emptySet<String>()) }
     var aviso by remember { mutableStateOf<Aviso?>(null) }
+    /** RFIDs já usados nesta sessão (a lista da base pode demorar a trazê-los de volta). */
+    var rfidsCadastradosSessao by remember { mutableStateOf(emptySet<String>()) }
+    /** Chip lido enquanto o animal anterior ainda estava sendo gravado: vira o RFID do próximo. */
+    var rfidNaFila by remember { mutableStateOf<String?>(null) }
+
+    // Confirmação de que gravou: vibração curta + check grande (o campeiro nem precisa olhar a tela)
+    val haptico = LocalHapticFeedback.current
+    var checkContagem by remember { mutableStateOf(0) }
+    var checkVisivel by remember { mutableStateOf(false) }
+    LaunchedEffect(checkContagem) {
+        if (checkContagem > 0) {
+            checkVisivel = true
+            delay(900)
+            checkVisivel = false
+        }
+    }
+
+    // Compra: o fornecedor já vem escolhido: o último usado ou, na 1ª vez, o primeiro da lista.
+    // Os fornecedores chegam do aparelho um instante depois de abrir a tela.
+    LaunchedEffect(fornecedores, origem) {
+        if (origem == "compra" && fornecedorNome.isBlank() && fornecedores.isNotEmpty()) {
+            val ultimo = prefsCadastro.getString("ultimo_fornecedor", null)
+            fornecedorNome = fornecedores.firstOrNull { it.nome.equals(ultimo, ignoreCase = true) }?.nome
+                ?: fornecedores.first().nome
+        }
+    }
 
     // Abre já com o foco no brinco: digita, salva e repete.
     LaunchedEffect(Unit) {
@@ -181,28 +239,16 @@ fun CadastroAnimaisScreen(
     val rfidDonoExistente = rfidsExistentes[rfid.trim()]
     val bastaoConectado = bastao?.estado?.collectAsState()?.value?.status == StatusBastao.CONECTADO
 
-    // Cada leitura do bastão preenche o RFID. O brinco visual continua manual:
-    // são números diferentes (o RFID é o chip, o brinco é o que está escrito).
-    OuvirBastao(bastao) { codigo ->
-        val dono = rfidsExistentes[codigo]
-        if (dono != null) {
-            aviso = Aviso("O RFID $codigo já é do brinco $dono.", erro = true)
-        } else {
-            rfid = codigo
-            aviso = Aviso("RFID lido: $codigo", erro = false)
-            if (brinco.isBlank()) {
-                escopo.launch {
-                    listState.scrollToItem(0)
-                    runCatching { focoBrinco.requestFocus() }
-                }
-            }
-        }
-    }
     val fornecedorSelecionado = fornecedores.firstOrNull {
         it.nome.equals(fornecedorNome.trim(), ignoreCase = true)
     }
     val fornecedorInvalido = origem == "compra" &&
             fornecedorNome.isNotBlank() && fornecedorSelecionado == null
+    val protocoloSelecionado = protocolosExistentes.firstOrNull {
+        it.equals(protocolo.trim(), ignoreCase = true)
+    }
+    // o protocolo precisa ser um dos cadastrados (ou um novo cadastrado pelo link)
+    val protocoloInvalido = protocolo.isNotBlank() && protocoloSelecionado == null
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
     val matrizInvalida = matriz.isNotBlank() &&
             femeasExistentes != null && !femeasExistentes.contemBrinco(matriz)
@@ -218,11 +264,36 @@ fun CadastroAnimaisScreen(
             idadeMesesTexto.isNotBlank() &&
             (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..999)
 
-    val podeSalvar = brinco.isNotBlank() &&
-            rfid.isNotBlank() &&
+    // Campos obrigatórios: categoria, raça, nascimento (idade ou data), lote, origem e protocolo
+    val nascimentoPreenchido = if (modoIdade) {
+        idadeMesesTexto.isNotBlank() && !idadeInvalida
+    } else {
+        dataNascimentoTexto.isNotBlank() && !dataNascInvalida
+    }
+    val obrigatoriosOk = categoria.isNotBlank() &&
+            raca.isNotBlank() &&
+            nascimentoPreenchido &&
+            lote.isNotBlank() &&
+            origem.isNotBlank() &&
+            protocolo.isNotBlank() && !protocoloInvalido
+    // o que ainda falta, para o aviso ao lado do botão (o botão desligado sozinho não explica nada)
+    val faltando = buildList {
+        if (brinco.isBlank()) add("Brinco")
+        if (rfid.isBlank()) add("RFID")
+        if (categoria.isBlank()) add("Categoria")
+        if (raca.isBlank()) add("Raça")
+        if (!nascimentoPreenchido) add(if (modoIdade) "Idade" else "Data de nascimento")
+        if (lote.isBlank()) add("Lote")
+        if (origem.isBlank()) add("Origem")
+        if (protocolo.isBlank()) add("Protocolo de entrada")
+        else if (protocoloInvalido) add("Protocolo (escolha um da lista)")
+    }
+
+    // tudo certo, menos o RFID (que o bastão pode estar prestes a trazer)
+    val podeSalvarSemRfid = brinco.isNotBlank() &&
+            obrigatoriosOk &&
             !brincoDuplicado &&
             !dataEntradaInvalida &&
-            rfidDonoExistente == null &&
             !pesoInvalido &&
             !matrizInvalida &&
             !paiInvalido &&
@@ -230,13 +301,23 @@ fun CadastroAnimaisScreen(
             !idadeInvalida &&
             !fornecedorInvalido &&
             !salvando
+    val podeSalvar = podeSalvarSemRfid &&
+            rfid.isNotBlank() &&
+            rfidDonoExistente == null
 
     val lotes = lotesExistentes.limparLotes()
     val pastos = pastosExistentes.limparLotes()
 
 
-    fun salvar(cadastrarOutro: Boolean) {
-        if (!podeSalvar) return
+    /**
+     * [rfidLido] vem do bastão no "salvar ao ler": ainda não está no campo, mas já vale.
+     * [proximoRfid] é o chip de OUTRO animal, lido com este já pronto: este é salvo com o
+     * RFID que tem e o chip lido já abre preenchido no próximo cadastro.
+     */
+    fun salvar(cadastrarOutro: Boolean, rfidLido: String? = null, proximoRfid: String? = null) {
+        if (rfidLido == null) {
+            if (!podeSalvar) return
+        } else if (!podeSalvarSemRfid) return
 
         salvando = true
 
@@ -247,7 +328,7 @@ fun CadastroAnimaisScreen(
             lote = lote.trim(),
             origem = origem.trim().ifEmpty { null },
             pasto = pasto.trim(),
-            protocoloEntrada = protocolo.trim(),
+            protocoloEntrada = protocoloSelecionado ?: protocolo.trim(),
             fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null,
             // hoje = deixa a hora real; outra data = meia-noite daquele dia
             dataEntrada = if (dataEntradaTexto == hojeTexto) null else dataEntradaMillis
@@ -261,7 +342,7 @@ fun CadastroAnimaisScreen(
         val item = ItemBrinco(
             brinco = brinco.trim(),
             peso = peso.toPesoOrNull(),
-            rfid = rfid.trim().ifEmpty { null },
+            rfid = (rfidLido ?: rfid).trim().ifEmpty { null },
             sisbov = sisbov.trim().ifEmpty { null },
             pai = pai.trim().ifEmpty { null },
             matriz = matriz.trim().ifEmpty { null },
@@ -269,6 +350,11 @@ fun CadastroAnimaisScreen(
             dataNascimento = dataNascimento,
             observacoes = observacoes.trim().ifEmpty { null }
         )
+
+        // lembra o fornecedor para o próximo cadastro
+        if (origem == "compra" && fornecedorSelecionado != null) {
+            prefsCadastro.edit().putString("ultimo_fornecedor", fornecedorSelecionado.nome).apply()
+        }
 
         onSalvar(dados, listOf(item)) { resultado ->
             salvando = false
@@ -299,6 +385,7 @@ fun CadastroAnimaisScreen(
                     val brincoSalvo = brinco.trim()
                     cadastradosNaSessao += resultado.cadastrados
                     brincosCadastradosSessao = brincosCadastradosSessao + brincoSalvo
+                    item.rfid?.let { rfidsCadastradosSessao = rfidsCadastradosSessao + it }
                     aviso = if (erroBase != null) {
                         Aviso(
                             "Brinco $brincoSalvo ficou salvo só no celular: a base recusou " +
@@ -306,14 +393,23 @@ fun CadastroAnimaisScreen(
                             erro = true
                         )
                     } else {
+                        // gravou de verdade: vibra e mostra o check
+                        haptico.performHapticFeedback(HapticFeedbackType.LongPress)
+                        checkContagem++
                         Aviso(
-                            "Brinco $brincoSalvo cadastrado! Preencha o próximo animal.",
+                            if (proximoRfid != null || rfidNaFila != null) {
+                                "Brinco $brincoSalvo cadastrado! RFID do próximo já preenchido: digite o brinco."
+                            } else {
+                                "Brinco $brincoSalvo cadastrado! Preencha o próximo animal."
+                            },
                             erro = false
                         )
                     }
                     // Limpa o que é individual; o que é comum entre animais fica mantido
                     brinco = ""
-                    rfid = ""
+                    // chip do próximo animal (lido enquanto este era salvo) já entra no formulário novo
+                    rfid = (proximoRfid ?: rfidNaFila).orEmpty()
+                    rfidNaFila = null
                     sisbov = ""
                     nome = ""
                     peso = ""
@@ -322,13 +418,72 @@ fun CadastroAnimaisScreen(
                     observacoes = ""
                     dataNascimentoTexto = ""
                     idadeMesesTexto = ""
-                    modoIdade = false
+                    modoIdade = true
                     escopo.launch {
                         listState.scrollToItem(0)
                         runCatching { focoBrinco.requestFocus() }
                     }
                 } else {
                     onVoltar()
+                }
+            }
+        }
+    }
+
+    // Cada leitura do bastão traz o RFID (o chip). O brinco visual continua manual: são
+    // números diferentes. Com "Salvar ao ler o bastão" ligado e o brinco já digitado,
+    // ler o chip salva o animal e abre o próximo sozinho, sem tocar na tela.
+    OuvirBastao(bastao) { codigo ->
+        val dono = rfidsExistentes[codigo]
+        when {
+            // chip que já é de um animal da base
+            dono != null -> {
+                aviso = Aviso("O RFID $codigo já é do brinco $dono.", erro = true)
+            }
+
+            // o mesmo chip do formulário lido de novo: nada a fazer
+            codigo == rfid.trim() -> {
+                aviso = Aviso("RFID $codigo já está neste cadastro.", erro = false)
+            }
+
+            // chip que acabou de ser gravado no animal anterior
+            codigo in rfidsCadastradosSessao -> {
+                aviso = Aviso("O RFID $codigo acabou de ser cadastrado.", erro = true)
+            }
+
+            // o animal anterior ainda está sendo gravado: guarda este chip para o próximo
+            salvando -> {
+                rfidNaFila = codigo
+            }
+
+            // Cadastro do animal atual está pronto (brinco + o RFID dele): o chip lido é de OUTRO
+            // animal. Salva o atual com o RFID que ele tem e abre o próximo com este chip.
+            podeSalvar -> salvar(cadastrarOutro = true, proximoRfid = codigo)
+
+            // Tem brinco digitado e já tem RFID, mas algum dado está inválido: não troca o RFID
+            // do animal atual (seria gravar o animal com o chip errado).
+            brinco.isNotBlank() && rfid.isNotBlank() -> {
+                aviso = Aviso(
+                    "Corrija os dados deste animal antes de ler o próximo brinco.",
+                    erro = true
+                )
+            }
+
+            // "Salvar ao ler o bastão": brinco digitado, sem RFID ainda: este chip é dele
+            Aparencia.salvarAoLerBastao && podeSalvarSemRfid -> {
+                rfid = codigo
+                salvar(cadastrarOutro = true, rfidLido = codigo)
+            }
+
+            // primeira leitura deste animal: o chip entra no campo RFID
+            else -> {
+                rfid = codigo
+                aviso = Aviso("RFID lido: $codigo", erro = false)
+                if (brinco.isBlank()) {
+                    escopo.launch {
+                        listState.scrollToItem(0)
+                        runCatching { focoBrinco.requestFocus() }
+                    }
                 }
             }
         }
@@ -344,7 +499,7 @@ fun CadastroAnimaisScreen(
     fun pedirSaida() {
         if (temDadosNaoSalvos && !salvando) confirmarSaida = true else onVoltar()
     }
-    BackHandler(enabled = !dialogoFornecedor) { pedirSaida() }
+    BackHandler(enabled = !dialogoFornecedor && !dialogoProtocolo) { pedirSaida() }
 
     if (confirmarSaida) {
         AlertDialogPadrao(
@@ -358,7 +513,7 @@ fun CadastroAnimaisScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmarSaida = false }) {
-                    Text("Continuar editando", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                    Text("Continuar editando", color = AccentText)
                 }
             }
         )
@@ -400,8 +555,7 @@ fun CadastroAnimaisScreen(
                 ) {
                     Text(
                         text = if (salvandoFornecedor) "Salvando…" else "Salvar",
-                        color = DarkGreen,
-                        fontWeight = FontWeight.SemiBold
+                        color = AccentText,
                     )
                 }
             },
@@ -409,6 +563,55 @@ fun CadastroAnimaisScreen(
                 TextButton(
                     onClick = { dialogoFornecedor = false },
                     enabled = !salvandoFornecedor
+                ) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
+    }
+
+    if (dialogoProtocolo) {
+        AlertDialogPadrao(
+            onDismissRequest = { if (!salvandoProtocolo) dialogoProtocolo = false },
+            title = { Text("Novo protocolo") },
+            text = {
+                CampoRotulado(
+                    valor = novoProtocolo,
+                    onChange = { novoProtocolo = it; erroNovoProtocolo = null },
+                    rotulo = "Nome do protocolo",
+                    placeholder = "Ex.: Vermifugação + vacinas",
+                    capitalizacao = KeyboardCapitalization.Sentences,
+                    isError = erroNovoProtocolo != null,
+                    ajuda = erroNovoProtocolo ?: "Só o nome por enquanto; os itens você completa no site.",
+                    imeAction = ImeAction.Done
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = novoProtocolo.isNotBlank() && !salvandoProtocolo,
+                    onClick = {
+                        salvandoProtocolo = true
+                        onCadastrarProtocolo(novoProtocolo) { nomeSalvo, mensagem ->
+                            salvandoProtocolo = false
+                            if (nomeSalvo == null) {
+                                erroNovoProtocolo = mensagem
+                            } else {
+                                protocolo = nomeSalvo
+                                novoProtocolo = ""
+                                dialogoProtocolo = false
+                                if (mensagem != null) aviso = Aviso(mensagem, erro = false)
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (salvandoProtocolo) "Salvando…" else "Salvar",
+                        color = AccentText,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { dialogoProtocolo = false },
+                    enabled = !salvandoProtocolo
                 ) { Text("Cancelar", color = TextSecondary) }
             }
         )
@@ -435,6 +638,7 @@ fun CadastroAnimaisScreen(
         },
         bottomBar = {
             BarraAcoesCadastro(
+                faltando = faltando,
                 podeSalvar = podeSalvar,
                 salvando = salvando,
                 onSalvarEContinuar = { salvar(cadastrarOutro = true) },
@@ -443,6 +647,7 @@ fun CadastroAnimaisScreen(
             )
         }
     ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -465,6 +670,16 @@ fun CadastroAnimaisScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(30.dp)
             ) {
+                if (bastaoConectado) {
+                    item(key = "salvar-ao-ler") {
+                        LinhaSwitch(
+                            titulo = "Salvar ao ler o bastão",
+                            descricao = "Com o brinco e os campos obrigatórios preenchidos, passe o bastão: o animal é salvo e o próximo abre sozinho.",
+                            marcado = Aparencia.salvarAoLerBastao,
+                            onMudar = Aparencia::definirSalvarAoLerBastao
+                        )
+                    }
+                }
                 if (cadastradosNaSessao > 0) {
                     item(key = "dica") { DicaCamposMantidos() }
                 }
@@ -528,8 +743,7 @@ fun CadastroAnimaisScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 "Sexo *",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary
                             )
 
@@ -565,30 +779,29 @@ fun CadastroAnimaisScreen(
                             SelecaoDropdown(
                                 valor = categoria,
                                 onChange = { categoria = it },
-                                rotulo = "Categoria",
+                                rotulo = "Categoria *",
                                 opcoes = categoriasPara(sexo),
                                 placeholder = "Selecione",
-                                limparLabel = "—",
                                 imeAction = ImeAction.Next,
+                                ajuda = if (categoria.isBlank()) "Obrigatório." else null,
                             )
 
                             SelecaoDropdown(
                                 valor = raca,
                                 onChange = { raca = it },
-                                rotulo = "Raça",
+                                rotulo = "Raça *",
                                 opcoes = RACAS,
                                 placeholder = "Selecione",
-                                limparLabel = "—",
                                 imeAction = ImeAction.Next,
+                                ajuda = if (raca.isBlank()) "Obrigatório." else null,
                             )
                         }
 
                         // Data de nascimento: entra como data ou como idade, como no site
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                "Data de nascimento",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                "Data de nascimento *",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = TextPrimary
                             )
 
@@ -613,10 +826,10 @@ fun CadastroAnimaisScreen(
                                     placeholder = "Ex.: 24",
                                     teclado = KeyboardType.Number,
                                     isError = idadeInvalida,
-                                    ajuda = if (idadeInvalida) {
-                                        "Informe um número de 0 a 999."
-                                    } else {
-                                        "A data de nascimento é calculada a partir da idade."
+                                    ajuda = when {
+                                        idadeInvalida -> "Informe um número de 0 a 999."
+                                        idadeMesesTexto.isBlank() -> "Obrigatório."
+                                        else -> "A data de nascimento é calculada a partir da idade."
                                     },
                                     imeAction = ImeAction.Next
                                 )
@@ -631,7 +844,7 @@ fun CadastroAnimaisScreen(
                                         if (dataNascFutura) "A data de nascimento não pode ser futura."
                                         else "Use o formato dd/mm/aaaa."
                                     } else {
-                                        "Opcional."
+                                        "Obrigatório."
                                     },
                                     imeAction = ImeAction.Next
                                 )
@@ -647,11 +860,11 @@ fun CadastroAnimaisScreen(
                             SelecaoDropdown(
                                 valor = lote,
                                 onChange = { lote = it },
-                                rotulo = "Lote",
+                                rotulo = "Lote *",
                                 opcoes = lotes,
                                 placeholder = "Selecione ou digite",
-                                limparLabel = "—",
                                 imeAction = ImeAction.Next,
+                                ajuda = if (lote.isBlank()) "Obrigatório." else null,
                             )
 
                             SelecaoDropdown(
@@ -667,9 +880,8 @@ fun CadastroAnimaisScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Origem",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = "Origem *",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = TextPrimary
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -677,7 +889,7 @@ fun CadastroAnimaisScreen(
                                     ChipOpcao(
                                         texto = rotuloOrigem,
                                         selecionado = origem == valor,
-                                        onClick = { origem = if (origem == valor) "" else valor },
+                                        onClick = { origem = valor },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -699,7 +911,7 @@ fun CadastroAnimaisScreen(
                                 if (fornecedorInvalido) {
                                     Text(
                                         text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -712,9 +924,8 @@ fun CadastroAnimaisScreen(
                                             dialogoFornecedor = true
                                         }
                                         .padding(vertical = 6.dp),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = DarkGreen,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AccentText,
                                     textDecoration = TextDecoration.Underline
                                 )
                             }
@@ -749,14 +960,49 @@ fun CadastroAnimaisScreen(
                 // SANIDADE
                 item(key = "sanidade") {
                     SecaoFormulario("Sanidade") {
-                        CampoRotulado(
-                            valor = protocolo,
-                            onChange = { protocolo = it },
-                            rotulo = "Protocolo de entrada",
-                            placeholder = "Ex.: vermifugação, vacina, quarentena",
-                            capitalizacao = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Next
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SelecaoDropdown(
+                                valor = protocolo,
+                                onChange = { protocolo = it },
+                                rotulo = "Protocolo de entrada *",
+                                opcoes = protocolosExistentes,
+                                placeholder = if (protocolosExistentes.isEmpty()) {
+                                    "Nenhum protocolo cadastrado"
+                                } else {
+                                    "Selecione um protocolo"
+                                },
+                                capitalizacao = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next,
+                                ajuda = if (protocolo.isBlank()) "Obrigatório." else null,
+                            )
+                            if (protocolosExistentes.isEmpty() && avisoProtocolos != null) {
+                                Text(
+                                    text = "Não consegui trazer os protocolos da base ($avisoProtocolos).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (protocoloInvalido) {
+                                Text(
+                                    text = "Protocolo não encontrado. Escolha um da lista ou cadastre abaixo.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Text(
+                                text = "Protocolo novo? Cadastrar",
+                                modifier = Modifier
+                                    .clickable {
+                                        novoProtocolo = if (protocoloInvalido) protocolo.trim() else ""
+                                        erroNovoProtocolo = null
+                                        dialogoProtocolo = true
+                                    }
+                                    .padding(vertical = 6.dp),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AccentText,
+                                textDecoration = TextDecoration.Underline
+                            )
+                        }
                     }
                 }
 
@@ -805,6 +1051,40 @@ fun CadastroAnimaisScreen(
                 }
             }
         }
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            ConfirmacaoSalvo(visivel = checkVisivel)
+        }
+        }
+    }
+}
+
+/** Check verde grande que "pula" na tela quando o animal é gravado. */
+@Composable
+private fun ConfirmacaoSalvo(visivel: Boolean) {
+    AnimatedVisibility(
+        visible = visivel,
+        enter = fadeIn(tween(120)) + scaleIn(
+            initialScale = 0.5f,
+            animationSpec = spring(dampingRatio = 0.5f)
+        ),
+        exit = fadeOut(tween(250))
+    ) {
+        Box(
+            modifier = Modifier
+                .size(120.dp)
+                .background(PrimaryGreen, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = "Animal salvo",
+                tint = OnBrand,
+                modifier = Modifier.size(68.dp)
+            )
+        }
     }
 }
 
@@ -831,10 +1111,9 @@ private fun SecaoFormulario(
 
         Text(
             text = titulo.uppercase(),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall,
             letterSpacing = 0.5.sp,
-            color = DarkGreen
+            color = AccentText
         )
 
         conteudo()
@@ -863,16 +1142,15 @@ private fun CabecalhoTela(
         ) {
             Text(
                 text = titulo,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = DarkGreen,
+                style = MaterialTheme.typography.headlineMedium,
+                color = AccentText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
             Text(
                 text = subtitulo,
-                fontSize = 12.5.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -899,6 +1177,7 @@ private fun CabecalhoTela(
  */
 @Composable
 private fun BarraAcoesCadastro(
+    faltando: List<String>,
     podeSalvar: Boolean,
     salvando: Boolean,
     onSalvarEContinuar: () -> Unit,
@@ -917,33 +1196,39 @@ private fun BarraAcoesCadastro(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (faltando.isNotEmpty() && !salvando) {
+                Text(
+                    text = "Falta preencher: " + faltando.joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
             OutlinedButton(
                 onClick = onSalvarEContinuar,
                 enabled = podeSalvar,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .heightIn(min = 56.dp),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, if (podeSalvar) DarkGreen else Border)
+                border = BorderStroke(1.dp, if (podeSalvar) AccentText else Border)
             ) {
                 if (salvando) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = DarkGreen
+                        color = AccentText
                     )
                 } else {
                     Icon(
                         Icons.Outlined.Add,
                         contentDescription = null,
-                        tint = if (podeSalvar) DarkGreen else TextSecondary
+                        tint = if (podeSalvar) AccentText else TextSecondary
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "Salvar e cadastrar outro",
-                        color = if (podeSalvar) DarkGreen else TextSecondary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = if (podeSalvar) AccentText else TextSecondary,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
             }
@@ -957,11 +1242,11 @@ private fun BarraAcoesCadastro(
                     enabled = !salvando,
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp),
+                        .heightIn(min = 56.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, Border)
                 ) {
-                    Text("Cancelar", color = TextSecondary, fontSize = 16.sp)
+                    Text("Cancelar", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
                 }
 
                 Button(
@@ -969,11 +1254,11 @@ private fun BarraAcoesCadastro(
                     enabled = podeSalvar,
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp),
+                        .heightIn(min = 56.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = DarkGreen)
                 ) {
-                    Text("Cadastrar", fontWeight = FontWeight.SemiBold, color = Surface, fontSize = 16.sp)
+                    Text("Cadastrar",color = OnBrand, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -1011,21 +1296,20 @@ private fun BannerAviso(aviso: Aviso, onFechar: () -> Unit) {
         Text(
             text = aviso.texto,
             modifier = Modifier.weight(1f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = cor,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         IconButton(
             onClick = onFechar,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Close,
                 contentDescription = "Fechar aviso",
                 tint = cor,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -1039,7 +1323,7 @@ private fun DicaCamposMantidos() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SageGreen, forma)
+            .background(SageSurface, forma)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1047,13 +1331,13 @@ private fun DicaCamposMantidos() {
         Icon(
             imageVector = Icons.Outlined.Info,
             contentDescription = null,
-            tint = DarkGreen,
+            tint = AccentText,
             modifier = Modifier.size(16.dp)
         )
         Text(
             text = "Raça, sexo, categoria, lote, pasto, origem e protocolo ficam mantidos para o próximo animal.",
-            fontSize = 14.sp,
-            color = DarkGreen,
+            style = MaterialTheme.typography.bodyMedium,
+            color = AccentText,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )

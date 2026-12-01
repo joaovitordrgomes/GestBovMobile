@@ -10,6 +10,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import br.com.alura.gestbov.ui.AparenciaDialog
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -96,6 +102,11 @@ import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
 import br.com.alura.gestbov.ui.HistoricoScreen
 import br.com.alura.gestbov.ui.calcularResumo
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SurfaceSoft
+import br.com.alura.gestbov.ui.theme.logoFiltro
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -115,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        br.com.alura.gestbov.ui.theme.Aparencia.iniciar(this)
         enableEdgeToEdge()
         setContent {
             GestBovTheme {
@@ -124,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 val carregando by viewModel.carregando.collectAsState()
                 val animais by viewModel.animais.collectAsState()
                 val fornecedores by viewModel.fornecedores.collectAsState()
+                val listasCadastro by viewModel.listasCadastro.collectAsState()
                 val errosAnimais by viewModel.errosAnimais.collectAsState()
                 val carencias by viewModel.carencias.collectAsState()
 
@@ -142,6 +155,11 @@ class MainActivity : ComponentActivity() {
                 // id local (Room) do animal da ficha. Guarda o id, não o objeto: assim a
                 // ficha sempre mostra a versão atual da lista (depois de editar, sincronizar...)
                 var fichaId by rememberSaveable { mutableStateOf<Long?>(null) }
+                // de onde a ficha foi aberta (o voltar leva para lá) e se deve abrir já na aplicação
+                var origemFicha by rememberSaveable { mutableStateOf(Tela.ANIMAIS) }
+                var fichaAbrirAplicacao by rememberSaveable { mutableStateOf(false) }
+                var aparenciaAberta by rememberSaveable { mutableStateOf(false) }
+                val ultimaSincronizacao by viewModel.ultimaSincronizacao.collectAsState()
                 val ficha by viewModel.ficha.collectAsState()
 
                 // Saiu (ou a sessão expirou): o próximo login começa na tela inicial.
@@ -202,7 +220,17 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
-                            else -> when (tela) {
+                            else -> AnimatedContent(
+                                targetState = tela,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Background),
+                                transitionSpec = {
+                                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
+                                            fadeOut(tween(140))
+                                },
+                                label = "tela"
+                            ) { telaAlvo -> when (telaAlvo) {
                                 Tela.INICIAL -> {
                                     val eventosInicio by viewModel.eventos.collectAsState()
                                     val resumo = remember(animais, carencias, eventosInicio) {
@@ -216,11 +244,27 @@ class MainActivity : ComponentActivity() {
                                         onAbrirAnimais = { tela = Tela.ANIMAIS },
                                         onAbrirManejo = { tela = Tela.MANEJO },
                                         onAbrirHistorico = { tela = Tela.HISTORICO },
+                                        pendentes = pendentes,
+                                        online = online,
+                                        ultimaSincronizacao = ultimaSincronizacao,
+                                        bastao = viewModel.bastao,
+                                        animais = animais,
+                                        onAbrirFicha = {
+                                            fichaId = it.id
+                                            origemFicha = Tela.INICIAL
+                                            fichaAbrirAplicacao = false
+                                            tela = Tela.FICHA
+                                        },
+                                        onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                        onAbrirAparencia = { aparenciaAberta = true },
                                         onSair = {
                                             // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
                                             if (pendentes > 0) confirmarSaida = true else viewModel.logout()
                                         }
                                     )
+                                    if (aparenciaAberta) {
+                                        AparenciaDialog(onFechar = { aparenciaAberta = false })
+                                    }
                                     if (confirmarSaida) {
                                         AlertDialogPadrao(
                                             onDismissRequest = { confirmarSaida = false },
@@ -305,7 +349,19 @@ class MainActivity : ComponentActivity() {
                                         animais = animais,
                                         onVoltar = { tela = Tela.INICIAL },
                                         onCadastrar = { rfidNovo = null; tela = Tela.CADASTRO },
-                                        onAbrirFicha = { fichaId = it.id; tela = Tela.FICHA },
+                                        onAbrirFicha = {
+                                            fichaId = it.id
+                                            origemFicha = Tela.ANIMAIS
+                                            fichaAbrirAplicacao = false
+                                            tela = Tela.FICHA
+                                        },
+                                        onAplicar = {
+                                            fichaId = it.id
+                                            origemFicha = Tela.ANIMAIS
+                                            fichaAbrirAplicacao = true
+                                            tela = Tela.FICHA
+                                        },
+                                        carregando = enviando,
                                         nomeFazenda = usuario.fazenda?.nome,
                                         bastao = viewModel.bastao,
                                         onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
@@ -316,7 +372,7 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 Tela.FICHA -> {
-                                    BackHandler { tela = Tela.ANIMAIS }
+                                    BackHandler { tela = origemFicha }
                                     val animal = animais.firstOrNull { it.id == fichaId }
                                     if (animal == null) {
                                         // excluído ou removido na sincronia: volta para a lista
@@ -331,11 +387,13 @@ class MainActivity : ComponentActivity() {
                                             ficha = ficha.takeIf { it.animalId == animal.id }
                                                 ?: FichaSanitaria(animalId = animal.id, carregando = true),
                                             animais = animais,
-                                            lotesExistentes = animais.map { it.lote }
-                                                .filter { it.isNotBlank() }.distinct().sorted(),
-                                            pastosExistentes = animais.map { it.pasto }
-                                                .filter { it.isNotBlank() }.distinct().sorted(),
-                                            onVoltar = { tela = Tela.ANIMAIS },
+                                            lotesExistentes = (listasCadastro.lotes + animais.map { it.lote })
+                                                .nomesUnicos(),
+                                            pastosExistentes = (listasCadastro.pastos + animais.map { it.pasto })
+                                                .nomesUnicos(),
+                                            onVoltar = { tela = origemFicha },
+                                            abrirAplicacaoAoEntrar = fichaAbrirAplicacao,
+                                            onAplicacaoAberta = { fichaAbrirAplicacao = false },
                                             onRecarregar = { viewModel.carregarFicha(animal) },
                                             onSalvarEdicao = viewModel::salvarEdicao,
                                             onExcluir = viewModel::excluirAnimal,
@@ -356,14 +414,17 @@ class MainActivity : ComponentActivity() {
 
                                 Tela.CADASTRO -> {
                                     BackHandler { tela = Tela.ANIMAIS }
+                                    // lotes, pastos e protocolos da base (e o que ficou guardado no aparelho)
+                                    LaunchedEffect(Unit) { viewModel.atualizarListasCadastro() }
                                     CadastroAnimaisScreen(
                                         brincosExistentes = animais.map { it.brinco }.toSet(),
-                                        lotesExistentes = animais.map { it.lote }.distinct().sorted(),
-                                        pastosExistentes = animais
-                                            .map { it.pasto }
-                                            .filter { it.isNotBlank() }
-                                            .distinct()
-                                            .sorted(),
+                                        lotesExistentes = (listasCadastro.lotes + animais.map { it.lote })
+                                            .nomesUnicos(),
+                                        pastosExistentes = (listasCadastro.pastos + animais.map { it.pasto })
+                                            .nomesUnicos(),
+                                        protocolosExistentes = listasCadastro.protocolos,
+                                        avisoProtocolos = listasCadastro.erroProtocolos,
+                                        onCadastrarProtocolo = viewModel::cadastrarProtocolo,
                                         onVoltar = { tela = Tela.ANIMAIS },
                                         onSalvar = viewModel::cadastrarAnimais,
                                         femeasExistentes = animais
@@ -383,7 +444,7 @@ class MainActivity : ComponentActivity() {
                                         onCadastrarFornecedor = viewModel::cadastrarFornecedor
                                     )
                                 }
-                            }
+                            } }
                         }
                     } // Box
                     if (mostrarFaixa) {
@@ -472,6 +533,7 @@ private fun SplashGestBovScreen() {
             Image(
                 painter = painterResource(id = R.drawable.logo),
                 contentDescription = "Logo GestBov",
+                colorFilter = logoFiltro(),
                 modifier = Modifier
                     .width(235.dp)
                     .height(205.dp)
@@ -488,9 +550,8 @@ private fun SplashGestBovScreen() {
             Text(
                 text = "GESTÃO BOVINA",
                 modifier = Modifier.graphicsLayer { alpha = textoAlpha },
-                color = DarkGreen,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                color = AccentText,
+                style = MaterialTheme.typography.labelMedium,
                 letterSpacing = 4.sp
             )
 
@@ -500,7 +561,7 @@ private fun SplashGestBovScreen() {
                 modifier = Modifier
                     .size(25.dp)
                     .graphicsLayer { alpha = textoAlpha },
-                color = PrimaryGreen,
+                color = AccentIcon,
                 strokeWidth = 2.5.dp
             )
         }
@@ -533,6 +594,7 @@ fun LoginScreen(
             Image(
                 painter = painterResource(id = R.drawable.logo),
                 contentDescription = "Logo GestBov",
+                colorFilter = logoFiltro(),
                 modifier = Modifier
                     .padding(top = 90.dp)
                     .width(210.dp)
@@ -571,15 +633,15 @@ fun CardLogin(
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Surface,
         unfocusedContainerColor = Surface,
-        focusedBorderColor = PrimaryGreen,
+        focusedBorderColor = AccentIcon,
         unfocusedBorderColor = Border,
-        focusedLabelColor = PrimaryGreen,
+        focusedLabelColor = AccentIcon,
         unfocusedLabelColor = TextSecondary,
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
-        cursorColor = PrimaryGreen,
-        focusedLeadingIconColor = PrimaryGreen,
-        unfocusedLeadingIconColor = PrimaryGreen,
+        cursorColor = AccentIcon,
+        focusedLeadingIconColor = AccentIcon,
+        unfocusedLeadingIconColor = AccentIcon,
         focusedTrailingIconColor = TextSecondary,
         unfocusedTrailingIconColor = TextSecondary,
         focusedPlaceholderColor = TextSecondary,
@@ -592,7 +654,7 @@ fun CardLogin(
             .heightIn(min = 435.dp),
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
         colors = CardDefaults.cardColors(
-            containerColor = LightGreen,
+            containerColor = SurfaceSoft,
             contentColor = TextPrimary
         )
     ) {
@@ -607,13 +669,12 @@ fun CardLogin(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Entrar",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.displaySmall,
                     color = TextPrimary
                 )
                 Text(
                     text = "Acesse sua conta para gerenciar o rebanho.",
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
             }
@@ -623,8 +684,7 @@ fun CardLogin(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Email",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary
                 )
                 OutlinedTextField(
@@ -646,8 +706,7 @@ fun CardLogin(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Senha",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary
                 )
                 OutlinedTextField(
@@ -691,14 +750,14 @@ fun CardLogin(
                 if (senhaLongaDemais) {
                     Text(
                         text = "A senha pode ter no máximo 72 caracteres.",
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
                 if (erroLogin != null) {
                     Text(
                         text = erroLogin,
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -726,23 +785,22 @@ fun CardLogin(
                         colors = CheckboxDefaults.colors(
                             checkedColor = PrimaryGreen,
                             uncheckedColor = TextSecondary,
-                            checkmarkColor = Surface
+                            checkmarkColor = OnBrand
                         )
                     )
                     Text(
                         text = "Manter conectado",
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary
                     )
                 }
 
                 TextButton(
                     onClick = onForgotPasswordClick,
-                    colors = ButtonDefaults.textButtonColors(contentColor = DarkGreen)
+                    colors = ButtonDefaults.textButtonColors(contentColor = AccentText)
                 ) {
                     Text(
                         text = "Esqueci a senha?",
-                        fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline
                     )
                 }
@@ -757,26 +815,26 @@ fun CardLogin(
                 enabled = email.isNotBlank() && password.isNotBlank() && !carregando,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryGreen,
-                    contentColor = Surface,
+                    contentColor = OnBrand,
                     disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                    disabledContentColor = Surface
+                    disabledContentColor = OnBrand
                 )
             ) {
                 if (carregando) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
-                        color = Surface,
+                        color = OnBrand,
                         strokeWidth = 2.5.dp
                     )
                 } else {
-                    Text("Entrar", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Entrar", style = MaterialTheme.typography.titleMedium,)
                 }
             }
 
             if (carregando) {
                 Text(
                     text = "Conectando ao servidor… na primeira vez do dia pode levar até 1 minuto.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             }
@@ -802,3 +860,8 @@ private fun UsuarioDto.podeExcluirAnimais(): Boolean =
         "operador", "veterinario", "pecuarista" -> false
         else -> true
     }
+
+/** Junta nomes de várias fontes: sem vazios, sem repetir (maiúscula/minúscula) e em ordem. */
+private fun List<String>.nomesUnicos(): List<String> =
+    map { it.trim() }.filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }

@@ -56,6 +56,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.campo
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SurfaceSoft
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.LightGreen
@@ -223,15 +228,15 @@ private fun hojeUtcMillis(): Long {
 fun gestbovFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Surface,
     unfocusedContainerColor = Surface,
-    focusedBorderColor = PrimaryGreen,
+    focusedBorderColor = AccentIcon,
     unfocusedBorderColor = Border,
-    focusedLabelColor = PrimaryGreen,
+    focusedLabelColor = AccentIcon,
     unfocusedLabelColor = TextSecondary,
     focusedTextColor = TextPrimary,
     unfocusedTextColor = TextPrimary,
-    cursorColor = PrimaryGreen,
-    focusedLeadingIconColor = PrimaryGreen,
-    unfocusedLeadingIconColor = PrimaryGreen,
+    cursorColor = AccentIcon,
+    focusedLeadingIconColor = AccentIcon,
+    unfocusedLeadingIconColor = AccentIcon,
     focusedTrailingIconColor = TextSecondary,
     unfocusedTrailingIconColor = TextSecondary,
     focusedPlaceholderColor = TextSecondary,
@@ -258,16 +263,15 @@ fun CampoRotulado(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = rotulo,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium,
             color = TextPrimary
         )
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
             modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
-            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
-            placeholder = placeholder?.let { { Text(it, fontSize = 16.sp) } },
+            textStyle = MaterialTheme.typography.campo,
+            placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
             singleLine = singleLine,
             minLines = minLines,
             isError = isError,
@@ -283,7 +287,7 @@ fun CampoRotulado(
         if (ajuda != null) {
             Text(
                 text = ajuda,
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
             )
         }
@@ -322,8 +326,7 @@ fun CampoData(
         if (mostrarRotulo) {
             Text(
                 text = rotulo,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary
             )
         }
@@ -339,8 +342,8 @@ fun CampoData(
                 if (formatado != valor) onChange(formatado)
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
-            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
-            placeholder = { Text(placeholder, fontSize = 16.sp) },
+            textStyle = MaterialTheme.typography.campo,
+            placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
             singleLine = true,
             isError = isError,
             shape = RoundedCornerShape(14.dp),
@@ -360,7 +363,7 @@ fun CampoData(
         if (ajuda != null) {
             Text(
                 text = ajuda,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
             )
         }
@@ -376,7 +379,7 @@ fun CampoData(
                 TextButton(onClick = {
                     onChange(utcMillisParaDataTexto(estado.selectedDateMillis))
                     mostrarPicker = false
-                }) { Text("OK", color = DarkGreen, fontWeight = FontWeight.SemiBold) }
+                }) { Text("OK", color = AccentText) }
             },
             dismissButton = {
                 TextButton(onClick = { mostrarPicker = false }) { Text("Cancelar") }
@@ -392,7 +395,7 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
     containerColor = Surface,
     labelColor = TextPrimary,
     selectedContainerColor = PrimaryGreen,
-    selectedLabelColor = Surface
+    selectedLabelColor = OnBrand
 )
 
 /** Linha rolável de sugestões: tocar preenche o campo acima. */
@@ -413,7 +416,7 @@ fun ChipsSugestao(
                 selected = selecionado.trim().equals(opcao, ignoreCase = true),
                 onClick = { onSelecionar(opcao) },
                 modifier = Modifier.heightIn(min = 44.dp),
-                label = { Text(opcao, fontSize = 15.sp) },
+                label = { Text(opcao, style = MaterialTheme.typography.bodyLarge) },
                 colors = chipColors()
             )
         }
@@ -431,7 +434,7 @@ fun ChipOpcao(
     FilterChip(
         selected = selecionado,
         onClick = onClick,
-        label = { Text(texto, fontSize = 15.sp) },
+        label = { Text(texto, style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.heightIn(min = 44.dp),
         colors = chipColors()
     )
@@ -442,7 +445,7 @@ fun TituloSecao(texto: String, modifier: Modifier = Modifier) {
     Text(
         text = texto,
         style = MaterialTheme.typography.titleMedium,
-        color = DarkGreen,
+        color = AccentText,
         modifier = modifier
     )
 }
@@ -458,14 +461,14 @@ fun BotaoCircular(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .background(Surface, CircleShape)
             .border(1.5.dp, Border, CircleShape)
     ) {
         Icon(
             imageVector = icone,
             contentDescription = descricao,
-            tint = DarkGreen,
+            tint = AccentText,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -484,8 +487,7 @@ fun Badge(
         modifier = modifier
             .background(fundo, RoundedCornerShape(8.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
+        style = MaterialTheme.typography.labelMedium,
         color = cor,
         maxLines = 1
     )
@@ -514,8 +516,7 @@ fun SelecaoDropdown(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = rotulo,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = TextPrimary
         )
         Box {
@@ -523,8 +524,8 @@ fun SelecaoDropdown(
                 value = valor,
                 onValueChange = onChange,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 18.sp),
-                placeholder = { Text(placeholder, fontSize = 16.sp) },
+                textStyle = MaterialTheme.typography.campo,
+                placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 trailingIcon = {
@@ -551,7 +552,7 @@ fun SelecaoDropdown(
             ) {
                 if (limparLabel != null) {
                     DropdownMenuItem(
-                        text = { Text(limparLabel, fontSize = 16.sp) },
+                        text = { Text(limparLabel, style = MaterialTheme.typography.bodyLarge) },
                         onClick = {
                             onChange("")
                             expandido = false
@@ -568,14 +569,14 @@ fun SelecaoDropdown(
                                 Text(
                                     text = opcao,
                                     modifier = Modifier.weight(1f),
-                                    fontSize = 16.sp,
+                                    style = MaterialTheme.typography.bodyLarge,
                                     maxLines = 1
                                 )
                                 if (opcao.equals(valor.trim(), ignoreCase = true)) {
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
                                         contentDescription = null,
-                                        tint = PrimaryGreen,
+                                        tint = AccentIcon,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -592,7 +593,7 @@ fun SelecaoDropdown(
         if (ajuda != null) {
             Text(
                 text = ajuda,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
         }
@@ -613,14 +614,13 @@ fun CampoSomenteLeitura(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = rotulo,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelMedium,
             color = TextPrimary
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(LightGreen, forma)
+                .background(SurfaceSoft, forma)
                 .border(1.dp, Border, forma)
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -636,7 +636,7 @@ fun CampoSomenteLeitura(
             }
             Text(
                 text = valor,
-                fontSize = 14.5.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = TextPrimary,
                 maxLines = 1
             )
@@ -644,7 +644,7 @@ fun CampoSomenteLeitura(
         if (ajuda != null) {
             Text(
                 text = ajuda,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
         }

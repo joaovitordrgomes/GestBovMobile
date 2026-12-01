@@ -140,8 +140,12 @@ data class LoteDto(
 
 data class PastoDto(
     val id: String? = null,
-    val nome: String? = null
+    val nome: String? = null,
+    val ativo: Boolean? = null
 )
+
+/** POST /protocolos — só o nome (os itens do protocolo se completam no site). */
+data class ProtocoloCriarRequest(val nome: String)
 
 /**
  * POST /parceiros — fornecedor só com o nome (o resto se completa no site).

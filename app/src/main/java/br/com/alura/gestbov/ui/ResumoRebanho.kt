@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.TipoEvento
+import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.Surface
@@ -151,7 +153,7 @@ private fun TileResumo(
 ) {
     val forma = RoundedCornerShape(18.dp)
     val fundo: Color = if (alerta) WarningBg else Surface
-    val corNumero: Color = if (alerta) WarningText else DarkGreen
+    val corNumero: Color = if (alerta) WarningText else AccentText
     val corRotulo: Color = if (alerta) WarningText else TextSecondary
 
     Column(
@@ -166,18 +168,16 @@ private fun TileResumo(
     ) {
         Text(
             text = numero,
-            fontSize = 24.sp,
+            style = MaterialTheme.typography.headlineMedium,
             lineHeight = 28.sp,
-            fontWeight = FontWeight.Bold,
             color = corNumero,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = rotulo,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.labelMedium,
             lineHeight = 15.sp,
-            fontWeight = FontWeight.Medium,
             color = corRotulo
         )
     }

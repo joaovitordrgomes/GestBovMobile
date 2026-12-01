@@ -62,6 +62,11 @@ import androidx.compose.ui.unit.sp
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.EstadoBastao
 import br.com.alura.gestbov.bastao.StatusBastao
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.Aparencia
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
@@ -101,12 +106,23 @@ fun OuvirBastao(bastao: BastaoBluetooth?, aoLer: (String) -> Unit) {
 
 /** Pílula de status no cabeçalho; tocar abre a folha de conexão. */
 @Composable
-fun BotaoBastao(bastao: BastaoBluetooth?, modifier: Modifier = Modifier) {
+fun BotaoBastao(
+    bastao: BastaoBluetooth?,
+    modifier: Modifier = Modifier,
+    /** Só ícone e bolinha (sem texto): para quando o estado já está escrito ao lado. */
+    compacto: Boolean = false
+) {
     if (bastao == null || !bastao.disponivel) return
     val estado by bastao.estado.collectAsState()
     var aberto by rememberSaveable { mutableStateOf(false) }
 
-    IndicadorBastao(estado = estado, onClick = { aberto = true }, modifier = modifier)
+    IndicadorBastao(
+        estado = estado,
+        onClick = { aberto = true },
+        // com letra "Muito grande" o texto da pílula espreme o resto da linha: vira só ícone
+        compacto = compacto || Aparencia.escalaFonte >= Aparencia.FONTE_MUITO_GRANDE,
+        modifier = modifier
+    )
 
     if (aberto) {
         ConexaoBastaoSheet(bastao = bastao, estado = estado, onDismiss = { aberto = false })
@@ -123,15 +139,20 @@ private fun EstadoBastao.visual(): Visual = when (status) {
 }
 
 @Composable
-private fun IndicadorBastao(estado: EstadoBastao, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun IndicadorBastao(
+    estado: EstadoBastao,
+    onClick: () -> Unit,
+    compacto: Boolean,
+    modifier: Modifier = Modifier
+) {
     val v = estado.visual()
     val forma = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = if (compacto) 48.dp else 36.dp)
             .background(v.fundo, forma)
             .border(1.dp, if (v.fundo == Surface) Border else v.fundo, forma)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, onClickLabel = "Conexão do bastão")
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -146,7 +167,9 @@ private fun IndicadorBastao(estado: EstadoBastao, onClick: () -> Unit, modifier:
             tint = v.cor,
             modifier = Modifier.size(18.dp)
         )
-        Text(v.texto, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = v.cor, maxLines = 1)
+        if (!compacto) {
+            Text(v.texto, style = MaterialTheme.typography.labelMedium, color = v.cor, maxLines = 1)
+        }
         // bolinha: verde = pronto para ler
         Box(
             Modifier
@@ -215,7 +238,7 @@ private fun ConexaoBastaoSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Bastão leitor", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkGreen)
+            Text("Bastão leitor", style = MaterialTheme.typography.headlineMedium,color = AccentText)
 
             LinhaStatus(estado)
 
@@ -225,7 +248,7 @@ private fun ConexaoBastaoSheet(
                         "A permissão de Bluetooth foi recusada. Para usar o bastão, abra as " +
                                 "configurações do app, toque em Permissões > Dispositivos por perto " +
                                 "e escolha Permitir.",
-                        fontSize = 14.sp, color = TextPrimary
+                        style = MaterialTheme.typography.bodyMedium, color = TextPrimary
                     )
                     BotaoPrincipal("Abrir configurações do app") {
                         runCatching {
@@ -242,7 +265,7 @@ private fun ConexaoBastaoSheet(
                 !temPermissao -> {
                     Text(
                         "O app precisa da permissão de Bluetooth para falar com o bastão.",
-                        fontSize = 14.sp, color = TextPrimary
+                        style = MaterialTheme.typography.bodyMedium, color = TextPrimary
                     )
                     BotaoPrincipal("Permitir Bluetooth") {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -252,7 +275,7 @@ private fun ConexaoBastaoSheet(
                 }
 
                 !ligado -> {
-                    Text("O Bluetooth do celular está desligado.", fontSize = 14.sp, color = TextPrimary)
+                    Text("O Bluetooth do celular está desligado.", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                     BotaoPrincipal("Ligar Bluetooth") {
                         runCatching {
                             ligarBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
@@ -279,19 +302,18 @@ private fun ConexaoBastaoSheet(
                         Text(
                             "APARELHOS PAREADOS",
                             modifier = Modifier.weight(1f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge,
                             letterSpacing = 0.5.sp,
-                            color = DarkGreen
+                            color = AccentText
                         )
                         TextButton(onClick = { versao++ }) {
-                            Icon(Icons.Outlined.Refresh, null, tint = PrimaryGreen, modifier = Modifier.size(18.dp))
-                            Text(" Atualizar", color = PrimaryGreen, fontSize = 13.sp)
+                            Icon(Icons.Outlined.Refresh, null, tint = AccentIcon, modifier = Modifier.size(18.dp))
+                            Text(" Atualizar", color = AccentIcon, style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
                     if (pareados.isEmpty()) {
-                        Text("Nenhum aparelho pareado.", fontSize = 14.sp, color = TextSecondary)
+                        Text("Nenhum aparelho pareado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
 
                     pareados.forEach { d ->
@@ -301,8 +323,8 @@ private fun ConexaoBastaoSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (ehAtual) SageGreen else Surface, forma)
-                                .border(1.dp, if (ehAtual) PrimaryGreen else Border, forma)
+                                .background(if (ehAtual) SageSurface else Surface, forma)
+                                .border(1.dp, if (ehAtual) AccentIcon else Border, forma)
                                 .clickable { bastao.conectar(d.endereco) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -310,19 +332,19 @@ private fun ConexaoBastaoSheet(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    d.nome, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                                    d.nome, style = MaterialTheme.typography.titleSmall,
                                     color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
-                                Text(d.endereco, fontSize = 12.sp, color = TextSecondary)
+                                Text(d.endereco, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                             when {
                                 ehAtual && estado.status == StatusBastao.CONECTADO ->
-                                    Text("Conectado", fontSize = 12.sp, color = SuccessText, fontWeight = FontWeight.SemiBold)
+                                    Text("Conectado", style = MaterialTheme.typography.labelLarge, color = SuccessText,)
                                 ehAtual -> CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen
+                                    modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon
                                 )
                                 BastaoBluetooth.pareceBastao(d.nome) ->
-                                    Text("Bastão?", fontSize = 12.sp, color = PrimaryGreen)
+                                    Text("Bastão?", style = MaterialTheme.typography.bodySmall, color = AccentIcon)
                             }
                         }
                     }
@@ -330,7 +352,7 @@ private fun ConexaoBastaoSheet(
                     Text(
                         "Não aparece? Ligue o bastão, pareie nas configurações de Bluetooth " +
                             "do celular (PIN 1234) e volte aqui.",
-                        fontSize = 13.sp, color = TextSecondary
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary
                     )
                     OutlinedButton(
                         onClick = {
@@ -341,7 +363,7 @@ private fun ConexaoBastaoSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Border)
-                    ) { Text("Abrir configurações de Bluetooth", color = PrimaryGreen) }
+                    ) { Text("Abrir configurações de Bluetooth", color = AccentIcon) }
                 }
             }
         }
@@ -359,8 +381,8 @@ private fun LinhaStatus(estado: EstadoBastao) {
         StatusBastao.DESCONECTADO -> "Desconectado. Escolha o bastão na lista." to TextSecondary
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(texto, fontSize = 14.sp, color = cor, fontWeight = FontWeight.Medium)
-        estado.mensagem?.let { Text(it, fontSize = 13.sp, color = TextSecondary) }
+        Text(texto, style = MaterialTheme.typography.titleSmall, color = cor,)
+        estado.mensagem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
     }
 }
 
@@ -370,8 +392,8 @@ private fun BotaoPrincipal(texto: String, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = Surface)
-    ) { Text(texto, fontWeight = FontWeight.SemiBold) }
+        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
+    ) { Text(texto) }
 }
 
 

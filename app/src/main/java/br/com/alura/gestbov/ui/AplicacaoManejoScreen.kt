@@ -78,6 +78,11 @@ import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.campo
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -337,16 +342,15 @@ fun AplicacaoManejoScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SageGreen, RoundedCornerShape(14.dp))
+                            .background(SageSurface, RoundedCornerShape(14.dp))
                             .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${dados.item.nome} em $n animal${if (n == 1) "" else "is"} · enviando em ${segundosRestantes}s",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DarkGreen
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AccentText
                             )
                             val avisos = listOfNotNull(
                                 naoCadastrados.takeIf { it > 0 }?.let { "$it não cadastrado${if (it == 1) "" else "s"} ignorado${if (it == 1) "" else "s"}" },
@@ -354,31 +358,31 @@ fun AplicacaoManejoScreen(
                                 "sem internet: fica salvo no celular".takeIf { !online }
                             )
                             if (avisos.isNotEmpty()) {
-                                Text(avisos.joinToString(" · "), fontSize = 12.sp, color = TextSecondary)
+                                Text(avisos.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                         }
                         TextButton(onClick = { envioPendente = null }) {
-                            Text("Desfazer", color = DarkGreen, fontWeight = FontWeight.Bold)
+                            Text("Desfazer", color = AccentText)
                         }
                     }
                 }
                 if (!configCompleta) {
                     Text(
                         text = "Escolha o produto e informe a dose para poder finalizar.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 } else if (!online && podeFinalizar) {
                     Text(
                         text = "Sem internet: a aplicação fica salva no celular e sobe quando voltar a conexão.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = WarningText
                     )
                 } else if (semSaldo) {
                     Text(
                         text = "Saldo insuficiente: ${encontrados.size} animais × ${doseValor!!.fmtManejo()} " +
                                 "= ${necessario!!.fmtManejo()} $unidade, e o estoque tem ${saldo!!.fmtManejo()} $unidade.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -396,13 +400,13 @@ fun AplicacaoManejoScreen(
                     enabled = podeFinalizar,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
+                        .heightIn(min = 56.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryGreen,
-                        contentColor = Surface,
+                        contentColor = OnBrand,
                         disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                        disabledContentColor = Surface
+                        disabledContentColor = OnBrand
                     )
                 ) {
                     Text(
@@ -411,8 +415,7 @@ fun AplicacaoManejoScreen(
                             1 -> "Finalizar · 1 animal"
                             else -> "Finalizar · ${encontrados.size} animais"
                         },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
             }
@@ -434,7 +437,7 @@ fun AplicacaoManejoScreen(
                     acao = {
                         if (configCompleta && !configAberta) {
                             TextButton(onClick = { configAberta = true }) {
-                                Text("Editar", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                                Text("Editar", color = AccentText)
                             }
                         }
                     }
@@ -459,7 +462,7 @@ fun AplicacaoManejoScreen(
                             // Filtro por tipo (só aparece quando o estoque tem mais de um)
                             if (categorias.size > 1) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Tipo", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                                    Text("Tipo", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -479,38 +482,38 @@ fun AplicacaoManejoScreen(
                             if (restaurado) {
                                 Text(
                                     "Mantido da última aplicação. Confira o produto e a dose.",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
                             }
                             // Produto: vem do estoque cadastrado
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Produto", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                                Text("Produto", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                                 val visiveis = itens.orEmpty().filter { filtro == null || it.categoria == filtro }
                                 when {
                                     itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
-                                        Text("  Carregando estoque…", fontSize = 13.sp, color = TextSecondary)
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
+                                        Text("  Carregando estoque…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                     erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             erroItens!!,
                                             Modifier.weight(1f),
-                                            fontSize = 13.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error
                                         )
                                         TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
                                     }
                                     visiveis.isEmpty() -> Text(
                                         "Nenhum medicamento, vacina ou vermífugo no estoque.",
-                                        fontSize = 13.sp, color = TextSecondary
+                                        style = MaterialTheme.typography.bodySmall, color = TextSecondary
                                     )
                                     else -> SeletorItem(visiveis, produto) { itemId = it.id }
                                 }
                                 if (itensDesatualizados && itens != null && erroItens == null) {
                                     Text(
                                         "Sem internet: usando o estoque salvo no celular. O saldo pode estar desatualizado.",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = WarningText
                                     )
                                 }
@@ -520,7 +523,7 @@ fun AplicacaoManejoScreen(
                                         val dias = i.carenciaDias ?: 0
                                         add(if (dias > 0) "Carência: $dias dias" else "Sem carência")
                                     }
-                                    Text(partes.joinToString(" · "), fontSize = 12.5.sp, color = TextSecondary)
+                                    Text(partes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 }
                             }
 
@@ -543,7 +546,7 @@ fun AplicacaoManejoScreen(
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Via de aplicação", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                                Text("Via de aplicação", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -557,15 +560,15 @@ fun AplicacaoManejoScreen(
                                 enabled = configCompleta,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp),
+                                    .heightIn(min = 52.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = PrimaryGreen,
-                                    contentColor = Surface,
+                                    contentColor = OnBrand,
                                     disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                                    disabledContentColor = Surface
+                                    disabledContentColor = OnBrand
                                 )
-                            ) { Text("Pronto, começar a ler", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                            ) { Text("Pronto, começar a ler", style = MaterialTheme.typography.titleMedium,) }
                         }
                     }
                 }
@@ -594,8 +597,8 @@ fun AplicacaoManejoScreen(
                                 .weight(1f)
                                 .heightIn(min = 68.dp)
                                 .focusRequester(focoManual),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
-                            placeholder = { Text("Digitar brinco", fontSize = 16.sp) },
+                            textStyle = MaterialTheme.typography.campo,
+                            placeholder = { Text("Digitar brinco", style = MaterialTheme.typography.bodyLarge) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(
@@ -618,13 +621,13 @@ fun AplicacaoManejoScreen(
                                 runCatching { focoManual.requestFocus() }
                             },
                             enabled = brincoManual.isNotBlank() && !bloqueado,
-                            modifier = Modifier.height(68.dp),
+                            modifier = Modifier.heightIn(min = 68.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PrimaryGreen,
-                                contentColor = Surface,
+                                contentColor = OnBrand,
                                 disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                                disabledContentColor = Surface
+                                disabledContentColor = OnBrand
                             )
                         ) { Text("Adicionar") }
                     }
@@ -632,9 +635,8 @@ fun AplicacaoManejoScreen(
                     aviso?.let {
                         Text(
                             text = it.texto,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (it.erro) MaterialTheme.colorScheme.error else DarkGreen
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (it.erro) MaterialTheme.colorScheme.error else AccentText
                         )
                     }
                 }
@@ -650,14 +652,13 @@ fun AplicacaoManejoScreen(
                     Column {
                         Text(
                             text = "Lidos (${leituras.size})",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
                         if (naoCadastrados > 0) {
                             Text(
                                 text = "$naoCadastrados não cadastrado${if (naoCadastrados == 1) "" else "s"} — não ${if (naoCadastrados == 1) "será aplicado" else "serão aplicados"}",
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -674,7 +675,7 @@ fun AplicacaoManejoScreen(
                 item {
                     Text(
                         text = "Nenhum animal lido ainda.",
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
                 }
@@ -700,13 +701,13 @@ fun AplicacaoManejoScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    CircularProgressIndicator(Modifier.size(28.dp), color = PrimaryGreen, strokeWidth = 3.dp)
+                    CircularProgressIndicator(Modifier.size(28.dp), color = AccentIcon, strokeWidth = 3.dp)
                     Column {
                         Text(
                             "${lote.feitos + lote.salvos + lote.falhas.size} de ${lote.total} animais",
-                            fontWeight = FontWeight.Medium
+                            style = MaterialTheme.typography.titleSmall
                         )
-                        Text("Não feche o app até terminar.", fontSize = 12.sp, color = TextSecondary)
+                        Text("Não feche o app até terminar.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                 }
             },
@@ -728,7 +729,7 @@ fun AplicacaoManejoScreen(
             },
             confirmButton = {
                 TextButton(onClick = onConcluir) {
-                    Text("Concluir", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                    Text("Concluir", color = AccentText)
                 }
             }
         )
@@ -742,23 +743,23 @@ fun AplicacaoManejoScreen(
                     lote.falhas.take(5).forEach {
                         Text(
                             "• Brinco ${it.brinco}: ${it.motivo}",
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
                     if (lote.falhas.size > 5) {
-                        Text("…e mais ${lote.falhas.size - 5}.", fontSize = 13.sp, color = TextSecondary)
+                        Text("…e mais ${lote.falhas.size - 5}.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                     Text(
                         "Quem deu certo não será aplicado de novo.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = onTentarNovamente) {
-                    Text("Tentar de novo", color = DarkGreen, fontWeight = FontWeight.SemiBold)
+                    Text("Tentar de novo", color = AccentText)
                 }
             },
             dismissButton = {
@@ -838,13 +839,13 @@ fun CabecalhoManejo(
             IconButton(
                 onClick = onVoltar,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .background(Color.White.copy(alpha = 0.16f), CircleShape)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "Voltar",
-                    tint = Surface,
+                    tint = OnBrand,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -852,14 +853,13 @@ fun CabecalhoManejo(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = titulo,
-                    fontSize = 26.sp,
+                    style = MaterialTheme.typography.displaySmall,
                     lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Surface,
+                    color = OnBrand,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(text = subtitulo, fontSize = 13.sp, color = SageGreen, maxLines = 1)
+                Text(text = subtitulo, style = MaterialTheme.typography.bodySmall, color = SageGreen, maxLines = 1)
             }
 
             // Contador de animais já aplicados
@@ -871,12 +871,11 @@ fun CabecalhoManejo(
             ) {
                 Text(
                     text = aplicados.toString(),
-                    fontSize = 22.sp,
+                    style = MaterialTheme.typography.headlineMedium,
                     lineHeight = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Surface
+                    color = OnBrand
                 )
-                Text(text = rotuloContador, fontSize = 11.sp, color = SageGreen)
+                Text(text = rotuloContador, style = MaterialTheme.typography.labelSmall, color = SageGreen)
             }
         }
     }
@@ -927,14 +926,13 @@ private fun CartaoManejo(
             ) {
                 Text(
                     text = numero.toString(),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Surface
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnBrand
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = titulo, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                Text(text = subtitulo, fontSize = 13.sp, color = TextSecondary)
+                Text(text = titulo, style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+                Text(text = subtitulo, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
             acao?.invoke()
         }
@@ -947,11 +945,10 @@ private fun Etiqueta(texto: String) {
     Text(
         text = texto,
         modifier = Modifier
-            .background(SageGreen, RoundedCornerShape(10.dp))
+            .background(SageSurface, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        color = DarkGreen,
+        style = MaterialTheme.typography.labelMedium,
+        color = AccentText,
         maxLines = 1
     )
 }
@@ -965,14 +962,14 @@ private fun StatusDoBastao(bastao: BastaoBluetooth?) {
     if (bastao == null || !bastao.disponivel) {
         Text(
             text = "Este aparelho não tem Bluetooth. Digite os brincos.",
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = TextSecondary
         )
         return
     }
     val estado by bastao.estado.collectAsState()
     val (texto, cor) = when (estado.status) {
-        StatusBastao.CONECTADO -> "Conectado a ${estado.nome ?: "bastão"}. Pode ler." to PrimaryGreen
+        StatusBastao.CONECTADO -> "Conectado a ${estado.nome ?: "bastão"}. Pode ler." to AccentIcon
         StatusBastao.CONECTANDO -> "Conectando ao bastão…" to TextSecondary
         StatusBastao.RECONECTANDO -> "Reconectando ao bastão…" to TextSecondary
         StatusBastao.BLUETOOTH_DESLIGADO -> "Bluetooth desligado." to TextSecondary
@@ -983,7 +980,7 @@ private fun StatusDoBastao(bastao: BastaoBluetooth?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SageGreen, RoundedCornerShape(16.dp))
+            .background(SageSurface, RoundedCornerShape(16.dp))
             .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -996,11 +993,10 @@ private fun StatusDoBastao(bastao: BastaoBluetooth?) {
         Text(
             text = texto,
             modifier = Modifier.weight(1f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = TextPrimary
         )
-        BotaoBastao(bastao)
+        BotaoBastao(bastao, compacto = true)
     }
 }
 
@@ -1014,7 +1010,7 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
         TipoLeitura.OK -> PrimaryGreen
         TipoLeitura.NAO_CADASTRADO -> Color(0xFFB3261E)
         TipoLeitura.REPETIDO -> Color(0xFFF2B01E)
-        null -> SageGreen
+        null -> SageSurface
     }
     val textoCor = when (evento?.tipo) {
         TipoLeitura.REPETIDO -> Color(0xFF1E1E1E)
@@ -1043,13 +1039,12 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
         if (evento == null) {
             Text(
                 text = "Aguardando o bastão…",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = textoCor
             )
             Text(
                 text = "Passe o bastão no brinco ou digite abaixo.",
-                fontSize = 14.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = textoCor
             )
         } else {
@@ -1081,16 +1076,14 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
                         TipoLeitura.NAO_CADASTRADO -> "Não cadastrado"
                         TipoLeitura.REPETIDO -> "Já lido nesta aplicação"
                     },
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
                     color = textoCor
                 )
             }
             Text(
                 text = animal?.brinco ?: evento.codigo,
-                fontSize = 44.sp,
+                style = MaterialTheme.typography.displayLarge,
                 lineHeight = 50.sp,
-                fontWeight = FontWeight.Bold,
                 color = textoCor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1101,7 +1094,7 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
             Text(
                 text = detalhe?.takeIf { it.isNotEmpty() }
                     ?: if (animal == null) "Este código não está no rebanho — não será aplicado." else "",
-                fontSize = 15.sp,
+                style = MaterialTheme.typography.bodyLarge,
                 color = textoCor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1109,14 +1102,13 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
             if (animal != null && animal.remotoId == null) {
                 Text(
                     text = "Ainda não sincronizado — a aplicação fica na fila e sobe depois.",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = textoCor
                 )
             }
             Text(
                 text = "$total ${if (total == 1) "animal" else "animais"} na aplicação",
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = textoCor.copy(alpha = 0.85f)
             )
         }
@@ -1135,29 +1127,27 @@ private fun UltimaLeitura(ultima: Pair<LeituraManejo, Animal?>?) {
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(text = "Última leitura", fontSize = 12.sp, color = TextSecondary)
+        Text(text = "Última leitura", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         if (ultima == null) {
             Text(
                 text = "Aguardando o bastão…",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = TextSecondary
             )
         } else {
             val (leitura, animal) = ultima
             Text(
                 text = animal?.brinco ?: leitura.codigo,
-                fontSize = 32.sp,
+                style = MaterialTheme.typography.displayMedium,
                 lineHeight = 38.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (animal == null) erro else DarkGreen,
+                color = if (animal == null) erro else AccentText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = animal?.let { "${it.raca} • ${it.categoria} • ${it.lote}" }
                     ?: "Não cadastrado — não será aplicado",
-                fontSize = 14.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (animal == null) erro else TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1184,13 +1174,13 @@ private fun LinhaLeitura(leitura: LeituraManejo, animal: Animal?, onRemover: () 
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(if (achou) SageGreen else erro.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+                .background(if (achou) SageSurface else erro.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (achou) Icons.Outlined.Check else Icons.Outlined.Info,
                 contentDescription = null,
-                tint = if (achou) DarkGreen else erro,
+                tint = if (achou) AccentText else erro,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1198,15 +1188,14 @@ private fun LinhaLeitura(leitura: LeituraManejo, animal: Animal?, onRemover: () 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = animal?.let { "Brinco ${it.brinco}" } ?: "Código ${leitura.codigo}",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
                 color = if (achou) TextPrimary else erro,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = animal?.let { "${it.raca} • ${it.categoria} • ${it.lote}" } ?: "Não cadastrado",
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = if (achou) TextSecondary else erro,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1214,7 +1203,7 @@ private fun LinhaLeitura(leitura: LeituraManejo, animal: Animal?, onRemover: () 
         }
 
         if (leitura.hora.isNotEmpty()) {
-            Text(text = leitura.hora, fontSize = 12.sp, color = TextSecondary)
+            Text(text = leitura.hora, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
 
         IconButton(onClick = onRemover) {
@@ -1233,12 +1222,11 @@ fun ChipManejo(texto: String, selecionado: Boolean, onClick: () -> Unit) {
         text = texto,
         modifier = Modifier
             .background(if (selecionado) PrimaryGreen else Surface, forma)
-            .border(1.dp, if (selecionado) PrimaryGreen else Border, forma)
+            .border(1.dp, if (selecionado) AccentIcon else Border, forma)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        color = if (selecionado) Surface else TextPrimary
+        style = MaterialTheme.typography.titleSmall,
+        color = if (selecionado) OnBrand else TextPrimary
     )
 }
 
@@ -1254,13 +1242,13 @@ private fun CampoManejo(
     isError: Boolean = false
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(rotulo, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+        Text(rotulo, style = MaterialTheme.typography.titleMedium,color = TextPrimary)
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
             modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
-            placeholder = { Text(placeholder, fontSize = 16.sp) },
+            textStyle = MaterialTheme.typography.campo,
+            placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
             singleLine = true,
             isError = isError,
             shape = RoundedCornerShape(14.dp),

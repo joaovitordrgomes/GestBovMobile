@@ -68,6 +68,10 @@ import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.OnBrand
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
@@ -116,10 +120,20 @@ fun FichaScreen(
         r(null, "Cadastro de fornecedor indisponível.")
     },
     /** Por que a base recusou este animal (só quando ainda não foi enviado). */
-    erroEnvio: String? = null
+    erroEnvio: String? = null,
+    /** Veio do "deslizar para aplicar" na lista: abre a folha de aplicação ao entrar. */
+    abrirAplicacaoAoEntrar: Boolean = false,
+    onAplicacaoAberta: () -> Unit = {}
 ) {
     var editando by remember { mutableStateOf(false) }
     var aplicando by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(abrirAplicacaoAoEntrar) {
+        if (abrirAplicacaoAoEntrar) {
+            aplicando = true
+            onAplicacaoAberta()
+        }
+    }
     var confirmarExclusao by remember { mutableStateOf(false) }
     var erroExclusao by remember { mutableStateOf<String?>(null) }
     var rfidParaVincular by remember { mutableStateOf<String?>(null) }
@@ -187,7 +201,7 @@ fun FichaScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .background(WarningBg, RoundedCornerShape(12.dp))
                         .padding(12.dp),
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = WarningText
                 )
             }
@@ -202,7 +216,7 @@ fun FichaScreen(
                         .background(SuccessBg, RoundedCornerShape(10.dp))
                         .padding(12.dp),
                     color = SuccessText,
-                    fontSize = 13.sp
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -216,19 +230,19 @@ fun FichaScreen(
                 onClick = { aplicando = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .heightIn(min = 50.dp),
                 shape = RoundedCornerShape(14.dp),
                 enabled = !ficha.semSincronia,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryGreen,
-                    contentColor = Surface,
+                    contentColor = OnBrand,
                     disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                    disabledContentColor = Surface
+                    disabledContentColor = OnBrand
                 )
             ) {
                 Icon(Icons.Outlined.Vaccines, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(10.dp))
-                Text("Aplicar medicamento", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text("Aplicar medicamento",style = MaterialTheme.typography.titleSmall)
             }
         }
 
@@ -292,7 +306,7 @@ fun FichaScreen(
                     Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.")
                     erroExclusao?.let {
                         Spacer(Modifier.height(10.dp))
-                        Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -352,11 +366,11 @@ private fun TopoFicha(
                     tint = TextSecondary,
                     modifier = Modifier.size(16.dp)
                 )
-                Text("Voltar para a lista", fontSize = 13.sp, color = TextSecondary)
+                Text("Voltar para a lista", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
             BotaoBastao(bastao)
             IconButton(onClick = onEditar) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Editar animal", tint = DarkGreen)
+                Icon(Icons.Outlined.Edit, contentDescription = "Editar animal", tint = AccentText)
             }
         }
 
@@ -367,12 +381,11 @@ private fun TopoFicha(
         ) {
             Text(
                 "Brinco ${animal.brinco}",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = DarkGreen
+                style = MaterialTheme.typography.headlineMedium,
+                color = AccentText
             )
             if (animal.nome.isNotBlank()) {
-                Text(animal.nome, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Text(animal.nome, style = MaterialTheme.typography.headlineMedium,color = TextPrimary)
             }
             val situacao = status?.replaceFirstChar { it.uppercase() } ?: "Ativo"
             Badge(
@@ -389,7 +402,7 @@ private fun TopoFicha(
             animal.raca.takeIf { it.isNotBlank() },
             idadeTexto(idadeEmMeses(animal.dataNascimento))
         )
-        Text(partes.joinToString(" · "), fontSize = 13.sp, color = TextSecondary)
+        Text(partes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 }
 
@@ -407,14 +420,13 @@ private fun BannerCarencia(ate: String) {
         Column {
             Text(
                 "Em carência até ${ate.dataBr()}",
-                fontWeight = FontWeight.SemiBold,
                 color = WarningText,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.titleSmall
             )
             Text(
                 "Não pode ser vendido nem abatido até essa data.",
                 color = WarningText,
-                fontSize = 12.5.sp
+                style = MaterialTheme.typography.bodySmall
             )
         }
     }
@@ -435,10 +447,9 @@ private fun CardFicha(titulo: String, acao: @Composable () -> Unit = {}, conteud
                 Text(
                     titulo.uppercase(),
                     modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge,
                     letterSpacing = 0.5.sp,
-                    color = DarkGreen
+                    color = AccentText
                 )
                 acao()
             }
@@ -489,8 +500,8 @@ private fun CardResumo(animal: Animal, ficha: FichaSanitaria) {
 @Composable
 private fun InfoCampo(rotulo: String, valor: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(rotulo, fontSize = 12.sp, color = TextSecondary)
-        Text(valor, fontSize = 14.5.sp, color = TextPrimary, fontWeight = FontWeight.Medium)
+        Text(rotulo, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text(valor, style = MaterialTheme.typography.titleSmall, color = TextPrimary,)
     }
 }
 
@@ -502,10 +513,10 @@ private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
         titulo = "Histórico sanitário",
         acao = {
             if (ficha.carregando) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
             } else if (!ficha.semSincronia) {
-                IconButton(onClick = onRecarregar, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Refresh, "Atualizar", tint = PrimaryGreen, modifier = Modifier.size(18.dp))
+                IconButton(onClick = onRecarregar, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Refresh, "Atualizar", tint = AccentIcon, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -514,13 +525,13 @@ private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
             ficha.semSincronia -> Text(
                 "Este animal foi cadastrado sem internet e ainda não subiu para a base. " +
                         "O histórico e as aplicações aparecem depois da sincronização.",
-                fontSize = 13.sp, color = TextSecondary
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary
             )
             ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
-                ficha.erro, fontSize = 13.sp, color = MaterialTheme.colorScheme.error
+                ficha.erro, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
             )
             ficha.aplicacoes.isEmpty() && !ficha.carregando -> Text(
-                "Nenhuma aplicação registrada.", fontSize = 13.sp, color = TextSecondary
+                "Nenhuma aplicação registrada.", style = MaterialTheme.typography.bodySmall, color = TextSecondary
             )
             else -> ficha.aplicacoes.forEachIndexed { i, ap ->
                 if (i > 0) HorizontalDivider(color = Border)
@@ -538,17 +549,16 @@ private fun LinhaAplicacao(ap: AplicacaoSanitaria) {
             Text(
                 ap.produto,
                 modifier = Modifier.weight(1f),
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(ap.data?.dataBr() ?: "—", fontSize = 13.sp, color = TextSecondary)
+            Text(ap.data?.dataBr() ?: "—", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
         val dose = ap.dose?.let { "${it.fmt(2)} ${ap.unidade.orEmpty()}".trim() }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            dose?.let { Text("Dose: $it", fontSize = 13.sp, color = TextPrimary) }
+            dose?.let { Text("Dose: $it", style = MaterialTheme.typography.bodySmall, color = TextPrimary) }
             ap.carenciaAte?.let { ate ->
                 val vigente = ate >= hoje
                 Badge(
@@ -558,8 +568,8 @@ private fun LinhaAplicacao(ap: AplicacaoSanitaria) {
                 )
             }
         }
-        ap.observacao?.let { Text(it, fontSize = 12.5.sp, color = TextSecondary) }
-        ap.registradoPor?.let { Text("Por $it", fontSize = 12.sp, color = TextSecondary) }
+        ap.observacao?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
+        ap.registradoPor?.let { Text("Por $it", style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
     }
 }
 
@@ -631,25 +641,25 @@ private fun AplicarMedicamentoSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column {
-                Text("Aplicar medicamento", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkGreen)
-                Text("Brinco ${animal.brinco}", fontSize = 13.sp, color = TextSecondary)
+                Text("Aplicar medicamento", style = MaterialTheme.typography.headlineMedium,color = AccentText)
+                Text("Brinco ${animal.brinco}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
 
             // ------------------------------------------------------ produto
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Produto *", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                Text("Produto *", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                 when {
                     itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
-                        Text("  Carregando estoque…", fontSize = 13.sp, color = TextSecondary)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
+                        Text("  Carregando estoque…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                     erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(erroItens!!, Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        Text(erroItens!!, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
                     }
                     itens!!.isEmpty() -> Text(
                         "Nenhum medicamento, vacina ou vermífugo no estoque.",
-                        fontSize = 13.sp, color = TextSecondary
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary
                     )
                     else -> SeletorItem(itens!!, item) { item = it; erroEnvio = null }
                 }
@@ -662,7 +672,7 @@ private fun AplicarMedicamentoSheet(
                             add("Carência: $dias dias (até ${ate.toDataTexto()})")
                         } else add("Sem carência")
                     }
-                    Text(partes.joinToString(" · "), fontSize = 12.5.sp, color = TextSecondary)
+                    Text(partes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
             }
 
@@ -694,7 +704,7 @@ private fun AplicarMedicamentoSheet(
             )
 
             erroEnvio?.let {
-                Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
             Button(
@@ -719,15 +729,15 @@ private fun AplicarMedicamentoSheet(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryGreen,
-                    contentColor = Surface,
+                    contentColor = OnBrand,
                     disabledContainerColor = PrimaryGreen.copy(alpha = 0.4f),
-                    disabledContentColor = Surface
+                    disabledContentColor = OnBrand
                 )
             ) {
                 if (salvando) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Surface, strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(Modifier.size(22.dp), color = OnBrand, strokeWidth = 2.5.dp)
                 } else {
-                    Text("Aplicar", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text("Aplicar",style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -751,7 +761,7 @@ fun SeletorItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .border(1.dp, if (aberto) PrimaryGreen else Border, forma)
+                .border(1.dp, if (aberto) AccentIcon else Border, forma)
                 .background(Surface, forma)
                 .clickable { aberto = true }
                 .padding(horizontal = 14.dp),
@@ -761,7 +771,7 @@ fun SeletorItem(
                 selecionado?.nome ?: "Selecione o produto",
                 modifier = Modifier.weight(1f),
                 color = if (selecionado == null) TextSecondary else TextPrimary,
-                fontSize = 15.sp,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -776,15 +786,15 @@ fun SeletorItem(
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(i.nome, fontSize = 15.sp, color = TextPrimary)
+                            Text(i.nome, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
                             val detalhe = listOfNotNull(
                                 i.categoria?.let { categoriaTexto(it) },
                                 i.saldoAplicacao?.let { "saldo ${it.fmt(2)} ${i.unidadeAplicacao}" }
                             ).joinToString(" · ")
-                            if (detalhe.isNotEmpty()) Text(detalhe, fontSize = 12.sp, color = TextSecondary)
+                            if (detalhe.isNotEmpty()) Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     },
-                    modifier = if (i.id == selecionado?.id) Modifier.background(SageGreen) else Modifier,
+                    modifier = if (i.id == selecionado?.id) Modifier.background(SageSurface) else Modifier,
                     onClick = {
                         onSelecionar(i)
                         aberto = false

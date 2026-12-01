@@ -31,6 +31,8 @@ import br.com.alura.gestbov.api.PastoCriarRequest
 import br.com.alura.gestbov.api.ParceiroCriarRequest
 import br.com.alura.gestbov.api.ParceiroRemoto
 import br.com.alura.gestbov.api.paraParceiros
+import br.com.alura.gestbov.api.paraNomes
+import br.com.alura.gestbov.api.ProtocoloCriarRequest
 import br.com.alura.gestbov.api.origemParaApi
 import br.com.alura.gestbov.api.PastoDto
 import br.com.alura.gestbov.api.UsuarioDto
@@ -72,6 +74,16 @@ import androidx.room.withTransaction
 import br.com.alura.gestbov.api.MovimentacaoDto
 import br.com.alura.gestbov.api.deDataParaMillis
 import java.time.OffsetDateTime
+
+/** Nomes já cadastrados na base, para os campos do cadastro de animal. */
+data class ListasCadastro(
+    val fazendaId: String? = null,
+    val lotes: List<String> = emptyList(),
+    val pastos: List<String> = emptyList(),
+    val protocolos: List<String> = emptyList(),
+    /** Por que a lista de protocolos da base não veio (null = veio, ou ainda não tentou). */
+    val erroProtocolos: String? = null
+)
 
 /** Animal em que a aplicação em lote não deu certo, com o motivo para mostrar na tela. */
 data class FalhaAplicacao(val animalId: Long, val brinco: String, val motivo: String)
@@ -189,6 +201,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     /** true enquanto a sincronização está rodando (a faixa mostra "Enviando…"). */
     val enviando: StateFlow<Boolean> = _enviando.asStateFlow()
 
+    private val _ultimaSincronizacao = MutableStateFlow(
+        prefsSync.getLong("ultima_sincronizacao", 0L).takeIf { it > 0L }
+    )
+
+    /** Quando a última sincronização terminou sem falha de rede (millis). null = nunca. */
+    val ultimaSincronizacao: StateFlow<Long?> = _ultimaSincronizacao.asStateFlow()
+
     private val _erroEnvio = MutableStateFlow<String?>(null)
 
     /** Por que um animal não subiu na última sincronização (null = nenhum problema). */
@@ -201,6 +220,190 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     private var cacheLotes: List<LoteDto>? = null
     private var cachePastos: List<PastoDto>? = null
     private var cacheParceiros: List<ParceiroRemoto>? = null
+
+    // ------------------------------------------- listas do cadastro (lotes, pastos, protocolos)
+
+    private val _listasCadastro = MutableStateFlow(ListasCadastro())
+
+    /**
+     * Lotes, pastos e protocolos já cadastrados na base. Abre com o que ficou guardado no
+     * aparelho (funciona sem internet) e é atualizado quando a base responde.
+     */
+    val listasCadastro: StateFlow<ListasCadastro> = _listasCadastro.asStateFlow()
+
+    private fun nomesGuardados(chave: String, fazendaId: String): List<String> =
+        prefsSync.getStringSet("${chave}_$fazendaId", emptySet()).orEmpty().toList()
+
+    private fun guardarNomes(chave: String, fazendaId: String, nomes: List<String>) {
+        prefsSync.edit().putStringSet("${chave}_$fazendaId", nomes.toSet()).apply()
+    }
+
+    private fun List<String>.limpo(): List<String> =
+        map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+    /** Protocolos criados no celular que a base ainda não devolveu (sem internet, por exemplo). */
+    private fun protocolosLocais(fazendaId: String) = nomesGuardados("protocolos_locais", fazendaId)
+
+    private fun publicarListas(
+        fazendaId: String,
+        lotes: List<String>? = null,
+        pastos: List<String>? = null,
+        protocolos: List<String>? = null
+    ) {
+        if (_sessao.value?.fazendaId != fazendaId) return
+        _listasCadastro.update { atual ->
+            atual.copy(
+                lotes = lotes?.limpo() ?: atual.lotes,
+                pastos = pastos?.limpo() ?: atual.pastos,
+                protocolos = protocolos?.limpo() ?: atual.protocolos
+            )
+        }
+    }
+
+    /**
+     * Traz da base os lotes, pastos e protocolos (a tela de cadastro chama ao abrir).
+     * Cada lista é independente: se uma falhar, as outras seguem e a antiga continua valendo.
+     */
+    fun atualizarListasCadastro() {
+        val fazendaId = _sessao.value?.fazendaId ?: return
+        // 1) o que já está guardado no aparelho aparece na hora
+        if (_listasCadastro.value.fazendaId != fazendaId) {
+            _listasCadastro.value = ListasCadastro(
+                fazendaId = fazendaId,
+                lotes = nomesGuardados("lotes_nomes", fazendaId).limpo(),
+                pastos = nomesGuardados("pastos_nomes", fazendaId).limpo(),
+                protocolos = (nomesGuardados("protocolos_nomes", fazendaId) +
+                        protocolosLocais(fazendaId)).limpo()
+            )
+        }
+        // 2) e depois a base
+        viewModelScope.launch {
+            runCatching { api.listarLotes() }.getOrNull()?.let { lista ->
+                cacheLotes = lista
+                val nomes = lista.filter { it.ativo != false }.mapNotNull { it.nome }
+                guardarNomes("lotes_nomes", fazendaId, nomes)
+                publicarListas(fazendaId, lotes = nomes)
+            }
+            runCatching { api.listarPastos() }.getOrNull()?.let { lista ->
+                cachePastos = lista
+                val nomes = lista.filter { it.ativo != false }.mapNotNull { it.nome }
+                guardarNomes("pastos_nomes", fazendaId, nomes)
+                publicarListas(fazendaId, pastos = nomes)
+            }
+            val (remotos, erro) = buscarProtocolosNaBase(fazendaId)
+            if (remotos != null) {
+                guardarNomes("protocolos_nomes", fazendaId, remotos)
+                // o que a base já tem deixa de ser "só do celular"
+                val locais = protocolosLocais(fazendaId)
+                    .filter { l -> remotos.none { it.equals(l, ignoreCase = true) } }
+                guardarNomes("protocolos_locais", fazendaId, locais)
+                publicarListas(fazendaId, protocolos = remotos + locais)
+                _listasCadastro.update { it.copy(erroProtocolos = null) }
+            } else {
+                _listasCadastro.update { it.copy(erroProtocolos = erro) }
+            }
+        }
+    }
+
+    /** Rotas que a base pode usar para protocolos; a que funcionar fica guardada. */
+    private val rotasProtocolos = listOf(
+        "protocolos", "sanitario/protocolos", "protocolos-sanitarios", "estoque/protocolos"
+    )
+
+    private fun rotasProtocolosOrdenadas(fazendaId: String): List<String> {
+        val boa = prefsSync.getString("protocolos_rota_$fazendaId", null)
+        return if (boa == null) rotasProtocolos else listOf(boa) + rotasProtocolos.filter { it != boa }
+    }
+
+    private fun descreverFalha(rota: String, e: Exception): String = when (e) {
+        is HttpException -> "/$rota respondeu ${e.code()}"
+        else -> "sem conexão com a base"
+    }
+
+    /**
+     * Busca os protocolos tentando as rotas conhecidas. Devolve a lista (ou null) e,
+     * se nenhuma rota deu certo, o motivo para mostrar na tela.
+     */
+    private suspend fun buscarProtocolosNaBase(fazendaId: String): Pair<List<String>?, String?> {
+        var falha: String? = null
+        var vaziaEm: String? = null
+        for (rota in rotasProtocolosOrdenadas(fazendaId)) {
+            try {
+                val json = if (rota == "protocolos") api.listarProtocolos() else api.listarPorCaminho(rota)
+                val nomes = json.paraNomes()
+                if (nomes.isNotEmpty()) {
+                    prefsSync.edit().putString("protocolos_rota_$fazendaId", rota).apply()
+                    return nomes to null
+                }
+                vaziaEm = vaziaEm ?: rota
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Protocolos: /$rota falhou: $e")
+                // 404/405 = rota errada, tenta a próxima; o resto (sem rede, 401, 500) para aqui
+                val rotaErrada = e is HttpException && (e.code() == 404 || e.code() == 405)
+                if (falha == null || !rotaErrada) falha = descreverFalha(rota, e)
+                if (!rotaErrada) break
+            }
+        }
+        return if (vaziaEm != null) emptyList<String>() to null else null to falha
+    }
+
+    /**
+     * Cadastra um protocolo só com o nome. Fica guardado no aparelho na hora (o animal
+     * grava o nome do protocolo) e tenta criar na base. [onResultado]: nome salvo + aviso
+     * (null = tudo certo); nome null = não foi possível (o aviso é o motivo).
+     */
+    fun cadastrarProtocolo(nome: String, onResultado: (String?, String?) -> Unit) {
+        val fazendaId = _sessao.value?.fazendaId
+        if (fazendaId == null) {
+            onResultado(null, "Sessão expirada. Entre novamente.")
+            return
+        }
+        val alvo = nome.trim().replace(Regex("\\s+"), " ")
+        if (alvo.length < 2) {
+            onResultado(null, "Digite o nome do protocolo.")
+            return
+        }
+        _listasCadastro.value.protocolos.firstOrNull { it.equals(alvo, ignoreCase = true) }?.let {
+            onResultado(it, null)
+            return
+        }
+        viewModelScope.launch {
+            var motivo: String? = null
+            var criado = false
+            for (rota in rotasProtocolosOrdenadas(fazendaId)) {
+                try {
+                    val resp = if (rota == "protocolos") {
+                        api.criarProtocolo(ProtocoloCriarRequest(alvo))
+                    } else {
+                        api.criarPorCaminho(rota, ProtocoloCriarRequest(alvo))
+                    }
+                    resp.garantirSucesso()
+                    prefsSync.edit().putString("protocolos_rota_$fazendaId", rota).apply()
+                    criado = true
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Protocolo não subiu em /$rota: $e")
+                    val rotaErrada = e is HttpException && (e.code() == 404 || e.code() == 405)
+                    if (motivo == null || !rotaErrada) motivo = descreverFalha(rota, e)
+                    if (!rotaErrada) break
+                }
+            }
+            val aviso = if (criado) null else {
+                guardarNomes("protocolos_locais", fazendaId, protocolosLocais(fazendaId) + alvo)
+                "Salvo só no aparelho; a base não aceitou (${motivo ?: "erro desconhecido"})."
+            }
+            if (aviso == null) {
+                guardarNomes("protocolos_nomes", fazendaId, nomesGuardados("protocolos_nomes", fazendaId) + alvo)
+            }
+            publicarListas(fazendaId, protocolos = _listasCadastro.value.protocolos + alvo)
+            onResultado(alvo, aviso)
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val animais: StateFlow<List<Animal>> = _sessao
@@ -420,6 +623,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             cacheLotes = null
             cachePastos = null
             cacheParceiros = null
+            prefsSync.edit()
+                .remove("lotes_nomes_$fazendaId")
+                .remove("pastos_nomes_$fazendaId")
+                .remove("protocolos_nomes_$fazendaId")
+                .remove("protocolos_locais_$fazendaId")
+                .apply()
+            _listasCadastro.value = ListasCadastro()
         }
     }
 
@@ -1461,6 +1671,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 cacheLotes = runCatching { api.listarLotes() }.getOrNull()
                 cachePastos = runCatching { api.listarPastos() }.getOrNull()
                 sincronizarFornecedores(fazendaId)
+                atualizarListasCadastro()
 
                 // 2) grava no aparelho (mesclando com o que já existe)
                 val locais = dao.listar(fazendaId)
@@ -1555,6 +1766,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 _errosAnimais.value = errosPorAnimal
                 enviarAplicacoesPendentes(fazendaId)
                 sincronizarHistorico(remotos)
+                // chegou até aqui sem cair a rede: guarda quando foi (aparece na tela inicial)
+                val agora = System.currentTimeMillis()
+                prefsSync.edit().putLong("ultima_sincronizacao", agora).apply()
+                _ultimaSincronizacao.value = agora
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
