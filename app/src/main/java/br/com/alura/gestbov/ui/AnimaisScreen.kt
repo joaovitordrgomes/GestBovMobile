@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -165,7 +166,7 @@ fun AnimaisScreen(
 
     // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
     // (Vincular RFID a um animal sem chip é feito na ficha dele.)
-    OuvirBastao(bastao) { codigo ->
+    OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
         val achado = animais.porCodigo(codigo)
         if (achado != null) onAbrirFicha(achado) else rfidNaoEncontrado = codigo
     }
@@ -215,6 +216,13 @@ fun AnimaisScreen(
         soEmCarencia, soSemPesagem, soNaoEnviados, carencias, ultimaPesagem, limitePesagem
     ) {
         val termo = busca.trim()
+        // só números (ex.: "123"): também casa com o FINAL do brinco ignorando letras e traços,
+        // então "BR-01-123" aparece digitando os últimos dígitos
+        val termoDigitos = termo.takeIf { t -> t.isNotEmpty() && t.all { it.isDigit() } }
+        fun digitos(t: String) = t.filter { it.isDigit() }
+        fun terminaCom(a: Animal) =
+            a.brinco.trim().endsWith(termo, ignoreCase = true) ||
+                    (termoDigitos != null && digitos(a.brinco).endsWith(termoDigitos))
         animais.filter { a ->
             val passaSexo = when (filtro) {
                 FiltroSexo.TODOS -> true
@@ -231,6 +239,7 @@ fun AnimaisScreen(
                 else -> a.lote.trim().equals(loteSelecionado, ignoreCase = true)
             }
             val passaBusca = termo.isEmpty() ||
+                    terminaCom(a) ||
                     a.brinco.contains(termo, ignoreCase = true) ||
                     a.nome.contains(termo, ignoreCase = true) ||
                     a.rfid?.contains(termo, ignoreCase = true) == true ||
@@ -247,6 +256,17 @@ fun AnimaisScreen(
 
             passaSexo && passaCategoria && passaPasto && passaLote && passaBusca &&
                     passaCarencia && passaPesagem && passaEnvio
+        }.let { lista ->
+            if (termo.isEmpty()) lista
+            // brinco que termina com o digitado primeiro, depois brinco que contém, depois o resto
+            // (sortedBy é estável: dentro de cada grupo a ordem do brinco continua)
+            else lista.sortedBy { a ->
+                when {
+                    terminaCom(a) -> 0
+                    a.brinco.contains(termo, ignoreCase = true) -> 1
+                    else -> 2
+                }
+            }
         }
     }
 
@@ -348,7 +368,7 @@ fun AnimaisScreen(
                             onValueChange = { busca = it },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                             // com letra grande o texto quebra em duas linhas em vez de ser cortado
-                            placeholder = { Text("Brinco, nome, RFID, SISBOV ou lote", style = MaterialTheme.typography.bodyMedium, maxLines = 2) },
+                            placeholder = { Text("Brinco (ou só o final), nome, RFID ou lote", style = MaterialTheme.typography.bodyMedium, maxLines = 2) },
                             leadingIcon = {
                                 Icon(
                                     Icons.Outlined.Search,
@@ -371,6 +391,10 @@ fun AnimaisScreen(
                             maxLines = 2,
                             shape = RoundedCornerShape(10.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            // "buscar" no teclado com um resultado só: já abre a ficha
+                            keyboardActions = KeyboardActions(onSearch = {
+                                filtrados.singleOrNull()?.let(onAbrirFicha)
+                            }),
                             colors = gestbovFieldColors()
                         )
 
@@ -639,7 +663,7 @@ private fun ResumoRebanho(animais: List<Animal>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 100.dp)
+            .height(100.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .shadow(
                 elevation = 10.dp,

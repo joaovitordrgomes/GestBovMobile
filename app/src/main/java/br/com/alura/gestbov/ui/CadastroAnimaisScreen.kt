@@ -71,6 +71,7 @@ import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.ui.theme.Aparencia
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
@@ -127,10 +128,11 @@ fun CadastroAnimaisScreen(
     onCadastrarFornecedor: (String, (Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
         r(null, "Cadastro de fornecedor indisponível.")
     },
-    // Protocolos de entrada já cadastrados na base e o cadastro de um novo, só com o nome
+    // Protocolos de entrada já cadastrados na base e o cadastro de um novo (nome + produtos e doses)
     protocolosExistentes: List<String> = emptyList(),
     avisoProtocolos: String? = null,
-    onCadastrarProtocolo: (String, (String?, String?) -> Unit) -> Unit = { _, r ->
+    onCarregarItensSanitarios: ((Result<List<ItemSanitario>>) -> Unit) -> Unit = { it(Result.success(emptyList())) },
+    onCadastrarProtocolo: (String, List<Pair<String, Double>>, (String?, String?) -> Unit) -> Unit = { _, _, r ->
         r(null, "Cadastro de protocolo indisponível.")
     }
 ) {
@@ -172,8 +174,6 @@ fun CadastroAnimaisScreen(
     var protocolo by rememberSaveable { mutableStateOf("") }
     var dialogoProtocolo by rememberSaveable { mutableStateOf(false) }
     var novoProtocolo by rememberSaveable { mutableStateOf("") }
-    var erroNovoProtocolo by remember { mutableStateOf<String?>(null) }
-    var salvandoProtocolo by remember { mutableStateOf(false) }
 
     // Individuais (limpam a cada animal)
     var peso by rememberSaveable { mutableStateOf("") }
@@ -433,7 +433,8 @@ fun CadastroAnimaisScreen(
     // Cada leitura do bastão traz o RFID (o chip). O brinco visual continua manual: são
     // números diferentes. Com "Salvar ao ler o bastão" ligado e o brinco já digitado,
     // ler o chip salva o animal e abre o próximo sozinho, sem tocar na tela.
-    OuvirBastao(bastao) { codigo ->
+    // no cadastro, chip já cadastrado é o caso "errado": som e vibração de já existente
+    OuvirBastao(bastao, jaCadastrado = { it in rfidsExistentes }) { codigo ->
         val dono = rfidsExistentes[codigo]
         when {
             // chip que já é de um animal da base
@@ -569,51 +570,16 @@ fun CadastroAnimaisScreen(
     }
 
     if (dialogoProtocolo) {
-        AlertDialogPadrao(
-            onDismissRequest = { if (!salvandoProtocolo) dialogoProtocolo = false },
-            title = { Text("Novo protocolo") },
-            text = {
-                CampoRotulado(
-                    valor = novoProtocolo,
-                    onChange = { novoProtocolo = it; erroNovoProtocolo = null },
-                    rotulo = "Nome do protocolo",
-                    placeholder = "Ex.: Vermifugação + vacinas",
-                    capitalizacao = KeyboardCapitalization.Sentences,
-                    isError = erroNovoProtocolo != null,
-                    ajuda = erroNovoProtocolo ?: "Só o nome por enquanto; os itens você completa no site.",
-                    imeAction = ImeAction.Done
-                )
+        NovoProtocoloDialog(
+            nomeInicial = novoProtocolo,
+            onCarregarItens = onCarregarItensSanitarios,
+            onCadastrar = onCadastrarProtocolo,
+            onCadastrado = { nomeSalvo ->
+                protocolo = nomeSalvo
+                novoProtocolo = ""
+                dialogoProtocolo = false
             },
-            confirmButton = {
-                TextButton(
-                    enabled = novoProtocolo.isNotBlank() && !salvandoProtocolo,
-                    onClick = {
-                        salvandoProtocolo = true
-                        onCadastrarProtocolo(novoProtocolo) { nomeSalvo, mensagem ->
-                            salvandoProtocolo = false
-                            if (nomeSalvo == null) {
-                                erroNovoProtocolo = mensagem
-                            } else {
-                                protocolo = nomeSalvo
-                                novoProtocolo = ""
-                                dialogoProtocolo = false
-                                if (mensagem != null) aviso = Aviso(mensagem, erro = false)
-                            }
-                        }
-                    }
-                ) {
-                    Text(
-                        text = if (salvandoProtocolo) "Salvando…" else "Salvar",
-                        color = AccentText,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { dialogoProtocolo = false },
-                    enabled = !salvandoProtocolo
-                ) { Text("Cancelar", color = TextSecondary) }
-            }
+            onFechar = { dialogoProtocolo = false }
         )
     }
 
@@ -994,7 +960,6 @@ fun CadastroAnimaisScreen(
                                 modifier = Modifier
                                     .clickable {
                                         novoProtocolo = if (protocoloInvalido) protocolo.trim() else ""
-                                        erroNovoProtocolo = null
                                         dialogoProtocolo = true
                                     }
                                     .padding(vertical = 6.dp),

@@ -123,9 +123,20 @@ fun FichaScreen(
     erroEnvio: String? = null,
     /** Veio do "deslizar para aplicar" na lista: abre a folha de aplicação ao entrar. */
     abrirAplicacaoAoEntrar: Boolean = false,
-    onAplicacaoAberta: () -> Unit = {}
+    onAplicacaoAberta: () -> Unit = {},
+    /** Veio do "Corrigir" da faixa: abre a edição já no campo do erro. */
+    corrigirAoEntrar: Boolean = false,
+    onCorrecaoAberta: () -> Unit = {},
+    /** Protocolos da base (lista no campo de protocolo da edição). */
+    protocolosExistentes: List<String> = emptyList(),
+    /** Recusa por estoque do protocolo: tira o protocolo e envia de novo. null = sem o botão. */
+    onEnviarSemProtocolo: (() -> Unit)? = null,
+    /** Botão de recarregar: ignora o cache e busca na base. null = usa [onRecarregar]. */
+    onForcarRecarga: (() -> Unit)? = null
 ) {
     var editando by remember { mutableStateOf(false) }
+    // campo em que a edição abre (null = topo)
+    var campoFoco by remember { mutableStateOf<CampoAnimal?>(null) }
     var aplicando by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(abrirAplicacaoAoEntrar) {
@@ -139,6 +150,18 @@ fun FichaScreen(
     var rfidParaVincular by remember { mutableStateOf<String?>(null) }
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
+
+    fun corrigir() {
+        rfidParaVincular = null
+        campoFoco = campoDoErro(erroEnvio)
+        editando = true
+    }
+    LaunchedEffect(corrigirAoEntrar) {
+        if (corrigirAoEntrar) {
+            corrigir()
+            onCorrecaoAberta()
+        }
+    }
 
     // Mudou o animal (bastão leu outro): busca os dados dele na base.
     LaunchedEffect(animal.id, animal.remotoId) { onRecarregar() }
@@ -154,7 +177,7 @@ fun FichaScreen(
     // - outro animal → abre a ficha dele
     // - RFID sem dono e este animal sem chip → abre a edição já preenchida (vincular)
     // - RFID sem dono e este animal já tem chip → oferece cadastrar
-    OuvirBastao(bastao) { codigo ->
+    OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
         val achado = animais.porCodigo(codigo)
         when {
             achado?.id == animal.id -> aviso = "É este animal."
@@ -182,28 +205,44 @@ fun FichaScreen(
                 status = ficha.detalhe?.status,
                 emCarencia = carenciaAte != null,
                 onVoltar = onVoltar,
-                onEditar = { rfidParaVincular = null; editando = true },
+                onEditar = { rfidParaVincular = null; campoFoco = null; editando = true },
                 bastao = bastao
             )
         }
 
         if (animal.remotoId == null) {
             item(key = "naoEnviado") {
-                Text(
-                    text = if (erroEnvio != null) {
-                        "Este animal não foi enviado para a base: $erroEnvio\n" +
-                                "Toque em Editar para corrigir, ou exclua o animal."
-                    } else {
-                        "Este animal ainda não foi enviado para a base. Ele sobe sozinho quando houver internet."
-                    },
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .background(WarningBg, RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WarningText
-                )
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = if (erroEnvio != null) {
+                            "Este animal não foi enviado para a base: $erroEnvio"
+                        } else {
+                            "Este animal ainda não foi enviado para a base. Ele sobe sozinho quando houver internet."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarningText
+                    )
+                    if (erroEnvio != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { corrigir() }) {
+                                Text("Corrigir", color = WarningText, fontWeight = FontWeight.Bold)
+                            }
+                            if (onEnviarSemProtocolo != null && animal.protocoloEntrada.isNotBlank() &&
+                                erroDeProtocolo(erroEnvio)
+                            ) {
+                                TextButton(onClick = onEnviarSemProtocolo) {
+                                    Text("Enviar sem protocolo", color = WarningText)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -249,7 +288,7 @@ fun FichaScreen(
         item(key = "resumo") { CardResumo(animal, ficha) }
 
         item(key = "sanitario") {
-            CardSanitario(ficha = ficha, onRecarregar = onRecarregar)
+            CardSanitario(ficha = ficha, onRecarregar = onForcarRecarga ?: onRecarregar)
         }
     }
 
@@ -258,7 +297,7 @@ fun FichaScreen(
             animal = animal,
             lotesExistentes = lotesExistentes,
             pastosExistentes = pastosExistentes,
-            onDismiss = { editando = false; rfidParaVincular = null },
+            onDismiss = { editando = false; rfidParaVincular = null; campoFoco = null },
             onSalvar = onSalvarEdicao,
             onExcluir = { confirmarExclusao = true },
             rfidLido = rfidParaVincular,
@@ -266,7 +305,9 @@ fun FichaScreen(
             fornecedores = fornecedores,
             onCadastrarFornecedor = onCadastrarFornecedor,
             erroEnvio = erroEnvio,
-            animais = animais
+            animais = animais,
+            protocolosExistentes = protocolosExistentes,
+            focarCampo = campoFoco
         )
     }
 
@@ -533,6 +574,8 @@ private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
             ficha.aplicacoes.isEmpty() && !ficha.carregando -> Text(
                 "Nenhuma aplicação registrada.", style = MaterialTheme.typography.bodySmall, color = TextSecondary
             )
+            // 1ª carga (nada na tela ainda): esqueleto no lugar da lista vazia
+            ficha.aplicacoes.isEmpty() -> EsqueletoLinhas(quantidade = 3)
             else -> ficha.aplicacoes.forEachIndexed { i, ap ->
                 if (i > 0) HorizontalDivider(color = Border)
                 LinhaAplicacao(ap)

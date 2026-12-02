@@ -123,7 +123,8 @@ fun Animal.paraCriarRequest(
     loteId: String?,
     pastoId: String?,
     paiId: String?,
-    maeId: String?
+    maeId: String?,
+    protocoloId: String? = null
 ): CriarAnimalRequest = CriarAnimalRequest(
     brinco = brinco.trim(),
     sexo = sexoParaApi(sexo),
@@ -140,7 +141,8 @@ fun Animal.paraCriarRequest(
     origem = origemParaApi(origem),
     dataEntrada = criadoEm.paraDataApi(),
     pesoEntrada = pesoAtual,
-    observacao = observacoes.trim().takeIf { it.isNotEmpty() }
+    observacao = observacoes.trim().takeIf { it.isNotEmpty() },
+    protocoloId = protocoloId
 )
 
 /**

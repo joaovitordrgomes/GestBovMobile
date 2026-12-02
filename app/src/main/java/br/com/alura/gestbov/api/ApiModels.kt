@@ -98,7 +98,12 @@ data class CriarAnimalRequest(
     val origem: String? = null,
     @SerializedName("data_entrada") val dataEntrada: String? = null,
     @SerializedName("peso_entrada") val pesoEntrada: Double? = null,
-    val observacao: String? = null
+    val observacao: String? = null,
+    /**
+     * Protocolo de entrada (id na base). Com ele a base aplica os produtos do protocolo e
+     * dá baixa no estoque na mesma transação; sem saldo, recusa o animal inteiro.
+     */
+    @SerializedName("protocolo_id") val protocoloId: String? = null
 )
 
 /** PATCH /animais/{id} — null = não mexe naquele campo. */
@@ -144,8 +149,18 @@ data class PastoDto(
     val ativo: Boolean? = null
 )
 
-/** POST /protocolos — só o nome (os itens do protocolo se completam no site). */
-data class ProtocoloCriarRequest(val nome: String)
+/** Um produto do estoque dentro do protocolo (dose na unidade de aplicação do produto). */
+data class ProtocoloItemRequest(
+    @SerializedName("item_id") val itemId: String,
+    val dose: Double
+)
+
+/** POST /protocolos — a base exige o nome e pelo menos um item com dose. */
+data class ProtocoloCriarRequest(
+    val nome: String,
+    val itens: List<ProtocoloItemRequest>,
+    val observacao: String? = null
+)
 
 /**
  * POST /parceiros — fornecedor só com o nome (o resto se completa no site).

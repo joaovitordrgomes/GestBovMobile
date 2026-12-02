@@ -1,6 +1,14 @@
 package br.com.alura.gestbov.ui
 
 import android.Manifest
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Build
@@ -91,16 +99,127 @@ import android.app.Activity
  * rememberUpdatedState: o callback mais novo é usado sem reiniciar a coleta
  * (senão cada recomposição recriaria o collect e poderia perder leitura).
  */
+/**
+ * false na tela que está SAINDO durante a animação de troca: por ~150 ms as duas telas
+ * existem juntas, e sem isso uma leitura nesse instante era tratada pelas duas
+ * (ex.: abria a ficha e o diálogo de cadastro ao mesmo tempo). O MainActivity fornece.
+ */
+val LocalTelaAtiva = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
-fun OuvirBastao(bastao: BastaoBluetooth?, aoLer: (String) -> Unit) {
+fun OuvirBastao(
+    bastao: BastaoBluetooth?,
+    /**
+     * Diz se o código lido já é de um animal (true) ou é novo (false). Com ele, cada caso
+     * tem som e vibração próprios: o peão sabe o resultado sem olhar a tela.
+     * null = só a vibração curta de sempre (telas que têm feedback próprio, como o manejo).
+     */
+    jaCadastrado: ((String) -> Boolean)? = null,
+    aoLer: (String) -> Unit
+) {
     if (bastao == null) return
     val callback by rememberUpdatedState(aoLer)
+    val classificar by rememberUpdatedState(jaCadastrado)
+    val ativa by rememberUpdatedState(LocalTelaAtiva.current)
     val haptico = LocalHapticFeedback.current
+    val feedback = rememberFeedbackLeitura()
     LaunchedEffect(bastao) {
         bastao.leituras.collect { codigo ->
-            haptico.performHapticFeedback(HapticFeedbackType.LongPress) // peão sente que leu
+            if (!ativa) return@collect // tela saindo: a leitura é da tela que está entrando
+            when (classificar?.invoke(codigo)) {
+                true -> feedback.cadastrado()
+                false -> feedback.novo()
+                null -> haptico.performHapticFeedback(HapticFeedbackType.LongPress) // peão sente que leu
+            }
             callback(codigo)
         }
+    }
+}
+
+/**
+ * Som + vibração da leitura do bastão:
+ *  - já cadastrado: 1 bipe agudo curto + 1 vibração;
+ *  - brinco novo:   2 bipes + 2 vibrações (chama atenção: é animal sem cadastro).
+ * Vibra pela View (performHapticFeedback): não precisa da permissão VIBRATE.
+ */
+class FeedbackLeitura internal constructor(
+    private val tom: ToneGenerator?,
+    private val vibrar: () -> Unit,
+    private val repetir: (suspend () -> Unit) -> Unit
+) {
+    fun cadastrado() {
+        runCatching { tom?.startTone(ToneGenerator.TONE_PROP_ACK, 150) }
+        vibrar()
+    }
+
+    fun novo() {
+        runCatching { tom?.startTone(ToneGenerator.TONE_PROP_BEEP2, 350) }
+        vibrar()
+        repetir {
+            delay(180)
+            vibrar()
+        }
+    }
+}
+
+@Composable
+fun rememberFeedbackLeitura(): FeedbackLeitura {
+    val view = LocalView.current
+    val escopo = rememberCoroutineScope()
+    val tom = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
+    }
+    DisposableEffect(tom) { onDispose { tom?.release() } }
+    return remember(view, tom) {
+        FeedbackLeitura(
+            tom = tom,
+            vibrar = {
+                // FLAG_IGNORE_VIEW_SETTING: vibra mesmo se a View desligou o háptico
+                @Suppress("DEPRECATION")
+                view.performHapticFeedback(
+                    HapticFeedbackConstants.LONG_PRESS,
+                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                )
+            },
+            repetir = { bloco -> escopo.launch { bloco() } }
+        )
+    }
+}
+
+/**
+ * Bastão em qualquer tela que não usa a leitura para outra coisa: leu um animal, abre a
+ * ficha; leu um chip sem dono, oferece cadastrar. (Telas de cadastro e manejo têm a sua.)
+ */
+@Composable
+fun LeituraAbreFicha(
+    bastao: BastaoBluetooth?,
+    animais: List<br.com.alura.gestbov.data.Animal>,
+    onAbrirFicha: (br.com.alura.gestbov.data.Animal) -> Unit,
+    onCadastrarComRfid: (String) -> Unit
+) {
+    var naoEncontrado by remember { mutableStateOf<String?>(null) }
+    OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
+        val achado = animais.porCodigo(codigo)
+        if (achado != null) onAbrirFicha(achado) else naoEncontrado = codigo
+    }
+    naoEncontrado?.let { codigo ->
+        AlertDialogPadrao(
+            onDismissRequest = { naoEncontrado = null },
+            title = { Text("Brinco não cadastrado") },
+            text = { Text("Nenhum animal tem o RFID $codigo.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { naoEncontrado = null; onCadastrarComRfid(codigo) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cadastrar animal") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { naoEncontrado = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Fechar") }
+            }
+        )
     }
 }
 

@@ -44,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -258,7 +260,9 @@ fun CampoRotulado(
     singleLine: Boolean = true,
     minLines: Int = 1,
     isError: Boolean = false,
-    ajuda: String? = null
+    ajuda: String? = null,
+    /** Para abrir a tela já com o cursor neste campo (ex.: "Corrigir" de um erro). */
+    focusRequester: FocusRequester? = null
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -269,7 +273,7 @@ fun CampoRotulado(
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
             textStyle = MaterialTheme.typography.campo,
             placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
             singleLine = singleLine,
@@ -310,7 +314,8 @@ fun CampoData(
     isError: Boolean = false,
     ajuda: String? = null,
     imeAction: ImeAction = ImeAction.Next,
-    comPicker: Boolean = true
+    comPicker: Boolean = true,
+    focusRequester: FocusRequester? = null
 ) {
     var mostrarPicker by remember { mutableStateOf(false) }
 
@@ -341,7 +346,7 @@ fun CampoData(
                 campo = TextFieldValue(formatado, TextRange(posicao))
                 if (formatado != valor) onChange(formatado)
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
             textStyle = MaterialTheme.typography.campo,
             placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
             singleLine = true,
@@ -509,7 +514,9 @@ fun SelecaoDropdown(
     capitalizacao: KeyboardCapitalization = KeyboardCapitalization.Words,
     imeAction: ImeAction = ImeAction.Next,
     limparLabel: String? = null,
-    ajuda: String? = null
+    ajuda: String? = null,
+    isError: Boolean = false,
+    focusRequester: FocusRequester? = null
 ) {
     var expandido by remember { mutableStateOf(false) }
 
@@ -523,10 +530,11 @@ fun SelecaoDropdown(
             OutlinedTextField(
                 value = valor,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
                 textStyle = MaterialTheme.typography.campo,
                 placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
                 singleLine = true,
+                isError = isError,
                 shape = RoundedCornerShape(14.dp),
                 trailingIcon = {
                     IconButton(onClick = { expandido = !expandido }) {
@@ -594,11 +602,15 @@ fun SelecaoDropdown(
             Text(
                 text = ajuda,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = if (isError) MaterialTheme.colorScheme.error else TextSecondary
             )
         }
     }
 }
+
+/** Liga o [FocusRequester] ao campo só quando foi passado um. */
+private fun Modifier.comFoco(focusRequester: FocusRequester?): Modifier =
+    if (focusRequester != null) this.focusRequester(focusRequester) else this
 
 /** Campo fixo (não editável), no mesmo estilo dos demais — ex.: "Data de entrada". */
 @Composable

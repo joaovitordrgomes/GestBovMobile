@@ -85,7 +85,11 @@ private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
 fun HistoricoScreen(
     eventos: List<Evento>,
     onVoltar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** true enquanto o histórico desce da base: com a lista vazia mostra o esqueleto. */
+    carregando: Boolean = false,
+    /** Agrupamento por mês já calculado no ViewModel (null = calcula aqui, como antes). */
+    porMesCache: List<MesHistorico>? = null
 ) {
     var filtro by rememberSaveable { mutableStateOf(FiltroHistorico.TODOS) }
 
@@ -93,16 +97,14 @@ fun HistoricoScreen(
         eventos.filter { filtro.tipo == null || it.tipo == filtro.tipo }
     }
 
-    // um bloco por mês (a lista já vem do mais novo para o mais antigo)
-    val porMes = remember(filtrados) {
-        val chave = SimpleDateFormat("yyyy-MM", PT_BR)
-        val nome = SimpleDateFormat("MMMM 'de' yyyy", PT_BR)
-        filtrados.groupBy { chave.format(Date(it.dataHora)) }
-            .map { (k, lista) ->
-                val titulo = nome.format(Date(lista.first().dataHora))
-                    .replaceFirstChar { it.uppercase() }
-                Triple(k, titulo, lista)
-            }
+    // um bloco por mês (a lista já vem do mais novo para o mais antigo). Com o cache, o
+    // filtro só separa os eventos de cada mês: nenhuma data é formatada ao abrir a tela.
+    val porMes = remember(filtrados, porMesCache, filtro) {
+        val meses = porMesCache ?: agruparPorMes(filtrados)
+        meses.mapNotNull { m ->
+            val lista = if (filtro.tipo == null) m.eventos else m.eventos.filter { it.tipo == filtro.tipo }
+            if (lista.isEmpty()) null else Triple(m.chave, m.titulo, lista)
+        }
     }
 
     Scaffold(
@@ -141,7 +143,10 @@ fun HistoricoScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (filtrados.isEmpty()) {
-                    item(key = "vazio") { HistoricoVazio(temRegistros = eventos.isNotEmpty()) }
+                    item(key = "vazio") {
+                        if (eventos.isEmpty() && carregando) EsqueletoCartoes()
+                        else HistoricoVazio(temRegistros = eventos.isNotEmpty())
+                    }
                 }
 
                 porMes.forEach { (chave, titulo, lista) ->
@@ -274,4 +279,21 @@ private fun HistoricoVazio(temRegistros: Boolean) {
             )
         }
     }
+}
+
+/** Um mês do histórico: chave "yyyy-MM", título "Dezembro de 2026" e os eventos dele. */
+data class MesHistorico(val chave: String, val titulo: String, val eventos: List<Evento>)
+
+/** Agrupa por mês (a lista já vem do mais novo para o mais antigo). Pesado: roda fora da tela. */
+fun agruparPorMes(eventos: List<Evento>): List<MesHistorico> {
+    val chave = SimpleDateFormat("yyyy-MM", PT_BR)
+    val nome = SimpleDateFormat("MMMM 'de' yyyy", PT_BR)
+    return eventos.groupBy { chave.format(Date(it.dataHora)) }
+        .map { (k, lista) ->
+            MesHistorico(
+                chave = k,
+                titulo = nome.format(Date(lista.first().dataHora)).replaceFirstChar { it.uppercase() },
+                eventos = lista
+            )
+        }
 }

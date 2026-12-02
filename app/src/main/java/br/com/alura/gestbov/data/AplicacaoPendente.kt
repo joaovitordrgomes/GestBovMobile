@@ -55,6 +55,10 @@ interface AplicacaoPendenteDao {
     @Query("DELETE FROM aplicacoes_pendentes WHERE id = :id")
     suspend fun excluir(id: Long)
 
+    /** Animal excluído: o que estava na fila para ele sai junto. */
+    @Query("DELETE FROM aplicacoes_pendentes WHERE animalId = :animalId")
+    suspend fun excluirDoAnimal(animalId: Long)
+
     @Query("UPDATE aplicacoes_pendentes SET talvezEnviada = 1 WHERE id = :id")
     suspend fun marcarTalvezEnviada(id: Long)
 

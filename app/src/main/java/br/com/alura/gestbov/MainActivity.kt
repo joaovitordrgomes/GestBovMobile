@@ -5,6 +5,15 @@ import br.com.alura.gestbov.ui.AlertDialogPadrao
 import br.com.alura.gestbov.api.UsuarioDto
 
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.slideOutHorizontally
+import br.com.alura.gestbov.ui.LeituraAbreFicha
+import br.com.alura.gestbov.ui.LocalTelaAtiva
+import androidx.compose.runtime.CompositionLocalProvider
+import br.com.alura.gestbov.ui.calcularResumoDia
+import br.com.alura.gestbov.ui.compartilharNoWhatsApp
+import br.com.alura.gestbov.ui.textoWhatsApp
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -120,6 +129,14 @@ import br.com.alura.gestbov.ui.theme.TextSecondary
 
 private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, HISTORICO }
 
+/** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
+private val Tela.nivel: Int
+    get() = when (this) {
+        Tela.INICIAL -> 0
+        Tela.ANIMAIS, Tela.MANEJO, Tela.HISTORICO -> 1
+        Tela.CADASTRO, Tela.FICHA -> 2
+    }
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: GestBovViewModel by viewModels()
@@ -139,6 +156,14 @@ class MainActivity : ComponentActivity() {
                 val listasCadastro by viewModel.listasCadastro.collectAsState()
                 val errosAnimais by viewModel.errosAnimais.collectAsState()
                 val carencias by viewModel.carencias.collectAsState()
+                // já calculados no ViewModel (fora da thread da tela): a tela só lê
+                val resumoRebanho by viewModel.resumoRebanho.collectAsState()
+                val resumoDia by viewModel.resumoDia.collectAsState()
+                val ultimaPesagem by viewModel.ultimaPesagem.collectAsState()
+                val indiceRebanho by viewModel.indiceRebanho.collectAsState()
+                val nomesLotes by viewModel.nomesLotes.collectAsState()
+                val nomesPastos by viewModel.nomesPastos.collectAsState()
+                val historicoPorMes by viewModel.historicoPorMes.collectAsState()
 
                 // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
                 // terminar a inicialização antes de mostrar login ou tela principal.
@@ -158,6 +183,19 @@ class MainActivity : ComponentActivity() {
                 // de onde a ficha foi aberta (o voltar leva para lá) e se deve abrir já na aplicação
                 var origemFicha by rememberSaveable { mutableStateOf(Tela.ANIMAIS) }
                 var fichaAbrirAplicacao by rememberSaveable { mutableStateOf(false) }
+                // "Corrigir" da faixa: a ficha abre já na edição, no campo do erro
+                var fichaCorrigir by rememberSaveable { mutableStateOf(false) }
+                var confirmarFecharApp by rememberSaveable { mutableStateOf(false) }
+                // seletor de arquivo do "Restaurar backup" (em Aparência e uso)
+                val escolherBackup = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.restaurarBackup(uri) { mensagem ->
+                            android.widget.Toast.makeText(ctx, mensagem, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
                 var aparenciaAberta by rememberSaveable { mutableStateOf(false) }
                 val ultimaSincronizacao by viewModel.ultimaSincronizacao.collectAsState()
                 val ficha by viewModel.ficha.collectAsState()
@@ -226,21 +264,28 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .background(Background),
                                 transitionSpec = {
-                                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
-                                            fadeOut(tween(140))
+                                    // indo para dentro (lista -> ficha) entra pela direita;
+                                    // voltando, entra pela esquerda: o campeiro sente a direção
+                                    val avancando = targetState.nivel >= initialState.nivel
+                                    val lado = if (avancando) 1 else -1
+                                    // curto: durante a animação as DUAS telas ficam montadas e
+                                    // desenhadas; quanto menos dura, menos trabalho dobrado
+                                    (fadeIn(tween(150)) + slideInHorizontally(tween(150)) { lado * it / 12 }) togetherWith
+                                            fadeOut(tween(90))
                                 },
                                 label = "tela"
-                            ) { telaAlvo -> when (telaAlvo) {
+                            ) { telaAlvo ->
+                              // só a tela de destino trata leitura do bastão
+                              CompositionLocalProvider(LocalTelaAtiva provides (telaAlvo == tela)) {
+                              when (telaAlvo) {
                                 Tela.INICIAL -> {
-                                    val eventosInicio by viewModel.eventos.collectAsState()
-                                    val resumo = remember(animais, carencias, eventosInicio) {
-                                        calcularResumo(animais, carencias, eventosInicio)
-                                    }
+                                    // voltar aqui fecha o app: com coisa só no celular, avisa antes
+                                    BackHandler(enabled = pendentes > 0) { confirmarFecharApp = true }
                                     TelaInicialScreen(
                                         nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
                                             ?: usuario.email.substringBefore('@'))
                                             .substringBefore(' '),
-                                        resumo = resumo,
+                                        resumo = resumoRebanho,
                                         onAbrirAnimais = { tela = Tela.ANIMAIS },
                                         onAbrirManejo = { tela = Tela.MANEJO },
                                         onAbrirHistorico = { tela = Tela.HISTORICO },
@@ -257,13 +302,63 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
                                         onAbrirAparencia = { aparenciaAberta = true },
+                                        resumoDia = resumoDia,
+                                        onCompartilharResumo = {
+                                            compartilharNoWhatsApp(
+                                                ctx,
+                                                resumoDia.textoWhatsApp(
+                                                    fazenda = usuario.fazenda?.nome,
+                                                    usuario = usuario.name?.trim()?.takeIf { it.isNotEmpty() }
+                                                        ?: usuario.email
+                                                )
+                                            )
+                                        },
                                         onSair = {
                                             // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
                                             if (pendentes > 0) confirmarSaida = true else viewModel.logout()
                                         }
                                     )
                                     if (aparenciaAberta) {
-                                        AparenciaDialog(onFechar = { aparenciaAberta = false })
+                                        AparenciaDialog(
+                                            onFechar = { aparenciaAberta = false },
+                                            onRestaurarBackup = {
+                                                aparenciaAberta = false
+                                                escolherBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                                            }
+                                        )
+                                    }
+                                    if (confirmarFecharApp) {
+                                        AlertDialogPadrao(
+                                            onDismissRequest = { confirmarFecharApp = false },
+                                            title = { Text("Fechar com dados não enviados?") },
+                                            text = {
+                                                Text(
+                                                    (if (pendentes == 1) "1 registro ainda está só neste celular. "
+                                                    else "$pendentes registros ainda estão só neste celular. ") +
+                                                            "Eles ficam guardados (e no backup em Downloads/GestBov), " +
+                                                            "mas só sobem para a base com o app aberto e internet." +
+                                                            (if (online) "" else "\n\nAgora você está sem internet.")
+                                                )
+                                            },
+                                            confirmButton = {
+                                                if (online) {
+                                                    TextButton(onClick = {
+                                                        confirmarFecharApp = false
+                                                        viewModel.sincronizar()
+                                                    }) { Text("Enviar agora", color = AccentText) }
+                                                } else {
+                                                    TextButton(onClick = { confirmarFecharApp = false }) {
+                                                        Text("Continuar no app", color = AccentText)
+                                                    }
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = {
+                                                    confirmarFecharApp = false
+                                                    this@MainActivity.finish()
+                                                }) { Text("Fechar mesmo assim", color = TextSecondary) }
+                                            }
+                                        )
                                     }
                                     if (confirmarSaida) {
                                         AlertDialogPadrao(
@@ -303,8 +398,8 @@ class MainActivity : ComponentActivity() {
                                     // Não sai no meio do envio (a aplicação segue no ViewModel, mas
                                     // o resultado precisa ser visto)
                                     BackHandler { if (!lote.aplicando) tela = Tela.INICIAL }
-                                    // Ao abrir: puxa o rebanho para ter os animais atualizados
-                                    LaunchedEffect(Unit) { viewModel.sincronizar() }
+                                    // Ao abrir: puxa o rebanho (pula se sincronizou há menos de 2 min)
+                                    LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
                                     AplicacaoManejoScreen(
                                         animais = animais,
                                         bastao = viewModel.bastao,
@@ -326,25 +421,33 @@ class MainActivity : ComponentActivity() {
 
                                 Tela.HISTORICO -> {
                                     BackHandler { tela = Tela.INICIAL }
+                                    // bastão aqui também abre a ficha (antes a leitura era descartada)
+                                    LeituraAbreFicha(
+                                        bastao = viewModel.bastao,
+                                        animais = animais,
+                                        onAbrirFicha = {
+                                            fichaId = it.id
+                                            origemFicha = Tela.HISTORICO
+                                            fichaAbrirAplicacao = false
+                                            tela = Tela.FICHA
+                                        },
+                                        onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO }
+                                    )
                                     val eventos by viewModel.eventos.collectAsState()
+                                    val carregandoHistorico by viewModel.carregandoHistorico.collectAsState()
                                     HistoricoScreen(
                                         eventos = eventos,
-                                        onVoltar = { tela = Tela.INICIAL }
+                                        onVoltar = { tela = Tela.INICIAL },
+                                        carregando = carregandoHistorico || enviando,
+                                        porMesCache = historicoPorMes
                                     )
                                 }
 
                                 Tela.ANIMAIS -> {
                                     BackHandler { tela = Tela.INICIAL }
-                                    // Ao abrir a lista: puxa o rebanho da fazenda no banco.
-                                    LaunchedEffect(Unit) { viewModel.sincronizar() }
-                                    // última pesagem de cada animal (do histórico), para o filtro "sem pesagem recente"
-                                    val eventosAnimais by viewModel.eventos.collectAsState()
-                                    val ultimaPesagem = remember(eventosAnimais) {
-                                        eventosAnimais
-                                            .filter { it.tipo == TipoEvento.PESAGEM }
-                                            .groupBy { it.brinco.trim().lowercase() }
-                                            .mapValues { (_, lista) -> lista.maxOf { it.dataHora } }
-                                    }
+                                    // Ao abrir a lista: puxa o rebanho (pula se sincronizou há menos de 2 min)
+                                    LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
+                                    // ultimaPesagem (filtro "sem pesagem recente") já vem pronta do ViewModel
                                     AnimaisScreen(
                                         animais = animais,
                                         onVoltar = { tela = Tela.INICIAL },
@@ -387,14 +490,13 @@ class MainActivity : ComponentActivity() {
                                             ficha = ficha.takeIf { it.animalId == animal.id }
                                                 ?: FichaSanitaria(animalId = animal.id, carregando = true),
                                             animais = animais,
-                                            lotesExistentes = (listasCadastro.lotes + animais.map { it.lote })
-                                                .nomesUnicos(),
-                                            pastosExistentes = (listasCadastro.pastos + animais.map { it.pasto })
-                                                .nomesUnicos(),
+                                            lotesExistentes = nomesLotes,
+                                            pastosExistentes = nomesPastos,
                                             onVoltar = { tela = origemFicha },
                                             abrirAplicacaoAoEntrar = fichaAbrirAplicacao,
                                             onAplicacaoAberta = { fichaAbrirAplicacao = false },
                                             onRecarregar = { viewModel.carregarFicha(animal) },
+                                            onForcarRecarga = { viewModel.carregarFicha(animal, forcar = true) },
                                             onSalvarEdicao = viewModel::salvarEdicao,
                                             onExcluir = viewModel::excluirAnimal,
                                             podeExcluir = usuario.podeExcluirAnimais(),
@@ -407,7 +509,11 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onAbrirOutro = { fichaId = it.id },
                                             onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
-                                            bastao = viewModel.bastao
+                                            bastao = viewModel.bastao,
+                                            corrigirAoEntrar = fichaCorrigir,
+                                            onCorrecaoAberta = { fichaCorrigir = false },
+                                            protocolosExistentes = listasCadastro.protocolos,
+                                            onEnviarSemProtocolo = { viewModel.enviarSemProtocolo(animal.id) }
                                         )
                                     }
                                 }
@@ -417,34 +523,25 @@ class MainActivity : ComponentActivity() {
                                     // lotes, pastos e protocolos da base (e o que ficou guardado no aparelho)
                                     LaunchedEffect(Unit) { viewModel.atualizarListasCadastro() }
                                     CadastroAnimaisScreen(
-                                        brincosExistentes = animais.map { it.brinco }.toSet(),
-                                        lotesExistentes = (listasCadastro.lotes + animais.map { it.lote })
-                                            .nomesUnicos(),
-                                        pastosExistentes = (listasCadastro.pastos + animais.map { it.pasto })
-                                            .nomesUnicos(),
+                                        brincosExistentes = indiceRebanho.brincos,
+                                        lotesExistentes = nomesLotes,
+                                        pastosExistentes = nomesPastos,
                                         protocolosExistentes = listasCadastro.protocolos,
                                         avisoProtocolos = listasCadastro.erroProtocolos,
+                                        onCarregarItensSanitarios = viewModel::carregarItensSanitarios,
                                         onCadastrarProtocolo = viewModel::cadastrarProtocolo,
                                         onVoltar = { tela = Tela.ANIMAIS },
                                         onSalvar = viewModel::cadastrarAnimais,
-                                        femeasExistentes = animais
-                                            .filter { it.sexo == Sexo.FEMEA }
-                                            .map { it.brinco }
-                                            .toSet(),
-                                        machosExistentes = animais
-                                            .filter { it.sexo == Sexo.MACHO }
-                                            .map { it.brinco }
-                                            .toSet(),
-                                        rfidsExistentes = animais
-                                            .filter { !it.rfid.isNullOrBlank() }
-                                            .associate { it.rfid!!.trim() to it.brinco },
+                                        femeasExistentes = indiceRebanho.femeas,
+                                        machosExistentes = indiceRebanho.machos,
+                                        rfidsExistentes = indiceRebanho.rfids,
                                         bastao = viewModel.bastao,
                                         rfidInicial = rfidNovo,
                                         fornecedores = fornecedores,
                                         onCadastrarFornecedor = viewModel::cadastrarFornecedor
                                     )
                                 }
-                            } }
+                              } } } // when, CompositionLocalProvider, AnimatedContent
                         }
                     } // Box
                     if (mostrarFaixa) {
@@ -457,7 +554,19 @@ class MainActivity : ComponentActivity() {
                             enviando = enviando,
                             onFechar = { faixaFechada = chaveFaixa },
                             animaisComErro = qtdComErro,
-                            onExcluirComErro = { confirmarExcluirErros = true }
+                            onExcluirComErro = { confirmarExcluirErros = true },
+                            // cadastro e manejo têm trabalho em andamento na tela: não tira o usuário de lá
+                            onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO) null else {
+                                {
+                                    errosAnimais.keys.firstOrNull()?.let { id ->
+                                        if (tela != Tela.FICHA) origemFicha = tela
+                                        fichaId = id
+                                        fichaAbrirAplicacao = false
+                                        fichaCorrigir = true
+                                        tela = Tela.FICHA
+                                    }
+                                }
+                            }
                         )
                     }
                     if (confirmarExcluirErros && qtdComErro > 0) {

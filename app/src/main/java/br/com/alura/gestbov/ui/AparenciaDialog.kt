@@ -39,7 +39,11 @@ import br.com.alura.gestbov.ui.theme.TextSecondary
  * automático ao ler o bastão. Tudo vale na hora e fica guardado no celular.
  */
 @Composable
-fun AparenciaDialog(onFechar: () -> Unit) {
+fun AparenciaDialog(
+    onFechar: () -> Unit,
+    /** Abre o seletor de arquivo para trazer de volta um backup de pendentes. null = sem o botão. */
+    onRestaurarBackup: (() -> Unit)? = null
+) {
     AlertDialogPadrao(
         onDismissRequest = onFechar,
         title = { Text("Aparência e uso", style = MaterialTheme.typography.headlineSmall) },
@@ -74,6 +78,28 @@ fun AparenciaDialog(onFechar: () -> Unit) {
                     marcado = Aparencia.salvarAoLerBastao,
                     onMudar = Aparencia::definirSalvarAoLerBastao
                 )
+
+                if (onRestaurarBackup != null) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = Border
+                    )
+                    Text(
+                        text = "Backup dos pendentes",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "O que ainda não subiu fica copiado em Downloads/GestBov. " +
+                                "Reinstalou o app? Restaure o arquivo para não perder nada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    TextButton(
+                        onClick = onRestaurarBackup,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Restaurar backup", color = AccentText) }
+                }
             }
         },
         confirmButton = {

@@ -142,12 +142,15 @@ fun TelaInicialScreen(
     animais: List<Animal> = emptyList(),
     onAbrirFicha: (Animal) -> Unit = {},
     onCadastrarComRfid: (String) -> Unit = {},
-    onAbrirAparencia: () -> Unit = {}
+    onAbrirAparencia: () -> Unit = {},
+    /** Resumo do dia (cadastrados, pendentes, erros) e o envio dele por WhatsApp. */
+    resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
+    onCompartilharResumo: () -> Unit = {}
 ) {
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
 
     // Tela inicial = "Ler brinco": passou o bastão, abre a ficha. Sem dono, oferece cadastrar.
-    OuvirBastao(bastao) { codigo ->
+    OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
         val achado = animais.porCodigo(codigo)
         if (achado != null) onAbrirFicha(achado) else rfidNaoEncontrado = codigo
     }
@@ -169,6 +172,8 @@ fun TelaInicialScreen(
             online = online,
             ultimaSincronizacao = ultimaSincronizacao,
             bastao = bastao,
+            resumoDia = resumoDia,
+            onCompartilharResumo = onCompartilharResumo,
             modifier = Modifier.weight(1f)
         )
     }
@@ -280,7 +285,9 @@ fun Conteudo(
     pendentes: Int = 0,
     online: Boolean = true,
     ultimaSincronizacao: Long? = null,
-    bastao: BastaoBluetooth? = null
+    bastao: BastaoBluetooth? = null,
+    resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
+    onCompartilharResumo: () -> Unit = {}
 ) {
 
     val cards = remember {
@@ -348,7 +355,9 @@ fun Conteudo(
                 bastao = bastao,
                 pendentes = pendentes,
                 online = online,
-                ultimaSincronizacao = ultimaSincronizacao
+                ultimaSincronizacao = ultimaSincronizacao,
+                resumoDia = resumoDia,
+                onCompartilharResumo = onCompartilharResumo
             )
         }
 
@@ -422,7 +431,9 @@ private fun AtalhosCampo(
     bastao: BastaoBluetooth?,
     pendentes: Int,
     online: Boolean,
-    ultimaSincronizacao: Long?
+    ultimaSincronizacao: Long?,
+    resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
+    onCompartilharResumo: () -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (bastao != null && bastao.disponivel) {
@@ -434,6 +445,14 @@ private fun AtalhosCampo(
             online = online,
             ultimaSincronizacao = ultimaSincronizacao
         )
+
+        // fica no mesmo item da lista: os cards arrastáveis contam a posição a partir daqui
+        if (resumoDia != null && !resumoDia.vazio) {
+            br.com.alura.gestbov.ui.CardResumoDia(
+                resumo = resumoDia,
+                onCompartilhar = onCompartilharResumo
+            )
+        }
     }
 }
 

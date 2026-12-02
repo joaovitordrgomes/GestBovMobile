@@ -46,7 +46,9 @@ fun FaixaConexao(
     /** Quantos animais a base recusou (presos no celular com erro). */
     animaisComErro: Int = 0,
     /** Pede para descartar esses animais do celular. null = sem o botão. */
-    onExcluirComErro: (() -> Unit)? = null
+    onExcluirComErro: (() -> Unit)? = null,
+    /** Abre a edição do animal recusado já no campo do problema. null = sem o botão. */
+    onCorrigir: (() -> Unit)? = null
 ) {
     val pendentes = pendentesAnimais + pendentesAplicacoes
     val partes = listOfNotNull(
@@ -104,25 +106,40 @@ fun FaixaConexao(
                 }
             }
         }
+        val temBotoes = animaisComErro > 0 && (onExcluirComErro != null || onCorrigir != null)
         if (erro != null && pendentes > 0) {
             Text(
-                text = erro + " Toque no animal na lista para corrigir ou excluir.",
-                modifier = Modifier.padding(start = 46.dp, end = 16.dp, bottom = if (animaisComErro > 0 && onExcluirComErro != null) 0.dp else 8.dp),
+                text = if (onCorrigir != null) erro else erro + " Toque no animal na lista para corrigir ou excluir.",
+                modifier = Modifier.padding(start = 46.dp, end = 16.dp, bottom = if (temBotoes) 0.dp else 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = WarningText
             )
         }
-        if (animaisComErro > 0 && onExcluirComErro != null) {
-            TextButton(
-                onClick = onExcluirComErro,
-                modifier = Modifier.padding(start = 38.dp, bottom = 2.dp)
+        if (temBotoes) {
+            Row(
+                modifier = Modifier.padding(start = 38.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    if (animaisComErro == 1) "Excluir este animal do celular"
-                    else "Excluir os $animaisComErro animais com erro",
-                    color = WarningText,
-                    style = MaterialTheme.typography.labelLarge
-                )
+                if (onCorrigir != null) {
+                    TextButton(onClick = onCorrigir) {
+                        Text(
+                            "Corrigir",
+                            color = WarningText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (onExcluirComErro != null) {
+                    TextButton(onClick = onExcluirComErro) {
+                        Text(
+                            if (animaisComErro == 1) "Excluir do celular"
+                            else "Excluir os $animaisComErro",
+                            color = WarningText,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
     }
