@@ -57,6 +57,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -199,6 +201,9 @@ fun CadastroAnimaisScreen(
 
     // Confirmação de que gravou: vibração curta + check grande (o campeiro nem precisa olhar a tela)
     val haptico = LocalHapticFeedback.current
+    // tocar fora de um campo fecha o teclado (sem precisar da setinha de baixo)
+    val focoGeral = androidx.compose.ui.platform.LocalFocusManager.current
+    val tecladoGeral = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var checkContagem by remember { mutableStateOf(0) }
     var checkVisivel by remember { mutableStateOf(false) }
     LaunchedEffect(checkContagem) {
@@ -632,7 +637,13 @@ fun CadastroAnimaisScreen(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            focoGeral.clearFocus()
+                            tecladoGeral?.hide()
+                        }
+                    },
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(30.dp)
             ) {

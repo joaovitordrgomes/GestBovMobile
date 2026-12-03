@@ -21,6 +21,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -44,8 +51,15 @@ fun AparenciaDialog(
     /** Abre o seletor de arquivo para trazer de volta um backup de pendentes. null = sem o botão. */
     onRestaurarBackup: (() -> Unit)? = null
 ) {
+    // O tamanho da letra só vale ao fechar: mudar a escala com a janela aberta refaz o
+    // app inteiro por baixo e o diálogo "pisca". Aqui só o texto de exemplo muda.
+    var escolhida by remember { mutableFloatStateOf(Aparencia.escalaFonte) }
+    val fechar = {
+        if (escolhida != Aparencia.escalaFonte) Aparencia.definirEscalaFonte(escolhida)
+        onFechar()
+    }
     AlertDialogPadrao(
-        onDismissRequest = onFechar,
+        onDismissRequest = fechar,
         title = { Text("Aparência e uso", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
@@ -57,9 +71,27 @@ fun AparenciaDialog(
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary
                 )
-                OpcaoFonte("Normal", Aparencia.FONTE_NORMAL)
-                OpcaoFonte("Grande", Aparencia.FONTE_GRANDE)
-                OpcaoFonte("Muito grande", Aparencia.FONTE_MUITO_GRANDE)
+                OpcaoFonte("Normal", Aparencia.FONTE_NORMAL, escolhida) { escolhida = it }
+                OpcaoFonte("Grande", Aparencia.FONTE_GRANDE, escolhida) { escolhida = it }
+                OpcaoFonte("Muito grande", Aparencia.FONTE_MUITO_GRANDE, escolhida) { escolhida = it }
+
+                // exemplo no tamanho escolhido (o resto do diálogo não muda de tamanho)
+                val dens = LocalDensity.current
+                val densExemplo = Density(
+                    density = dens.density,
+                    fontScale = dens.fontScale / Aparencia.escalaFonte * escolhida
+                )
+                CompositionLocalProvider(LocalDensity provides densExemplo) {
+                    Text(
+                        text = "Assim fica o texto do app.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .heightIn(min = 40.dp)
+                    )
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -104,7 +136,7 @@ fun AparenciaDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = onFechar,
+                onClick = fechar,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) { Text("Pronto", color = AccentText) }
         }
@@ -112,15 +144,15 @@ fun AparenciaDialog(
 }
 
 @Composable
-private fun OpcaoFonte(rotulo: String, escala: Float) {
-    val selecionado = Aparencia.escalaFonte == escala
+private fun OpcaoFonte(rotulo: String, escala: Float, escolhida: Float, aoEscolher: (Float) -> Unit) {
+    val selecionado = escolhida == escala
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .selectable(
                 selected = selecionado,
-                onClick = { Aparencia.definirEscalaFonte(escala) },
+                onClick = { aoEscolher(escala) },
                 role = Role.RadioButton
             ),
         verticalAlignment = Alignment.CenterVertically

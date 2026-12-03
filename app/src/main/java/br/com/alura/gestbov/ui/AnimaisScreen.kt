@@ -8,6 +8,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.alpha
@@ -163,6 +165,9 @@ fun AnimaisScreen(
     var soSemPesagem by rememberSaveable { mutableStateOf(false) }
     var soNaoEnviados by rememberSaveable { mutableStateOf(false) }
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
+    // filtros recolhidos por padrão: sobra espaço para a lista
+    var filtrosAbertos by rememberSaveable { mutableStateOf(false) }
+    val focoGeral = androidx.compose.ui.platform.LocalFocusManager.current
 
     // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
     // (Vincular RFID a um animal sem chip é feito na ficha dele.)
@@ -285,32 +290,26 @@ fun AnimaisScreen(
         containerColor = Background,
         floatingActionButton = {
             // botão largo, no canto onde o polegar alcança, legível de longe
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = onCadastrar,
                 containerColor = PrimaryGreen,
                 contentColor = OnBrand,
                 shape = RoundedCornerShape(20.dp),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Cadastrar animal",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                },
-                modifier = Modifier.heightIn(min = 64.dp)
-            )
+                modifier = Modifier.size(64.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "Cadastrar animal",
+                    modifier = Modifier.size(30.dp)
+                )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .pointerInput(Unit) { detectTapGestures { focoGeral.clearFocus() } }
         ) {
             // ------------------------------------------------------------ cabeçalho
             Row(
@@ -354,14 +353,14 @@ fun AnimaisScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 5.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Surface),
                     border = BorderStroke(1.dp, Border)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         OutlinedTextField(
                             value = busca,
@@ -398,6 +397,33 @@ fun AnimaisScreen(
                             colors = gestbovFieldColors()
                         )
 
+                        val qtdFiltrosAtivos = listOf(
+                            filtro != FiltroSexo.TODOS, filtroCategoria.isNotEmpty(),
+                            filtroPasto.isNotEmpty(), loteSelecionado.isNotEmpty(),
+                            soEmCarencia, soSemPesagem, soNaoEnviados
+                        ).count { it }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { filtrosAbertos = !filtrosAbertos },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (qtdFiltrosAtivos > 0) "Filtros ($qtdFiltrosAtivos ativos)" else "Filtros",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (qtdFiltrosAtivos > 0) AccentText else TextPrimary
+                            )
+                            Icon(
+                                imageVector = if (filtrosAbertos) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (filtrosAbertos) "Recolher filtros" else "Mostrar filtros",
+                                tint = AccentIcon
+                            )
+                        }
+
+                        AnimatedVisibility(visible = filtrosAbertos) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FiltroDropdown(
                                 texto = when (filtro) {
@@ -530,6 +556,8 @@ fun AnimaisScreen(
                                 )
                             }
                         }
+                        } // Column dos filtros
+                        } // AnimatedVisibility
                     }
                 }
             }
@@ -538,7 +566,7 @@ fun AnimaisScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
             ) {
                 Card(
                     modifier = Modifier.fillMaxSize().wrapContentHeight(),
@@ -546,7 +574,11 @@ fun AnimaisScreen(
                     colors = CardDefaults.cardColors(containerColor = Surface),
                     border = BorderStroke(1.dp, Border)
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    // folga embaixo: o botão "Cadastrar animal" flutua e não pode cobrir a última linha
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 96.dp)
+                    ) {
                         stickyHeader(key = "cabecalho") { CabecalhoTabela() }
 
                         if (filtrados.isEmpty()) {
