@@ -125,7 +125,7 @@ import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
-
+import android.util.Log
 
 private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, HISTORICO }
 
@@ -209,7 +209,15 @@ class MainActivity : ComponentActivity() {
 
                 // Entrou: reconecta sozinho ao último bastão usado (se houver e tiver permissão)
                 LaunchedEffect(usuario != null) {
-                    if (usuario != null) viewModel.bastao.conectarSalvo()
+                    if (usuario != null) {
+                        viewModel.bastao.conectarSalvo()
+
+                        // TESTE TEMPORÁRIO — remover depois
+                        val b = viewModel.balanca
+                        b.pareados().forEach { Log.i("KM3", "pareado: ${it.nome} ${it.endereco}") }
+                        b.pareados().firstOrNull { it.nome.contains("KM", ignoreCase = true) }
+                            ?.let { b.conectar(it.endereco) }
+                    }
                 }
 
                 val online by viewModel.online.collectAsState()

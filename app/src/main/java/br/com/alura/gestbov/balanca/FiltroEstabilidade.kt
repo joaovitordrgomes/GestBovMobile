@@ -1,0 +1,73 @@
+package br.com.alura.gestbov.balanca
+
+import kotlin.math.abs
+import kotlin.math.round
+
+/**
+ * Camada 3 da balança — estabilidade. O KM-3 manda o peso o tempo todo, e com o
+ * animal se mexendo ele oscila. Só vale a leitura que ASSENTOU: todas as amostras
+ * dentro de [toleranciaKg] (máx − mín) durante [duracaoMs].
+ *
+ * Quando assenta, devolve o peso UMA vez (média da janela, 1 casa) e fica "travado".
+ * Destrava quando o animal sai (peso < [pesoMinimoKg]) ou o peso muda mais que
+ * [rearmeKg] (outro animal / ajuste grande). Assim o mesmo boi não é gravado 30 vezes.
+ *
+ * Kotlin puro: testável no JVM com relógio falso.
+ */
+class FiltroEstabilidade(
+    private val duracaoMs: Long = 1_000,
+    private val toleranciaKg: Double = 0.5,
+    private val minimoAmostras: Int = 3,
+    private val pesoMinimoKg: Double = 20.0,
+    private val rearmeKg: Double = 15.0,
+    private val agora: () -> Long = System::currentTimeMillis
+) {
+    private class Amostra(val kg: Double, val t: Long)
+
+    private val janela = ArrayDeque<Amostra>()
+
+    /** Peso em que travou, ou null se está medindo/vazia. */
+    var pesoTravado: Double? = null
+        private set
+
+    val travado: Boolean get() = pesoTravado != null
+
+    /** Devolve o peso estável uma vez por pesagem; null no resto do tempo. */
+    fun alimentar(kg: Double): Double? {
+        val t = agora()
+
+        pesoTravado?.let { travadoKg ->
+            if (kg < pesoMinimoKg || abs(kg - travadoKg) > rearmeKg) {
+                pesoTravado = null
+                janela.clear()
+            } else {
+                return null // mesmo animal ainda em cima: não repete
+            }
+        }
+
+        if (kg < pesoMinimoKg) { // balança vazia/ruído de zero
+            janela.clear()
+            return null
+        }
+
+        janela.addLast(Amostra(kg, t))
+        // tira as amostras mais antigas até o que sobrou caber na tolerância
+        while (janela.size > 1 && (janela.maxOf { it.kg } - janela.minOf { it.kg }) > toleranciaKg) {
+            janela.removeFirst()
+        }
+
+        if (janela.size >= minimoAmostras && janela.last().t - janela.first().t >= duracaoMs) {
+            val valor = round(janela.map { it.kg }.average() * 10) / 10
+            pesoTravado = valor
+            janela.clear()
+            return valor
+        }
+        return null
+    }
+
+    /** Ao reconectar: o que ficou da conexão anterior não vale mais. */
+    fun limpar() {
+        janela.clear()
+        pesoTravado = null
+    }
+}

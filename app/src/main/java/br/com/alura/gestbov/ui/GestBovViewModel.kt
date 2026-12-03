@@ -86,6 +86,7 @@ import java.util.Locale
 import androidx.room.withTransaction
 import br.com.alura.gestbov.api.MovimentacaoDto
 import br.com.alura.gestbov.api.deDataParaMillis
+import br.com.alura.gestbov.balanca.BalancaBluetooth
 import java.time.OffsetDateTime
 
 /** Nomes já cadastrados na base, para os campos do cadastro de animal. */
@@ -212,6 +213,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Bastão RS420 (Bluetooth SPP). Vive aqui para a conexão não cair ao trocar de tela. */
     val bastao = BastaoBluetooth(app, viewModelScope)
+    val balanca = BalancaBluetooth(app, viewModelScope)
+
+    // TESTE TEMPORÁRIO — remover depois
+    init {
+        viewModelScope.launch { balanca.aoVivo.collect { Log.d("KM3", "aoVivo=$it") } }
+        viewModelScope.launch { balanca.pesosEstaveis.collect { Log.i("KM3", ">>> ESTAVEL = $it kg") } }
+    }
 
     private val api = ApiClient.criar(
         tokenProvider = { _sessao.value?.token },
@@ -751,6 +759,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         val fazendaId = _sessao.value?.fazendaId
         backupComRegistros = false
         bastao.desconectar(esquecer = false)
+        balanca.desconectar(esquecer = false)
         persistir = false
         store.limpar()
         _sessao.value = null
@@ -2281,6 +2290,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         jobLote?.cancel()
         // viewModelScope já é cancelado, mas o socket precisa ser fechado à mão
         bastao.desconectar(esquecer = false)
+        balanca.desconectar(esquecer = false)
     }
 
     companion object {
