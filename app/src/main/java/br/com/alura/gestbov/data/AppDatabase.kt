@@ -8,8 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Animal::class, Lote::class, Evento::class, Fornecedor::class, AplicacaoPendente::class],
-    version = 10,
+    entities = [
+        Animal::class, Lote::class, Evento::class, Fornecedor::class,
+        AplicacaoPendente::class, PesagemPendente::class
+    ],
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -18,6 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun eventoDao(): EventoDao
     abstract fun fornecedorDao(): FornecedorDao
     abstract fun aplicacaoPendenteDao(): AplicacaoPendenteDao
+    abstract fun pesagemPendenteDao(): PesagemPendenteDao
 
     companion object {
         @Volatile
@@ -178,11 +182,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v10 -> v11: fila de pesagens feitas no curral (animal já na base), com ou sem internet. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pesagens_pendentes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        fazendaId TEXT NOT NULL,
+                        animalId INTEGER NOT NULL,
+                        brinco TEXT NOT NULL,
+                        peso REAL NOT NULL,
+                        dataMillis INTEGER NOT NULL,
+                        criadoEm INTEGER NOT NULL,
+                        chave TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pesagens_pendentes_fazendaId " +
+                            "ON pesagens_pendentes(fazendaId)"
+                )
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
                 MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
             )
         }
 

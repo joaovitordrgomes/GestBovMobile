@@ -35,6 +35,8 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Sensors
@@ -128,6 +130,7 @@ fun TelaInicialScreen(
     nomeUsuario: String,
     onAbrirAnimais: () -> Unit,
     onAbrirManejo: () -> Unit,
+    onAbrirPesagem: () -> Unit,
     onAbrirHistorico: () -> Unit,
     onSair: () -> Unit,
     modifier: Modifier = Modifier,
@@ -137,6 +140,10 @@ fun TelaInicialScreen(
     online: Boolean = true,
     /** Quando a última sincronização terminou (millis). null = ainda não sincronizou. */
     ultimaSincronizacao: Long? = null,
+    /** Sincroniza na mão (quando o app não sincronizou sozinho). */
+    onSincronizar: () -> Unit = {},
+    /** true enquanto uma sincronização está rodando. */
+    sincronizando: Boolean = false,
     /** Bastão: ler um brinco aqui abre a ficha do animal. */
     bastao: BastaoBluetooth? = null,
     animais: List<Animal> = emptyList(),
@@ -167,10 +174,13 @@ fun TelaInicialScreen(
             resumo = resumo,
             onAbrirAnimais = onAbrirAnimais,
             onAbrirManejo = onAbrirManejo,
+            onAbrirPesagem = onAbrirPesagem,
             onAbrirHistorico = onAbrirHistorico,
             pendentes = pendentes,
             online = online,
             ultimaSincronizacao = ultimaSincronizacao,
+            onSincronizar = onSincronizar,
+            sincronizando = sincronizando,
             bastao = bastao,
             resumoDia = resumoDia,
             onCompartilharResumo = onCompartilharResumo,
@@ -281,10 +291,13 @@ fun Conteudo(
     resumo: ResumoRebanho = ResumoRebanho(),
     onAbrirAnimais: () -> Unit = {},
     onAbrirManejo: () -> Unit = {},
+    onAbrirPesagem: () -> Unit = {},
     onAbrirHistorico: () -> Unit = {},
     pendentes: Int = 0,
     online: Boolean = true,
     ultimaSincronizacao: Long? = null,
+    onSincronizar: () -> Unit = {},
+    sincronizando: Boolean = false,
     bastao: BastaoBluetooth? = null,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
     onCompartilharResumo: () -> Unit = {}
@@ -356,6 +369,8 @@ fun Conteudo(
                 pendentes = pendentes,
                 online = online,
                 ultimaSincronizacao = ultimaSincronizacao,
+                onSincronizar = onSincronizar,
+                sincronizando = sincronizando,
                 resumoDia = resumoDia,
                 onCompartilharResumo = onCompartilharResumo
             )
@@ -389,6 +404,7 @@ fun Conteudo(
 
                     TipoCard.PESAGEM -> {
                         CardPesagem(
+                            onClick = onAbrirPesagem,
                             modifier = Modifier
                                 .longPressDraggableHandle()
                         )
@@ -432,6 +448,8 @@ private fun AtalhosCampo(
     pendentes: Int,
     online: Boolean,
     ultimaSincronizacao: Long?,
+    onSincronizar: () -> Unit,
+    sincronizando: Boolean,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
     onCompartilharResumo: () -> Unit = {}
 ) {
@@ -443,7 +461,9 @@ private fun AtalhosCampo(
         StatusEnvio(
             pendentes = pendentes,
             online = online,
-            ultimaSincronizacao = ultimaSincronizacao
+            ultimaSincronizacao = ultimaSincronizacao,
+            onSincronizar = onSincronizar,
+            sincronizando = sincronizando
         )
 
         // fica no mesmo item da lista: os cards arrastáveis contam a posição a partir daqui
@@ -513,7 +533,9 @@ private data class SituacaoEnvio(
 private fun StatusEnvio(
     pendentes: Int,
     online: Boolean,
-    ultimaSincronizacao: Long?
+    ultimaSincronizacao: Long?,
+    onSincronizar: () -> Unit,
+    sincronizando: Boolean
 ) {
     val situacao = when {
         !online -> SituacaoEnvio(
@@ -554,10 +576,34 @@ private fun StatusEnvio(
                 color = situacao.cor
             )
             Text(
-                text = quando,
+                text = if (sincronizando) "Sincronizando…" else quando,
                 style = MaterialTheme.typography.bodySmall,
                 color = situacao.cor
             )
+        }
+        // Sincronização manual: para quando o app não sincronizou sozinho (sinal fraco, faixa
+        // fechada, dado desatualizado). Sem internet não adianta tocar: fica desligado.
+        if (sincronizando) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.5.dp,
+                color = situacao.cor
+            )
+        } else {
+            TextButton(onClick = onSincronizar, enabled = online) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = null,
+                    tint = if (online) situacao.cor else situacao.cor.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Sincronizar",
+                    modifier = Modifier.padding(start = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (online) situacao.cor else situacao.cor.copy(alpha = 0.4f)
+                )
+            }
         }
     }
 }

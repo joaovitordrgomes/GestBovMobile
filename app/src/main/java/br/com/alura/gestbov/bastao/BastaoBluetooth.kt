@@ -181,7 +181,6 @@ class BastaoBluetooth(
                     val n = entrada.read(buffer) // bloqueia até chegar algo
                     if (n < 0) throw IOException("fim do fluxo")
                     for (linha in leitor.alimentar(buffer, n)) {
-                        Log.d(TAG, "linha: \"$linha\"")
                         val codigo = extrairCodigoRfid(linha) ?: continue
                         if (filtro.aceitar(codigo)) _leituras.tryEmit(codigo)
                     }

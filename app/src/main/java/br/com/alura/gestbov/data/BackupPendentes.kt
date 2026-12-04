@@ -12,7 +12,7 @@ import com.google.gson.Gson
 import java.io.File
 
 /**
- * Cópia do que está só no celular (animais sem id na base + aplicações na fila), num
+ * Cópia do que está só no celular (animais sem id na base + aplicações e pesagens na fila), num
  * arquivo JSON em Downloads/GestBov. Downloads é a pasta pública: o arquivo NÃO some se o
  * app for desinstalado (o banco do Room some). Depois de reinstalar, "Restaurar backup"
  * lê o arquivo e devolve os registros para a fila de envio.
@@ -28,7 +28,9 @@ class BackupPendentes(contexto: Context) {
         val fazendaId: String = "",
         val geradoEm: Long = 0L,
         val animais: List<Animal> = emptyList(),
-        val aplicacoes: List<AplicacaoPendente> = emptyList()
+        val aplicacoes: List<AplicacaoPendente> = emptyList(),
+        /** Pesagens na fila (backups antigos não têm este campo: volta vazio). */
+        val pesagens: List<PesagemPendente> = emptyList()
     )
 
     private fun nomeArquivo(fazendaId: String) = "gestbov-pendentes-${fazendaId.take(8)}.json"
@@ -83,7 +85,20 @@ class BackupPendentes(contexto: Context) {
     /** Lê um backup escolhido pelo usuário (seletor de arquivos). null = arquivo inválido. */
     fun ler(uri: Uri): Conteudo? = try {
         app.contentResolver.openInputStream(uri)?.use { entrada ->
-            gson.fromJson(entrada.reader(Charsets.UTF_8), Conteudo::class.java)
+            // limite: um arquivo gigante (ou não-backup) estouraria a memória
+            val saida = java.io.ByteArrayOutputStream()
+            val bloco = ByteArray(8192)
+            while (saida.size() <= TAMANHO_MAXIMO) {
+                val n = entrada.read(bloco)
+                if (n < 0) break
+                saida.write(bloco, 0, n)
+            }
+            val bytes = saida.toByteArray()
+            if (bytes.size > TAMANHO_MAXIMO) {
+                Log.w(TAG, "Backup: arquivo grande demais")
+                return@use null
+            }
+            gson.fromJson(String(bytes, Charsets.UTF_8), Conteudo::class.java)
         }?.takeIf { it.fazendaId.isNotBlank() }
     } catch (e: Exception) {
         Log.w(TAG, "Backup: arquivo inválido: $e")
@@ -92,5 +107,6 @@ class BackupPendentes(contexto: Context) {
 
     private companion object {
         const val TAG = "BackupPendentes"
+        const val TAMANHO_MAXIMO = 10 * 1024 * 1024 // 10 MB
     }
 }

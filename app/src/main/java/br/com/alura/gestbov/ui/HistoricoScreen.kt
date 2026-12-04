@@ -65,6 +65,9 @@ import br.com.alura.gestbov.ui.theme.WarningText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 
 private enum class FiltroHistorico(val rotulo: String, val tipo: String?) {
     TODOS("Todos", null),
@@ -74,6 +77,8 @@ private enum class FiltroHistorico(val rotulo: String, val tipo: String?) {
     SAIDA("Saída", TipoEvento.SAIDA),
     TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA)
 }
+
+
 
 private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
 
@@ -97,6 +102,12 @@ fun HistoricoScreen(
         eventos.filter { filtro.tipo == null || it.tipo == filtro.tipo }
     }
 
+    var eventoSelecionado by remember { mutableStateOf<Evento?>(null) }
+
+    BackHandler(enabled = eventoSelecionado != null) {
+        eventoSelecionado = null
+    }
+
     // um bloco por mês (a lista já vem do mais novo para o mais antigo). Com o cache, o
     // filtro só separa os eventos de cada mês: nenhuma data é formatada ao abrir a tela.
     val porMes = remember(filtrados, porMesCache, filtro) {
@@ -111,16 +122,32 @@ fun HistoricoScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = Background,
         topBar = {
+            val selecionado = eventoSelecionado
             CabecalhoManejo(
-                titulo = "Histórico",
-                subtitulo = "Tudo o que aconteceu   ",
-                aplicados = filtrados.size,
-                onVoltar = onVoltar,
-                rotuloContador = "registros"
+                titulo = if (selecionado == null) "Histórico" else "Detalhes do registro",
+                subtitulo = selecionado?.titulo ?: "Tudo o que aconteceu",
+                aplicados = if (selecionado == null) filtrados.size else 1,
+                onVoltar = {
+                    if (selecionado != null) {
+                        eventoSelecionado = null
+                    } else {
+                        onVoltar()
+                    }
+                },
+                rotuloContador = if (selecionado == null) "registros" else "registro"
             )
         }
     ) { padding ->
-        Column(
+        val selecionado = eventoSelecionado
+
+        if (selecionado != null) {
+            DetalhesEventoScreen(
+                evento = selecionado,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            )
+        } else Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -170,7 +197,11 @@ fun HistoricoScreen(
                             )
                         }
                     }
-                    items(lista, key = { "e${it.id}" }) { LinhaHistorico(it) }
+                    items(lista, key = { "e${it.id}" }) { evento ->
+                        LinhaHistorico(evento) {
+                            eventoSelecionado = evento
+                        }
+                    }
                 }
             }
         }
@@ -192,7 +223,10 @@ private fun visualDe(tipo: String): VisualEvento = when (tipo) {
 }
 
 @Composable
-private fun LinhaHistorico(evento: Evento) {
+private fun LinhaHistorico(
+    evento: Evento,
+    onClick: () -> Unit
+) {
     val visual = visualDe(evento.tipo)
     val forma = RoundedCornerShape(18.dp)
     val data = Date(evento.dataHora)
@@ -202,6 +236,7 @@ private fun LinhaHistorico(evento: Evento) {
             .fillMaxWidth()
             .background(Surface, forma)
             .border(1.dp, Border, forma)
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -296,4 +331,164 @@ fun agruparPorMes(eventos: List<Evento>): List<MesHistorico> {
                 eventos = lista
             )
         }
+}
+
+@Composable
+private fun DetalhesEventoScreen(
+    evento: Evento,
+    modifier: Modifier = Modifier
+) {
+    val visual = visualDe(evento.tipo)
+    val data = Date(evento.dataHora)
+
+    val formatoData = remember {
+        SimpleDateFormat("dd/MM/yyyy", PT_BR)
+    }
+
+    val formatoHora = remember {
+        SimpleDateFormat("HH:mm:ss", PT_BR)
+    }
+
+    val tipo = when (evento.tipo) {
+        TipoEvento.PESAGEM -> "Pesagem"
+        TipoEvento.APLICACAO -> "Aplicação de manejo"
+        TipoEvento.ENTRADA -> "Entrada / cadastro"
+        TipoEvento.SAIDA -> "Saída"
+        TipoEvento.TRANSFERENCIA -> "Transferência"
+        else -> "Outro registro"
+    }
+
+    Column(
+        modifier = modifier
+            .background(Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Surface, RoundedCornerShape(18.dp))
+                .border(1.dp, Border, RoundedCornerShape(18.dp))
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .background(visual.fundo, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    visual.icone,
+                    contentDescription = null,
+                    tint = visual.cor,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    tipo,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = visual.cor
+                )
+
+                Text(
+                    evento.titulo,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+            }
+        }
+
+        ColunaDetalhesEvento("Identificação do animal") {
+            LinhaDetalheEvento(
+                "Brinco",
+                evento.brinco.ifBlank { "Não informado" }
+            )
+        }
+
+        ColunaDetalhesEvento("Data e horário") {
+            LinhaDetalheEvento(
+                "Data",
+                formatoData.format(data)
+            )
+
+            LinhaDetalheEvento(
+                "Horário",
+                if (evento.comHora) formatoHora.format(data)
+                else "Não informado"
+            )
+        }
+
+        ColunaDetalhesEvento("Informações do registro") {
+            LinhaDetalheEvento("Tipo", tipo)
+
+            LinhaDetalheEvento(
+                "Descrição",
+                evento.detalhe?.takeIf { it.isNotBlank() }
+                    ?: "Sem informações adicionais registradas."
+            )
+
+            LinhaDetalheEvento(
+                "Identificador",
+                evento.id.toString()
+            )
+        }
+
+        ColunaDetalhesEvento("Sincronização") {
+            LinhaDetalheEvento(
+                "Situação",
+                if (evento.remotoId != null)
+                    "Sincronizado com o servidor"
+                else
+                    "Registro salvo no aparelho"
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColunaDetalhesEvento(
+    titulo: String,
+    conteudo: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface, RoundedCornerShape(18.dp))
+            .border(1.dp, Border, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            titulo,
+            style = MaterialTheme.typography.titleSmall,
+            color = AccentText
+        )
+
+        conteudo()
+    }
+}
+
+@Composable
+private fun LinhaDetalheEvento(
+    rotulo: String,
+    valor: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            rotulo,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextSecondary
+        )
+
+        Text(
+            valor,
+            style = MaterialTheme.typography.bodyLarge,
+            color = TextPrimary
+        )
+    }
 }

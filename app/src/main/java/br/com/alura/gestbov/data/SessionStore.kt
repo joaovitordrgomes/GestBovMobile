@@ -19,10 +19,15 @@ data class Sessao(
 ) {
     /** Identifica a fazenda dona dos dados locais. */
     val fazendaId: String get() = usuario.fazenda?.id ?: usuario.id
+
+    /** Nunca imprime o token (o toString gerado do data class mostraria "token=..."). */
+    override fun toString(): String = "Sessao(usuario=${usuario.id}, token=***)"
 }
 
 /** O que vai (cifrado) para o disco. */
-private data class SessaoSalva(val token: String, val usuario: UsuarioDto)
+private data class SessaoSalva(val token: String, val usuario: UsuarioDto) {
+    override fun toString(): String = "SessaoSalva(token=***)"
+}
 
 /**
  * Guarda a sessão no aparelho quando o usuário marca "Manter conectado".

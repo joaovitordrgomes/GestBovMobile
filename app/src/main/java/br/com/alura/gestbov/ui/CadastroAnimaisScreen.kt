@@ -45,6 +45,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +77,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.ui.theme.Aparencia
+import br.com.alura.gestbov.balanca.BalancaBluetooth
+import br.com.alura.gestbov.balanca.PESO_MINIMO_ANIMAL_KG
+import br.com.alura.gestbov.balanca.textoKg
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Fornecedor
@@ -123,6 +128,8 @@ fun CadastroAnimaisScreen(
     // RFID (15 dígitos) -> brinco do animal que já o usa
     rfidsExistentes: Map<String, String> = emptyMap(),
     bastao: BastaoBluetooth? = null,
+    /** Opcional: com a balança conectada, o peso de entrada pode vir dela (ou ser digitado). */
+    balanca: BalancaBluetooth? = null,
     // vindo da lista: o brinco lido não existia, então o cadastro já abre com ele
     rfidInicial: String? = null,
     // Fornecedores da fazenda (origem = compra) e o cadastro de um novo, só com o nome
@@ -136,7 +143,8 @@ fun CadastroAnimaisScreen(
     onCarregarItensSanitarios: ((Result<List<ItemSanitario>>) -> Unit) -> Unit = { it(Result.success(emptyList())) },
     onCadastrarProtocolo: (String, List<Pair<String, Double>>, (String?, String?) -> Unit) -> Unit = { _, _, r ->
         r(null, "Cadastro de protocolo indisponível.")
-    }
+    },
+    modoDesenvolvedor: Boolean = false
 ) {
     val escopo = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -179,6 +187,10 @@ fun CadastroAnimaisScreen(
 
     // Individuais (limpam a cada animal)
     var peso by rememberSaveable { mutableStateOf("") }
+    var modoTesteBalanca by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(modoDesenvolvedor) {
+        if (!modoDesenvolvedor) modoTesteBalanca = false
+    }
     var matriz by rememberSaveable { mutableStateOf("") }
     var pai by rememberSaveable { mutableStateOf("") }
     var observacoes by rememberSaveable { mutableStateOf("") }
@@ -255,6 +267,18 @@ fun CadastroAnimaisScreen(
     // o protocolo precisa ser um dos cadastrados (ou um novo cadastrado pelo link)
     val protocoloInvalido = protocolo.isNotBlank() && protocoloSelecionado == null
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
+
+    // Balança (opcional): quando o peso assenta e o campo está vazio, ele já é preenchido.
+    // Nunca sobrescreve o que foi digitado.
+    val pesoDoCampo by androidx.compose.runtime.rememberUpdatedState(peso)
+    val telaAtivaCadastro by androidx.compose.runtime.rememberUpdatedState(LocalTelaAtiva.current)
+    LaunchedEffect(balanca) {
+        balanca?.pesosEstaveis?.collect { kg ->
+            if (telaAtivaCadastro && pesoDoCampo.isBlank() && kg in PESO_MINIMO_ANIMAL_KG..PESO_MAXIMO_KG) {
+                peso = textoKg(kg)
+            }
+        }
+    }
     val matrizInvalida = matriz.isNotBlank() &&
             femeasExistentes != null && !femeasExistentes.contemBrinco(matriz)
     val paiInvalido = pai.isNotBlank() &&
@@ -930,6 +954,32 @@ fun CadastroAnimaisScreen(
                             isError = pesoInvalido,
                             ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else "Vira o peso atual até a 1ª pesagem.",
                             imeAction = ImeAction.Next
+                        )
+                        if (modoDesenvolvedor) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Modo teste da balança", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                    Text(
+                                        "Permite usar uma leitura ainda oscilando. Exclusivo para desenvolvimento.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = modoTesteBalanca,
+                                    onCheckedChange = { modoTesteBalanca = it },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = PrimaryGreen)
+                                )
+                            }
+                        }
+                        PesoDaBalancaCampo(
+                            balanca = balanca,
+                            onUsar = { peso = textoKg(it) },
+                            modoTeste = modoDesenvolvedor && modoTesteBalanca
                         )
                     }
                 }

@@ -48,14 +48,18 @@ fun FaixaConexao(
     /** Pede para descartar esses animais do celular. null = sem o botão. */
     onExcluirComErro: (() -> Unit)? = null,
     /** Abre a edição do animal recusado já no campo do problema. null = sem o botão. */
-    onCorrigir: (() -> Unit)? = null
+    onCorrigir: (() -> Unit)? = null,
+    /** Pesagens feitas no curral esperando envio. */
+    pendentesPesagens: Int = 0
 ) {
-    val pendentes = pendentesAnimais + pendentesAplicacoes
+    val pendentes = pendentesAnimais + pendentesAplicacoes + pendentesPesagens
     val partes = listOfNotNull(
         pendentesAnimais.takeIf { it > 0 }?.let { "$it ${if (it == 1) "animal" else "animais"}" },
-        pendentesAplicacoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "aplicação" else "aplicações"}" }
+        pendentesAplicacoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "aplicação" else "aplicações"}" },
+        pendentesPesagens.takeIf { it > 0 }?.let { "$it ${if (it == 1) "pesagem" else "pesagens"}" }
     )
-    val textoPendentes = partes.joinToString(" e ") + " aguardando envio"
+    val textoPendentes = (if (partes.size > 1) partes.dropLast(1).joinToString(", ") + " e " + partes.last()
+    else partes.joinToString("")) + " aguardando envio"
     val texto = when {
         !online && pendentes > 0 -> "Sem internet · $textoPendentes"
         !online -> "Sem internet · o que você cadastrar fica salvo no celular"

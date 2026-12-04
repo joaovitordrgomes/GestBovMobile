@@ -32,6 +32,14 @@ class FiltroEstabilidade(
 
     val travado: Boolean get() = pesoTravado != null
 
+    /**
+     * Para o visor: a leitura ATUAL [kg] está parada no peso em que travou?
+     * (`travado` fica true até o peso mudar [rearmeKg]; isso enganava a tela
+     * mostrando "estável" enquanto o peso ainda subia alguns kg.)
+     */
+    fun estavelPara(kg: Double): Boolean =
+        pesoTravado?.let { abs(kg - it) <= toleranciaKg } == true
+
     /** Devolve o peso estável uma vez por pesagem; null no resto do tempo. */
     fun alimentar(kg: Double): Double? {
         val t = agora()

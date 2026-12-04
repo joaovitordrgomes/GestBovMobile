@@ -10,7 +10,6 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
-import retrofit2.http.Url
 
 interface GestBovApi {
 
@@ -78,7 +77,8 @@ interface GestBovApi {
     @POST("animais/{animal_id}/pesagens")
     suspend fun registrarPesagem(
         @Path("animal_id") animalId: String,
-        @Body body: CriarPesagemRequest
+        @Body body: CriarPesagemRequest,
+        @Header("Idempotency-Key") chave: String? = null
     ): Response<JsonElement>
 
     // ------------------------------------------------- lotes, pastos e raças
@@ -103,16 +103,6 @@ interface GestBovApi {
 
     @POST("protocolos")
     suspend fun criarProtocolo(@Body body: ProtocoloCriarRequest): Response<JsonElement>
-
-    /** Mesma busca, mas numa rota alternativa (caminho relativo, ex.: "sanitario/protocolos"). */
-    @GET
-    suspend fun listarPorCaminho(@Url caminho: String): JsonElement
-
-    @POST
-    suspend fun criarPorCaminho(
-        @Url caminho: String,
-        @Body body: ProtocoloCriarRequest
-    ): Response<JsonElement>
 
     // ------------------------------------------------------------ fornecedores
 

@@ -110,6 +110,7 @@ import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
 import br.com.alura.gestbov.ui.HistoricoScreen
+import br.com.alura.gestbov.ui.PesagemScreen
 import br.com.alura.gestbov.ui.calcularResumo
 import br.com.alura.gestbov.ui.theme.AccentIcon
 import br.com.alura.gestbov.ui.theme.AccentText
@@ -127,13 +128,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, HISTORICO }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, HISTORICO }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.HISTORICO -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.HISTORICO -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -211,12 +212,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(usuario != null) {
                     if (usuario != null) {
                         viewModel.bastao.conectarSalvo()
-
-                        // TESTE TEMPORÁRIO — remover depois
-                        val b = viewModel.balanca
-                        b.pareados().forEach { Log.i("KM3", "pareado: ${it.nome} ${it.endereco}") }
-                        b.pareados().firstOrNull { it.nome.contains("KM", ignoreCase = true) }
-                            ?.let { b.conectar(it.endereco) }
+                        viewModel.balanca.conectarSalvo()
                     }
                 }
 
@@ -224,6 +220,7 @@ class MainActivity : ComponentActivity() {
                 val pendentes by viewModel.pendentes.collectAsState()
                 val pendentesAnimais by viewModel.pendentesAnimais.collectAsState()
                 val pendentesAplicacoes by viewModel.pendentesAplicacoes.collectAsState()
+                val pendentesPesagens by viewModel.pendentesPesagens.collectAsState()
                 val enviando by viewModel.enviando.collectAsState()
                 val erroEnvio by viewModel.erroEnvio.collectAsState()
                 var confirmarSaida by rememberSaveable { mutableStateOf(false) }
@@ -234,7 +231,7 @@ class MainActivity : ComponentActivity() {
                 // O usuário pode fechar o aviso. Ele só volta se algo mudar (conexão, contagem
                 // ou o motivo do erro); um erro que não some não fica na tela para sempre.
                 var faixaFechada by rememberSaveable { mutableStateOf<String?>(null) }
-                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$erroEnvio"
+                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$pendentesPesagens|$erroEnvio"
                 val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
                         (!online || pendentes > 0) && !tecladoAberto && faixaFechada != chaveFaixa
 
@@ -296,10 +293,13 @@ class MainActivity : ComponentActivity() {
                                         resumo = resumoRebanho,
                                         onAbrirAnimais = { tela = Tela.ANIMAIS },
                                         onAbrirManejo = { tela = Tela.MANEJO },
+                                        onAbrirPesagem = { tela = Tela.PESAGEM },
                                         onAbrirHistorico = { tela = Tela.HISTORICO },
                                         pendentes = pendentes,
                                         online = online,
                                         ultimaSincronizacao = ultimaSincronizacao,
+                                        onSincronizar = viewModel::sincronizar,
+                                        sincronizando = enviando,
                                         bastao = viewModel.bastao,
                                         animais = animais,
                                         onAbrirFicha = {
@@ -427,6 +427,22 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
+                                Tela.PESAGEM -> {
+                                    BackHandler { tela = Tela.INICIAL }
+                                    // Ao abrir: puxa o rebanho (pula se sincronizou há menos de 2 min)
+                                    LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
+                                    PesagemScreen(
+                                        animais = animais,
+                                        bastao = viewModel.bastao,
+                                        balanca = viewModel.balanca,
+                                        onRegistrar = viewModel::registrarPesagem,
+                                        onVoltar = { tela = Tela.INICIAL },
+                                        online = online,
+                                        modoDesenvolvedor = usuario?.cargo?.trim()?.equals("dev", ignoreCase = true) == true ||
+                                                usuario?.cargo?.trim()?.equals("desenvolvedor", ignoreCase = true) == true
+                                    )
+                                }
+
                                 Tela.HISTORICO -> {
                                     BackHandler { tela = Tela.INICIAL }
                                     // bastão aqui também abre a ficha (antes a leitura era descartada)
@@ -544,9 +560,12 @@ class MainActivity : ComponentActivity() {
                                         machosExistentes = indiceRebanho.machos,
                                         rfidsExistentes = indiceRebanho.rfids,
                                         bastao = viewModel.bastao,
+                                        balanca = viewModel.balanca,
                                         rfidInicial = rfidNovo,
                                         fornecedores = fornecedores,
-                                        onCadastrarFornecedor = viewModel::cadastrarFornecedor
+                                        onCadastrarFornecedor = viewModel::cadastrarFornecedor,
+                                        modoDesenvolvedor = usuario?.cargo?.trim()?.equals("dev", ignoreCase = true) == true ||
+                                                usuario?.cargo?.trim()?.equals("desenvolvedor", ignoreCase = true) == true
                                     )
                                 }
                               } } } // when, CompositionLocalProvider, AnimatedContent
@@ -557,6 +576,7 @@ class MainActivity : ComponentActivity() {
                             online = online,
                             pendentesAnimais = pendentesAnimais,
                             pendentesAplicacoes = pendentesAplicacoes,
+                            pendentesPesagens = pendentesPesagens,
                             onEnviarAgora = viewModel::sincronizar,
                             erro = erroEnvio,
                             enviando = enviando,
@@ -564,7 +584,7 @@ class MainActivity : ComponentActivity() {
                             animaisComErro = qtdComErro,
                             onExcluirComErro = { confirmarExcluirErros = true },
                             // cadastro e manejo têm trabalho em andamento na tela: não tira o usuário de lá
-                            onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO) null else {
+                            onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO || tela == Tela.PESAGEM) null else {
                                 {
                                     errosAnimais.keys.firstOrNull()?.let { id ->
                                         if (tela != Tela.FICHA) origemFicha = tela
@@ -741,7 +761,8 @@ fun CardLogin(
     onCampoEditado: () -> Unit = {}
 ) {
     var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    // remember (e não rememberSaveable): a senha não deve ir para o estado salvo da Activity
+    var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var keepSignedIn by rememberSaveable { mutableStateOf(false) }
     // a última edição da senha passou do limite da API e foi recusada

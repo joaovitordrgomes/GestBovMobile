@@ -32,8 +32,16 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
 
-/** Peso que aparece no visor do app enquanto a balança oscila/assenta. */
-data class PesoAoVivo(val kg: Double, val status: String, val estavel: Boolean)
+/**
+ * Peso que aparece no visor do app enquanto a balança oscila/assenta.
+ * [em] = quando a leitura chegou (a tela usa para notar a balança calada).
+ */
+data class PesoAoVivo(
+    val kg: Double,
+    val status: String,
+    val estavel: Boolean,
+    val em: Long = System.currentTimeMillis()
+)
 
 /**
  * Conexão com o KM-3 Plus (Bluetooth *Clássico* SPP, igual ao bastão). O BLE que o
@@ -165,11 +173,10 @@ class BalancaBluetooth(
                     val n = entrada.read(buffer)
                     if (n < 0) throw IOException("fim do fluxo")
                     for (linha in leitor.alimentar(buffer, n)) {
-                        Log.d(TAG, "linha: \"$linha\"")
                         val leitura = extrairPesoBalanca(linha) ?: continue
                         val estavel = filtro.alimentar(leitura.kg)
                         if (isActive) {
-                            _aoVivo.value = PesoAoVivo(leitura.kg, leitura.status, filtro.travado)
+                            _aoVivo.value = PesoAoVivo(leitura.kg, leitura.status, filtro.estavelPara(leitura.kg))
                         }
                         if (estavel != null) _pesosEstaveis.tryEmit(estavel)
                     }

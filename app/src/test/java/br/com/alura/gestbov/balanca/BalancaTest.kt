@@ -99,4 +99,13 @@ class FiltroEstabilidadeTest {
         assertEquals(300.0, r!!, 0.0)
         assertTrue(t > 3_000) // travou depois de assentar, não durante o balanço
     }
+
+    @Test
+    fun visorSoDizEstavelSeALeituraAtualEstaParada() {
+        val f = filtro()
+        f.alimentarAte(1_500) { 731.0 }          // travou em 731
+        assertTrue(f.estavelPara(731.0))
+        assertFalse(f.estavelPara(737.0))        // ainda subindo: não é estável
+        assertFalse(f.estavelPara(744.0))
+    }
 }
