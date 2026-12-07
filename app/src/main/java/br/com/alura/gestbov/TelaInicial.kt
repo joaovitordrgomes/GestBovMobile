@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.CloudDone
@@ -41,6 +40,8 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.DevicesOther
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Scale
@@ -73,10 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.text.format.DateUtils
 import br.com.alura.gestbov.bastao.BastaoBluetooth
-import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.ui.AlertDialogPadrao
-import br.com.alura.gestbov.ui.BotaoBastao
 import br.com.alura.gestbov.ui.OuvirBastao
 import br.com.alura.gestbov.ui.porCodigo
 import br.com.alura.gestbov.ui.theme.DangerBg
@@ -132,7 +131,8 @@ fun TelaInicialScreen(
     onAbrirManejo: () -> Unit,
     onAbrirPesagem: () -> Unit,
     onAbrirHistorico: () -> Unit,
-    onSair: () -> Unit,
+    onAbrirCentral: () -> Unit = {},
+    onAbrirAlertas: () -> Unit = {},
     modifier: Modifier = Modifier,
     resumo: ResumoRebanho = ResumoRebanho(),
     /** Registros que só existem no celular (animais + aplicações). */
@@ -167,7 +167,7 @@ fun TelaInicialScreen(
             .fillMaxSize()
             .background(Background),
     ) {
-        Topo(onClick = onSair, onAparencia = onAbrirAparencia)
+        Topo(onAlertas = onAbrirAlertas, onAparencia = onAbrirAparencia)
 
         Conteudo(
             nomeUsuario = nomeUsuario,
@@ -176,12 +176,12 @@ fun TelaInicialScreen(
             onAbrirManejo = onAbrirManejo,
             onAbrirPesagem = onAbrirPesagem,
             onAbrirHistorico = onAbrirHistorico,
+            onAbrirCentral = onAbrirCentral,
             pendentes = pendentes,
             online = online,
             ultimaSincronizacao = ultimaSincronizacao,
             onSincronizar = onSincronizar,
             sincronizando = sincronizando,
-            bastao = bastao,
             resumoDia = resumoDia,
             onCompartilharResumo = onCompartilharResumo,
             modifier = Modifier.weight(1f)
@@ -214,7 +214,7 @@ fun TelaInicialScreen(
 
 @Composable
 fun Topo(
-    onClick: () -> Unit,
+    onAlertas: () -> Unit,
     modifier: Modifier = Modifier,
     onAparencia: (() -> Unit)? = null
 ) {
@@ -247,7 +247,7 @@ fun Topo(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Aparência e uso",
+                    contentDescription = "Configurações",
                     tint = AccentText,
                     modifier = Modifier.size(22.dp)
                 )
@@ -256,15 +256,15 @@ fun Topo(
         }
 
         IconButton(
-            onClick = onClick,
+            onClick = onAlertas,
             modifier = Modifier
                 .size(48.dp)
                 .background(Surface, CircleShape)
                 .border(1.5.dp, Border, CircleShape)
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.Logout,
-                contentDescription = "Sair",
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = "Alertas",
                 tint = AccentText,
                 modifier = Modifier.size(22.dp)
             )
@@ -293,12 +293,12 @@ fun Conteudo(
     onAbrirManejo: () -> Unit = {},
     onAbrirPesagem: () -> Unit = {},
     onAbrirHistorico: () -> Unit = {},
+    onAbrirCentral: () -> Unit = {},
     pendentes: Int = 0,
     online: Boolean = true,
     ultimaSincronizacao: Long? = null,
     onSincronizar: () -> Unit = {},
     sincronizando: Boolean = false,
-    bastao: BastaoBluetooth? = null,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
     onCompartilharResumo: () -> Unit = {}
 ) {
@@ -365,14 +365,14 @@ fun Conteudo(
         // Atalhos do dia a dia no curral: bastão e o que falta enviar
         item {
             AtalhosCampo(
-                bastao = bastao,
                 pendentes = pendentes,
                 online = online,
                 ultimaSincronizacao = ultimaSincronizacao,
                 onSincronizar = onSincronizar,
                 sincronizando = sincronizando,
                 resumoDia = resumoDia,
-                onCompartilharResumo = onCompartilharResumo
+                onCompartilharResumo = onCompartilharResumo,
+                onAbrirCentral = onAbrirCentral
             )
         }
 
@@ -441,23 +441,19 @@ fun Conteudo(
 }
 
 
-/** Parte de cima da tela inicial: situação do bastão e do envio ao site. */
+/** Atalhos da tela inicial para sincronização e dispositivos. */
 @Composable
 private fun AtalhosCampo(
-    bastao: BastaoBluetooth?,
     pendentes: Int,
     online: Boolean,
     ultimaSincronizacao: Long?,
     onSincronizar: () -> Unit,
     sincronizando: Boolean,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
-    onCompartilharResumo: () -> Unit = {}
+    onCompartilharResumo: () -> Unit = {},
+    onAbrirCentral: () -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (bastao != null && bastao.disponivel) {
-            CartaoLerBrinco(bastao)
-        }
-
         StatusEnvio(
             pendentes = pendentes,
             online = online,
@@ -466,6 +462,16 @@ private fun AtalhosCampo(
             sincronizando = sincronizando
         )
 
+        androidx.compose.material3.OutlinedButton(
+            onClick = onAbrirCentral,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Outlined.DevicesOther, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Dispositivos")
+        }
+
         // fica no mesmo item da lista: os cards arrastáveis contam a posição a partir daqui
         if (resumoDia != null && !resumoDia.vazio) {
             br.com.alura.gestbov.ui.CardResumoDia(
@@ -473,52 +479,6 @@ private fun AtalhosCampo(
                 onCompartilhar = onCompartilharResumo
             )
         }
-    }
-}
-
-@Composable
-private fun CartaoLerBrinco(bastao: BastaoBluetooth) {
-    val estado by bastao.estado.collectAsState()
-    val conectado = estado.status == StatusBastao.CONECTADO
-    val forma = RoundedCornerShape(20.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .background(Surface, forma)
-            .border(1.dp, Border, forma)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(SageSurface, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Sensors,
-                contentDescription = null,
-                tint = AccentText,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-        Text(
-            text = when (estado.status) {
-                StatusBastao.CONECTADO -> "Bastão conectado"
-                StatusBastao.CONECTANDO, StatusBastao.RECONECTANDO -> "Conectando…"
-                else -> "Bastão desconectado"
-            },
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            color = if (conectado) SuccessText else TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        // o texto ao lado já diz o estado: aqui só o ícone, para não espremer o texto com fonte grande
-        BotaoBastao(bastao, compacto = true)
     }
 }
 

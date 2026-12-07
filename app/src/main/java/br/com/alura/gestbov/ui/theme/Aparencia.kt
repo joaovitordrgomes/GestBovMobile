@@ -10,7 +10,8 @@ import androidx.compose.runtime.setValue
  * Preferências de uso do app, guardadas no celular (não somem ao sair da conta):
  *  - tamanho da letra (1 = normal, 1.15 = grande, 1.3 = muito grande);
  *  - alto contraste, para ler no sol;
- *  - salvar o animal sozinho ao ler o brinco com o bastão no cadastro.
+ *  - salvar o animal sozinho ao ler o brinco com o bastão no cadastro;
+ *  - falar o brinco e o peso na pesagem (voz do Android), desligado por padrão.
  *
  * Os valores são estados do Compose: quem os lê dentro de uma tela recompõe quando mudam.
  */
@@ -28,6 +29,8 @@ object Aparencia {
         private set
     var salvarAoLerBastao by mutableStateOf(false)
         private set
+    var falarPesagem by mutableStateOf(false)
+        private set
 
     /** Chamar no onCreate de cada Activity, antes do setContent. */
     fun iniciar(contexto: Context) {
@@ -37,6 +40,7 @@ object Aparencia {
         escalaFonte = p.getFloat("escala_fonte", FONTE_NORMAL)
         altoContraste = p.getBoolean("alto_contraste", false)
         salvarAoLerBastao = p.getBoolean("salvar_ao_ler_bastao", false)
+        falarPesagem = p.getBoolean("falar_pesagem", false)
     }
 
     fun definirEscalaFonte(valor: Float) {
@@ -52,5 +56,10 @@ object Aparencia {
     fun definirSalvarAoLerBastao(valor: Boolean) {
         salvarAoLerBastao = valor
         prefs?.edit()?.putBoolean("salvar_ao_ler_bastao", valor)?.apply()
+    }
+
+    fun definirFalarPesagem(valor: Boolean) {
+        falarPesagem = valor
+        prefs?.edit()?.putBoolean("falar_pesagem", valor)?.apply()
     }
 }

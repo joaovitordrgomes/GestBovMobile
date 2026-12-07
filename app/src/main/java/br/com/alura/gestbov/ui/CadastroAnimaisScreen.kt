@@ -19,12 +19,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,8 +40,10 @@ import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import br.com.alura.gestbov.api.ItemSanitario
@@ -86,6 +93,7 @@ import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.Sexo
 import androidx.compose.foundation.clickable
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextDecoration
 import br.com.alura.gestbov.ui.theme.AccentText
@@ -120,6 +128,7 @@ fun CadastroAnimaisScreen(
     lotesExistentes: List<String>,
     onVoltar: () -> Unit,
     onSalvar: (DadosComuns, List<ItemBrinco>, (ResultadoCadastro) -> Unit) -> Unit,
+    onDesfazerCadastro: (String, (String?) -> Unit) -> Unit = { _, resultado -> resultado("Desfazer cadastro indisponível.") },
     modifier: Modifier = Modifier,
     pastosExistentes: List<String> = emptyList(),
     // Opcionais: se vierem null, a genealogia não é validada contra o rebanho.
@@ -148,7 +157,25 @@ fun CadastroAnimaisScreen(
 ) {
     val escopo = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val tecladoVisivel = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val focoBrinco = remember { FocusRequester() }
+    val focoRfid = remember { FocusRequester() }
+    val focoCategoria = remember { FocusRequester() }
+    val focoRaca = remember { FocusRequester() }
+    val focoNascimentoIdade = remember { FocusRequester() }
+    val focoNascimentoData = remember { FocusRequester() }
+    val focoLote = remember { FocusRequester() }
+    val focoOrigem = remember { FocusRequester() }
+    val focoProtocolo = remember { FocusRequester() }
+
+    // Avança para o próximo campo obrigatório, rolando a lista quando necessário.
+    val avancarPara: (Int, FocusRequester) -> Unit = { indice, foco ->
+        escopo.launch {
+            listState.animateScrollToItem(indice)
+            delay(120)
+            runCatching { foco.requestFocus() }
+        }
+    }
     // guarda o último fornecedor usado, para já vir escolhido na próxima vez
     val prefsCadastro = LocalContext.current
         .getSharedPreferences("gestbov_cadastro", Context.MODE_PRIVATE)
@@ -169,19 +196,19 @@ fun CadastroAnimaisScreen(
 
     // Características e manejo (costumam se repetir entre animais seguidos)
     // Já vêm preenchidos com o mais comum (fêmea, novilha, nelore, compra); dá para trocar
-    var raca by rememberSaveable { mutableStateOf("Nelore") }
-    var sexo by rememberSaveable { mutableStateOf(Sexo.FEMEA) }
-    var categoria by rememberSaveable { mutableStateOf("Novilha") }
-    var lote by rememberSaveable { mutableStateOf("") }
-    var pasto by rememberSaveable { mutableStateOf("") }
+    var raca by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_raca", "Nelore") ?: "Nelore") }
+    var sexo by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_sexo", Sexo.FEMEA) ?: Sexo.FEMEA) }
+    var categoria by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_categoria", "Novilha") ?: "Novilha") }
+    var lote by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_lote", "") ?: "") }
+    var pasto by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_pasto", "") ?: "") }
     // "nascimento" | "compra" | "transferencia" (os valores que a base aceita) ou vazio
-    var origem by rememberSaveable { mutableStateOf("compra") }
+    var origem by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_origem", "compra") ?: "compra") }
     var fornecedorNome by rememberSaveable { mutableStateOf("") }
     var dialogoFornecedor by rememberSaveable { mutableStateOf(false) }
     var novoFornecedor by rememberSaveable { mutableStateOf("") }
     var erroNovoFornecedor by remember { mutableStateOf<String?>(null) }
     var salvandoFornecedor by remember { mutableStateOf(false) }
-    var protocolo by rememberSaveable { mutableStateOf("") }
+    var protocolo by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_protocolo", "") ?: "") }
     var dialogoProtocolo by rememberSaveable { mutableStateOf(false) }
     var novoProtocolo by rememberSaveable { mutableStateOf("") }
 
@@ -203,6 +230,13 @@ fun CadastroAnimaisScreen(
 
     var salvando by remember { mutableStateOf(false) }
     var cadastradosNaSessao by rememberSaveable { mutableStateOf(0) }
+    var ultimoCadastroDesfazivel by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmarDesfazer by rememberSaveable { mutableStateOf(false) }
+    var desfazendoCadastro by remember { mutableStateOf(false) }
+    var confirmarRevisao by rememberSaveable { mutableStateOf(false) }
+    var acaoAposRevisao by remember { mutableStateOf<Boolean?>(null) }
+    var statusUltimoCadastro by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendentesUltimoCadastro by rememberSaveable { mutableStateOf(0) }
     /** Brincos cadastrados nesta sessão para evitar duplicados locais imediatos. */
     var brincosCadastradosSessao by remember { mutableStateOf(emptySet<String>()) }
     var aviso by remember { mutableStateOf<Aviso?>(null) }
@@ -255,6 +289,27 @@ fun CadastroAnimaisScreen(
             brincosCadastradosSessao.any { it.equals(brinco.trim(), ignoreCase = true) }
     val rfidDonoExistente = rfidsExistentes[rfid.trim()]
     val bastaoConectado = bastao?.estado?.collectAsState()?.value?.status == StatusBastao.CONECTADO
+    val deslocamentoItens = (if (bastaoConectado) 1 else 0) +
+            (if (cadastradosNaSessao > 0) 1 else 0)
+    val indiceIdentificacao = deslocamentoItens
+    val indiceCaracteristicas = deslocamentoItens + 1
+    val indiceManejo = deslocamentoItens + 2
+    val indiceSanidade = deslocamentoItens + 3
+
+    // Cada pendência funciona como atalho para o campo correspondente.
+    val navegarParaPendencia: (String) -> Unit = { pendencia ->
+        when {
+            pendencia == "Brinco" -> avancarPara(indiceIdentificacao, focoBrinco)
+            pendencia == "RFID" -> avancarPara(indiceIdentificacao, focoRfid)
+            pendencia == "Categoria" -> avancarPara(indiceCaracteristicas, focoCategoria)
+            pendencia == "Raça" -> avancarPara(indiceCaracteristicas, focoRaca)
+            pendencia == "Idade" -> avancarPara(indiceCaracteristicas, focoNascimentoIdade)
+            pendencia == "Data de nascimento" -> avancarPara(indiceCaracteristicas, focoNascimentoData)
+            pendencia == "Lote" -> avancarPara(indiceManejo, focoLote)
+            pendencia == "Origem" -> avancarPara(indiceManejo, focoOrigem)
+            pendencia.startsWith("Protocolo") -> avancarPara(indiceSanidade, focoProtocolo)
+        }
+    }
 
     val fornecedorSelecionado = fornecedores.firstOrNull {
         it.nome.equals(fornecedorNome.trim(), ignoreCase = true)
@@ -410,6 +465,23 @@ fun CadastroAnimaisScreen(
             }
 
             if (resultado.cadastrados > 0) {
+                val brincoSalvoParaDesfazer = brinco.trim()
+                ultimoCadastroDesfazivel = brincoSalvoParaDesfazer
+                pendentesUltimoCadastro = resultado.pendentes
+                statusUltimoCadastro = if (resultado.pendentes > 0) {
+                    "Salvo no aparelho · aguardando sincronização"
+                } else {
+                    "Sincronizado com o servidor"
+                }
+                prefsCadastro.edit()
+                    .putString("ultima_raca", raca)
+                    .putString("ultimo_sexo", sexo)
+                    .putString("ultima_categoria", categoria)
+                    .putString("ultimo_lote", lote)
+                    .putString("ultimo_pasto", pasto)
+                    .putString("ultima_origem", origem)
+                    .putString("ultimo_protocolo", protocolo)
+                    .apply()
                 if (cadastrarOutro || erroBase != null) {
                     val brincoSalvo = brinco.trim()
                     cadastradosNaSessao += resultado.cadastrados
@@ -549,6 +621,79 @@ fun CadastroAnimaisScreen(
         )
     }
 
+    if (confirmarRevisao) {
+        AlertDialogPadrao(
+            onDismissRequest = { confirmarRevisao = false; acaoAposRevisao = null },
+            title = { Text("Confira os dados do animal") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Brinco: ${brinco.trim()}")
+                    Text("RFID: ${rfid.trim()}")
+                    Text("Sexo: ${if (sexo == Sexo.MACHO) "Macho" else "Fêmea"}")
+                    Text("Categoria: $categoria · Raça: $raca")
+                    Text("Lote: $lote${if (pasto.isNotBlank()) " · Pasto: $pasto" else ""}")
+                    Text("Nascimento: ${if (modoIdade) "$idadeMesesTexto meses" else dataNascimentoTexto}")
+                    Text("Origem: $origem · Protocolo: $protocolo")
+                    if (peso.isNotBlank()) Text("Peso: $peso kg")
+                    if (nome.isNotBlank()) Text("Nome: $nome")
+                    if (faltando.isNotEmpty()) {
+                        Text("Pendências: ${faltando.joinToString(", ")}", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = podeSalvar,
+                    onClick = {
+                        val continuar = acaoAposRevisao ?: false
+                        confirmarRevisao = false
+                        acaoAposRevisao = null
+                        salvar(cadastrarOutro = continuar)
+                    }
+                ) { Text("Confirmar cadastro", color = AccentText) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarRevisao = false; acaoAposRevisao = null }) {
+                    Text("Voltar e editar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (confirmarDesfazer) {
+        AlertDialogPadrao(
+            onDismissRequest = { if (!desfazendoCadastro) confirmarDesfazer = false },
+            title = { Text("Desfazer último cadastro?") },
+            text = { Text("O animal ${ultimoCadastroDesfazivel.orEmpty()} será removido do rebanho. Os dados que você já preencheu no formulário atual serão mantidos.") },
+            confirmButton = {
+                TextButton(
+                    enabled = !desfazendoCadastro,
+                    onClick = {
+                        val brincoAlvo = ultimoCadastroDesfazivel ?: return@TextButton
+                        desfazendoCadastro = true
+                        onDesfazerCadastro(brincoAlvo) { erro ->
+                            desfazendoCadastro = false
+                            confirmarDesfazer = false
+                            if (erro == null) {
+                                ultimoCadastroDesfazivel = null
+                                statusUltimoCadastro = null
+                                cadastradosNaSessao = (cadastradosNaSessao - 1).coerceAtLeast(0)
+                                aviso = Aviso("Cadastro do brinco $brincoAlvo desfeito.", erro = false)
+                            } else {
+                                aviso = Aviso("Não foi possível desfazer: $erro", erro = true)
+                            }
+                        }
+                    }
+                ) { Text(if (desfazendoCadastro) "Desfazendo…" else "Desfazer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarDesfazer = false }, enabled = !desfazendoCadastro) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
     if (dialogoFornecedor) {
         AlertDialogPadrao(
             onDismissRequest = { if (!salvandoFornecedor) dialogoFornecedor = false },
@@ -632,297 +777,491 @@ fun CadastroAnimaisScreen(
             )
         },
         bottomBar = {
-            BarraAcoesCadastro(
-                faltando = faltando,
-                podeSalvar = podeSalvar,
-                salvando = salvando,
-                onSalvarEContinuar = { salvar(cadastrarOutro = true) },
-                onCadastrar = { salvar(cadastrarOutro = false) },
-                onCancelar = { pedirSaida() }
-            )
+            // Libera a área ocupada pela barra de ações enquanto o teclado está aberto.
+            if (!tecladoVisivel) {
+                BarraAcoesCadastro(
+                    faltando = faltando,
+                    podeSalvar = podeSalvar,
+                    salvando = salvando,
+                    onSalvarEContinuar = { acaoAposRevisao = true; confirmarRevisao = true },
+                    onCadastrar = { acaoAposRevisao = false; confirmarRevisao = true },
+                    onCancelar = { pedirSaida() }
+                )
+            }
         }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            AnimatedVisibility(visible = aviso != null) {
-                aviso?.let {
-                    BannerAviso(
-                        aviso = it,
-                        onFechar = { aviso = null }
-                    )
-                }
-            }
-
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            focoGeral.clearFocus()
-                            tecladoGeral?.hide()
-                        }
-                    },
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(30.dp)
+                    .fillMaxSize()
+                    .padding(padding)
             ) {
-                if (bastaoConectado) {
-                    item(key = "salvar-ao-ler") {
-                        LinhaSwitch(
-                            titulo = "Salvar ao ler o bastão",
-                            descricao = "Com o brinco e os campos obrigatórios preenchidos, passe o bastão: o animal é salvo e o próximo abre sozinho.",
-                            marcado = Aparencia.salvarAoLerBastao,
-                            onMudar = Aparencia::definirSalvarAoLerBastao
+                AnimatedVisibility(visible = aviso != null) {
+                    aviso?.let {
+                        BannerAviso(
+                            aviso = it,
+                            onFechar = { aviso = null }
                         )
                     }
                 }
-                if (cadastradosNaSessao > 0) {
-                    item(key = "dica") { DicaCamposMantidos() }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(
+                        horizontal = 20.dp,
+                        vertical = if (tecladoVisivel) 4.dp else 8.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (tecladoVisivel) 4.dp else 8.dp)
+                ) {
+                    val totalObrigatorios = 8
+                    val preenchidos = (totalObrigatorios - faltando.size).coerceIn(0, totalObrigatorios)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (tecladoVisivel) "Obrigatórios preenchidos" else "Preenchimento obrigatório",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("$preenchidos/$totalObrigatorios", style = MaterialTheme.typography.labelLarge, color = AccentText, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!tecladoVisivel) {
+                        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50.dp)).background(Border)) {
+                            Box(
+                                Modifier.fillMaxWidth(preenchidos.toFloat() / totalObrigatorios)
+                                    .height(8.dp).clip(RoundedCornerShape(50.dp)).background(PrimaryGreen)
+                            )
+                        }
+                    }
+                    if (faltando.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            items(faltando, key = { it }) { pendencia ->
+                                val rotuloPendencia = if (pendencia.startsWith("Protocolo")) "Protocolo" else pendencia
+                                AssistChip(
+                                    onClick = { navegarParaPendencia(pendencia) },
+                                    label = { Text(rotuloPendencia, maxLines = 1) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.ErrorOutline,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (!tecladoVisivel && statusUltimoCadastro != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SageSurface).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Info, contentDescription = null, tint = AccentText)
+                            Column(Modifier.weight(1f)) {
+                                Text(statusUltimoCadastro.orEmpty(), style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                if (pendentesUltimoCadastro > 0) Text("${pendentesUltimoCadastro} ${if (pendentesUltimoCadastro == 1) "animal aguardando envio" else "animais aguardando envio"}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
+                            if (ultimoCadastroDesfazivel != null) {
+                                TextButton(onClick = { confirmarDesfazer = true }) {
+                                    Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("Desfazer")
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // IDENTIFICAÇÃO
-                item(key = "identificacao") {
-                    SecaoFormulario("Identificação", comDivisor = false) {
-                        Box(modifier = Modifier.focusRequester(focoBrinco)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                focoGeral.clearFocus()
+                                tecladoGeral?.hide()
+                            }
+                        },
+                    contentPadding = PaddingValues(
+                        horizontal = 20.dp,
+                        vertical = if (tecladoVisivel) 8.dp else 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (tecladoVisivel) 16.dp else 30.dp)
+                ) {
+                    if (bastaoConectado) {
+                        item(key = "salvar-ao-ler") {
+                            LinhaSwitch(
+                                titulo = "Salvar ao ler o bastão",
+                                descricao = "Com o brinco e os campos obrigatórios preenchidos, passe o bastão: o animal é salvo e o próximo abre sozinho.",
+                                marcado = Aparencia.salvarAoLerBastao,
+                                onMudar = Aparencia::definirSalvarAoLerBastao
+                            )
+                        }
+                    }
+                    if (cadastradosNaSessao > 0) {
+                        item(key = "dica") { DicaCamposMantidos() }
+                    }
+
+                    // IDENTIFICAÇÃO
+                    item(key = "identificacao") {
+                        SecaoFormulario("Identificação", comDivisor = false) {
+                            Box {
+                                CampoRotulado(
+                                    valor = brinco,
+                                    onChange = { brinco = it.filter { c -> c.isDigit() }.take(BRINCO_MAX_DIGITOS) },
+                                    rotulo = "Brinco *",
+                                    placeholder = "Número de identificação",
+                                    teclado = KeyboardType.Number,
+                                    isError = brincoDuplicado,
+                                    ajuda = if (brincoDuplicado) "Este brinco já está cadastrado." else null,
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoBrinco,
+                                    aoAvancar = { avancarPara(indiceIdentificacao, focoRfid) }
+                                )
+                            }
+
                             CampoRotulado(
-                                valor = brinco,
-                                onChange = { brinco = it.filter { c -> c.isDigit() }.take(BRINCO_MAX_DIGITOS) },
-                                rotulo = "Brinco *",
-                                placeholder = "Número de identificação",
-                                teclado = KeyboardType.Number,
-                                isError = brincoDuplicado,
-                                ajuda = if (brincoDuplicado) "Este brinco já está cadastrado." else null,
+                                valor = nome,
+                                onChange = { nome = it },
+                                rotulo = "Nome",
+                                placeholder = "Apelido do animal (opcional)",
                                 imeAction = ImeAction.Next
                             )
-                        }
 
-                        CampoRotulado(
-                            valor = nome,
-                            onChange = { nome = it },
-                            rotulo = "Nome",
-                            placeholder = "Apelido do animal (opcional)",
-                            imeAction = ImeAction.Next
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CampoRotulado(
-                                valor = rfid,
-                                onChange = { rfid = it },
-                                rotulo = "RFID (obrigatório)",
-                                placeholder = if (bastaoConectado) "Leia com o bastão" else "Digite o RFID",
-                                teclado = KeyboardType.Number,
-                                capitalizacao = KeyboardCapitalization.Characters,
-                                imeAction = ImeAction.Next,
-                                isError = rfidDonoExistente != null,
-                                ajuda = when {
-                                    rfidDonoExistente != null -> "Já é do brinco $rfidDonoExistente."
-                                    rfid.isBlank() -> "Obrigatório."
-                                    bastaoConectado -> "Bastão pronto."
-                                    else -> null
-                                },
-                            )
-                            CampoRotulado(
-                                valor = sisbov,
-                                onChange = { sisbov = it },
-                                rotulo = "SISBOV",
-                                placeholder = "Opcional",
-                                teclado = KeyboardType.Number,
-                                imeAction = ImeAction.Next,
-                            )
-                        }
-                    }
-                }
-
-                // CARACTERÍSTICAS
-                item(key = "caracteristicas") {
-                    SecaoFormulario("Características") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "Sexo *",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ChipOpcao(
-                                    "Macho",
-                                    sexo == Sexo.MACHO,
-                                    {
-                                        if (sexo != Sexo.MACHO) {
-                                            sexo = Sexo.MACHO
-                                            if (categoria in categoriasPara(Sexo.FEMEA)) {
-                                                categoria = ""
-                                            }
-                                        }
-                                    }
-                                )
-                                ChipOpcao(
-                                    "Fêmea",
-                                    sexo == Sexo.FEMEA,
-                                    {
-                                        if (sexo != Sexo.FEMEA) {
-                                            sexo = Sexo.FEMEA
-                                            if (categoria in categoriasPara(Sexo.MACHO)) {
-                                                categoria = ""
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            SelecaoDropdown(
-                                valor = categoria,
-                                onChange = { categoria = it },
-                                rotulo = "Categoria *",
-                                opcoes = categoriasPara(sexo),
-                                placeholder = "Selecione",
-                                imeAction = ImeAction.Next,
-                                ajuda = if (categoria.isBlank()) "Obrigatório." else null,
-                            )
-
-                            SelecaoDropdown(
-                                valor = raca,
-                                onChange = { raca = it },
-                                rotulo = "Raça *",
-                                opcoes = RACAS,
-                                placeholder = "Selecione",
-                                imeAction = ImeAction.Next,
-                                ajuda = if (raca.isBlank()) "Obrigatório." else null,
-                            )
-                        }
-
-                        // Data de nascimento: entra como data ou como idade, como no site
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "Data de nascimento *",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ChipOpcao(
-                                    "Data",
-                                    !modoIdade,
-                                    { modoIdade = false }
-                                )
-                                ChipOpcao(
-                                    "Idade (meses)",
-                                    modoIdade,
-                                    { modoIdade = true }
-                                )
-                            }
-
-                            if (modoIdade) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 CampoRotulado(
-                                    valor = idadeMesesTexto,
-                                    onChange = { idadeMesesTexto = it },
-                                    rotulo = "Idade na entrada (meses)",
-                                    placeholder = "Ex.: 24",
+                                    valor = rfid,
+                                    onChange = { rfid = it },
+                                    rotulo = "RFID (obrigatório)",
+                                    placeholder = if (bastaoConectado) "Leia com o bastão" else "Digite o RFID",
                                     teclado = KeyboardType.Number,
-                                    isError = idadeInvalida,
+                                    capitalizacao = KeyboardCapitalization.Characters,
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoRfid,
+                                    aoAvancar = { avancarPara(indiceCaracteristicas, focoCategoria) },
+                                    isError = rfidDonoExistente != null,
                                     ajuda = when {
-                                        idadeInvalida -> "Informe um número de 0 a 999."
-                                        idadeMesesTexto.isBlank() -> "Obrigatório."
-                                        else -> "A data de nascimento é calculada a partir da idade."
+                                        rfidDonoExistente != null -> "Já é do brinco $rfidDonoExistente."
+                                        rfid.isBlank() -> "Obrigatório."
+                                        bastaoConectado -> "Bastão pronto."
+                                        else -> null
                                     },
-                                    imeAction = ImeAction.Next
                                 )
-                            } else {
-                                CampoData(
-                                    valor = dataNascimentoTexto,
-                                    onChange = { dataNascimentoTexto = it },
-                                    rotulo = "Data de nascimento",
-                                    mostrarRotulo = false,
-                                    isError = dataNascInvalida,
-                                    ajuda = if (dataNascInvalida) {
-                                        if (dataNascFutura) "A data de nascimento não pode ser futura."
-                                        else "Use o formato dd/mm/aaaa."
-                                    } else {
-                                        "Obrigatório."
-                                    },
-                                    imeAction = ImeAction.Next
+                                CampoRotulado(
+                                    valor = sisbov,
+                                    onChange = { sisbov = it },
+                                    rotulo = "SISBOV",
+                                    placeholder = "Opcional",
+                                    teclado = KeyboardType.Number,
+                                    imeAction = ImeAction.Next,
                                 )
                             }
                         }
                     }
-                }
 
-                // MANEJO
-                item(key = "manejo") {
-                    SecaoFormulario("Manejo") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            SelecaoDropdown(
-                                valor = lote,
-                                onChange = { lote = it },
-                                rotulo = "Lote *",
-                                opcoes = lotes,
-                                placeholder = "Selecione ou digite",
-                                imeAction = ImeAction.Next,
-                                ajuda = if (lote.isBlank()) "Obrigatório." else null,
-                            )
+                    // CARACTERÍSTICAS
+                    item(key = "caracteristicas") {
+                        SecaoFormulario("Características") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    "Sexo *",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary
+                                )
 
-                            SelecaoDropdown(
-                                valor = pasto,
-                                onChange = { pasto = it },
-                                rotulo = "Pasto",
-                                opcoes = pastos,
-                                placeholder = "Selecione ou digite",
-                                limparLabel = "—",
-                                imeAction = ImeAction.Next,
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Origem *",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ORIGENS.forEach { (valor, rotuloOrigem) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ChipOpcao(
-                                        texto = rotuloOrigem,
-                                        selecionado = origem == valor,
-                                        onClick = { origem = valor },
-                                        modifier = Modifier.weight(1f)
+                                        "Macho",
+                                        sexo == Sexo.MACHO,
+                                        {
+                                            if (sexo != Sexo.MACHO) {
+                                                sexo = Sexo.MACHO
+                                                if (categoria in categoriasPara(Sexo.FEMEA)) {
+                                                    categoria = ""
+                                                }
+                                            }
+                                        }
+                                    )
+                                    ChipOpcao(
+                                        "Fêmea",
+                                        sexo == Sexo.FEMEA,
+                                        {
+                                            if (sexo != Sexo.FEMEA) {
+                                                sexo = Sexo.FEMEA
+                                                if (categoria in categoriasPara(Sexo.MACHO)) {
+                                                    categoria = ""
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                SelecaoDropdown(
+                                    valor = categoria,
+                                    onChange = { categoria = it },
+                                    rotulo = "Categoria *",
+                                    opcoes = categoriasPara(sexo),
+                                    placeholder = "Selecione",
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoCategoria,
+                                    aoAvancar = { runCatching { focoRaca.requestFocus() } },
+                                    ajuda = if (categoria.isBlank()) "Obrigatório." else null,
+                                )
+
+                                SelecaoDropdown(
+                                    valor = raca,
+                                    onChange = { raca = it },
+                                    rotulo = "Raça *",
+                                    opcoes = RACAS,
+                                    placeholder = "Selecione",
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoRaca,
+                                    aoAvancar = {
+                                        if (modoIdade) avancarPara(indiceCaracteristicas, focoNascimentoIdade)
+                                        else avancarPara(indiceCaracteristicas, focoNascimentoData)
+                                    },
+                                    ajuda = if (raca.isBlank()) "Obrigatório." else null,
+                                )
+                            }
+
+                            // Data de nascimento: entra como data ou como idade, como no site
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    "Data de nascimento *",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ChipOpcao(
+                                        "Data",
+                                        !modoIdade,
+                                        { modoIdade = false }
+                                    )
+                                    ChipOpcao(
+                                        "Idade (meses)",
+                                        modoIdade,
+                                        { modoIdade = true }
+                                    )
+                                }
+
+                                if (modoIdade) {
+                                    CampoRotulado(
+                                        valor = idadeMesesTexto,
+                                        onChange = { idadeMesesTexto = it },
+                                        rotulo = "Idade na entrada (meses)",
+                                        placeholder = "Ex.: 24",
+                                        teclado = KeyboardType.Number,
+                                        isError = idadeInvalida,
+                                        ajuda = when {
+                                            idadeInvalida -> "Informe um número de 0 a 999."
+                                            idadeMesesTexto.isBlank() -> "Obrigatório."
+                                            else -> "A data de nascimento é calculada a partir da idade."
+                                        },
+                                        imeAction = ImeAction.Next,
+                                        focusRequester = focoNascimentoIdade,
+                                        aoAvancar = { avancarPara(indiceManejo, focoLote) }
+                                    )
+                                } else {
+                                    CampoData(
+                                        valor = dataNascimentoTexto,
+                                        onChange = { dataNascimentoTexto = it },
+                                        rotulo = "Data de nascimento",
+                                        mostrarRotulo = false,
+                                        isError = dataNascInvalida,
+                                        ajuda = if (dataNascInvalida) {
+                                            if (dataNascFutura) "A data de nascimento não pode ser futura."
+                                            else "Use o formato dd/mm/aaaa."
+                                        } else {
+                                            "Obrigatório."
+                                        },
+                                        imeAction = ImeAction.Next,
+                                        focusRequester = focoNascimentoData,
+                                        aoAvancar = { avancarPara(indiceManejo, focoLote) }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        // Compra: de quem veio o animal
-                        AnimatedVisibility(visible = origem == "compra") {
+                    // MANEJO
+                    item(key = "manejo") {
+                        SecaoFormulario("Manejo") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                SelecaoDropdown(
+                                    valor = lote,
+                                    onChange = { lote = it },
+                                    rotulo = "Lote *",
+                                    opcoes = lotes,
+                                    placeholder = "Selecione ou digite",
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoLote,
+                                    aoAvancar = { avancarPara(indiceSanidade, focoProtocolo) },
+                                    ajuda = if (lote.isBlank()) "Obrigatório." else null,
+                                )
+
+                                SelecaoDropdown(
+                                    valor = pasto,
+                                    onChange = { pasto = it },
+                                    rotulo = "Pasto",
+                                    opcoes = pastos,
+                                    placeholder = "Selecione ou digite",
+                                    limparLabel = "—",
+                                    imeAction = ImeAction.Next,
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Origem *",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+                                Row(
+                                    modifier = Modifier.focusRequester(focoOrigem).focusable(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ORIGENS.forEach { (valor, rotuloOrigem) ->
+                                        ChipOpcao(
+                                            texto = rotuloOrigem,
+                                            selecionado = origem == valor,
+                                            onClick = { origem = valor },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Compra: de quem veio o animal
+                            AnimatedVisibility(visible = origem == "compra") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SelecaoDropdown(
+                                        valor = fornecedorNome,
+                                        onChange = { fornecedorNome = it },
+                                        rotulo = "Fornecedor",
+                                        opcoes = fornecedores.map { it.nome },
+                                        placeholder = "Digite o nome do fornecedor",
+                                        limparLabel = "—",
+                                        imeAction = ImeAction.Next
+                                    )
+                                    if (fornecedorInvalido) {
+                                        Text(
+                                            text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    Text(
+                                        text = "Fornecedor novo? Cadastrar",
+                                        modifier = Modifier
+                                            .clickable {
+                                                novoFornecedor = fornecedorNome.trim()
+                                                erroNovoFornecedor = null
+                                                dialogoFornecedor = true
+                                            }
+                                            .padding(vertical = 6.dp),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = AccentText,
+                                        textDecoration = TextDecoration.Underline
+                                    )
+                                }
+                            }
+
+                            CampoData(
+                                valor = dataEntradaTexto,
+                                onChange = { dataEntradaTexto = it },
+                                rotulo = "Data de entrada",
+                                isError = dataEntradaInvalida,
+                                ajuda = if (dataEntradaInvalida) {
+                                    "Use o formato dd/mm/aaaa, sem data futura."
+                                } else {
+                                    "Por padrão é hoje. Toque no calendário para mudar."
+                                },
+                                imeAction = ImeAction.Next
+                            )
+
+                            CampoRotulado(
+                                valor = peso,
+                                onChange = { peso = it },
+                                rotulo = "Peso de entrada (kg)",
+                                placeholder = "Ex.: 250",
+                                teclado = KeyboardType.Decimal,
+                                isError = pesoInvalido,
+                                ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else "Vira o peso atual até a 1ª pesagem.",
+                                imeAction = ImeAction.Next
+                            )
+                            if (modoDesenvolvedor) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Modo teste da balança", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                        Text(
+                                            "Permite usar uma leitura ainda oscilando. Exclusivo para desenvolvimento.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = modoTesteBalanca,
+                                        onCheckedChange = { modoTesteBalanca = it },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = PrimaryGreen)
+                                    )
+                                }
+                            }
+                            PesoDaBalancaCampo(
+                                balanca = balanca,
+                                onUsar = { peso = textoKg(it) },
+                                modoTeste = modoDesenvolvedor && modoTesteBalanca
+                            )
+                        }
+                    }
+
+                    // SANIDADE
+                    item(key = "sanidade") {
+                        SecaoFormulario("Sanidade") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SelecaoDropdown(
-                                    valor = fornecedorNome,
-                                    onChange = { fornecedorNome = it },
-                                    rotulo = "Fornecedor",
-                                    opcoes = fornecedores.map { it.nome },
-                                    placeholder = "Digite o nome do fornecedor",
-                                    limparLabel = "—",
-                                    imeAction = ImeAction.Next
+                                    valor = protocolo,
+                                    onChange = { protocolo = it },
+                                    rotulo = "Protocolo de entrada *",
+                                    opcoes = protocolosExistentes,
+                                    placeholder = if (protocolosExistentes.isEmpty()) {
+                                        "Nenhum protocolo cadastrado"
+                                    } else {
+                                        "Selecione um protocolo"
+                                    },
+                                    capitalizacao = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Next,
+                                    focusRequester = focoProtocolo,
+                                    ajuda = if (protocolo.isBlank()) "Obrigatório." else null,
                                 )
-                                if (fornecedorInvalido) {
+                                if (protocolosExistentes.isEmpty() && avisoProtocolos != null) {
                                     Text(
-                                        text = "Fornecedor não encontrado. Escolha um da lista ou cadastre abaixo.",
+                                        text = "Não consegui trazer os protocolos da base ($avisoProtocolos).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                if (protocoloInvalido) {
+                                    Text(
+                                        text = "Protocolo não encontrado. Escolha um da lista ou cadastre abaixo.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 }
                                 Text(
-                                    text = "Fornecedor novo? Cadastrar",
+                                    text = "Protocolo novo? Cadastrar",
                                     modifier = Modifier
                                         .clickable {
-                                            novoFornecedor = fornecedorNome.trim()
-                                            erroNovoFornecedor = null
-                                            dialogoFornecedor = true
+                                            novoProtocolo = if (protocoloInvalido) protocolo.trim() else ""
+                                            dialogoProtocolo = true
                                         }
                                         .padding(vertical = 6.dp),
                                     style = MaterialTheme.typography.titleSmall,
@@ -931,158 +1270,59 @@ fun CadastroAnimaisScreen(
                                 )
                             }
                         }
+                    }
 
-                        CampoData(
-                            valor = dataEntradaTexto,
-                            onChange = { dataEntradaTexto = it },
-                            rotulo = "Data de entrada",
-                            isError = dataEntradaInvalida,
-                            ajuda = if (dataEntradaInvalida) {
-                                "Use o formato dd/mm/aaaa, sem data futura."
-                            } else {
-                                "Por padrão é hoje. Toque no calendário para mudar."
-                            },
-                            imeAction = ImeAction.Next
-                        )
+                    // GENEALOGIA
+                    item(key = "genealogia") {
+                        SecaoFormulario("Genealogia") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CampoRotulado(
+                                    valor = matriz,
+                                    onChange = { matriz = it },
+                                    rotulo = "Brinco da mãe",
+                                    placeholder = "Opcional",
+                                    capitalizacao = KeyboardCapitalization.Characters,
+                                    isError = matrizInvalida,
+                                    ajuda = "Precisa ser uma fêmea cadastrada.",
+                                    imeAction = ImeAction.Next,
+                                )
 
-                        CampoRotulado(
-                            valor = peso,
-                            onChange = { peso = it },
-                            rotulo = "Peso de entrada (kg)",
-                            placeholder = "Ex.: 250",
-                            teclado = KeyboardType.Decimal,
-                            isError = pesoInvalido,
-                            ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else "Vira o peso atual até a 1ª pesagem.",
-                            imeAction = ImeAction.Next
-                        )
-                        if (modoDesenvolvedor) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Modo teste da balança", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                    Text(
-                                        "Permite usar uma leitura ainda oscilando. Exclusivo para desenvolvimento.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Switch(
-                                    checked = modoTesteBalanca,
-                                    onCheckedChange = { modoTesteBalanca = it },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = PrimaryGreen)
+                                CampoRotulado(
+                                    valor = pai,
+                                    onChange = { pai = it },
+                                    rotulo = "Brinco do pai",
+                                    placeholder = "Opcional",
+                                    capitalizacao = KeyboardCapitalization.Characters,
+                                    isError = paiInvalido,
+                                    ajuda = "Precisa ser um macho cadastrado.",
+                                    imeAction = ImeAction.Done,
                                 )
                             }
                         }
-                        PesoDaBalancaCampo(
-                            balanca = balanca,
-                            onUsar = { peso = textoKg(it) },
-                            modoTeste = modoDesenvolvedor && modoTesteBalanca
-                        )
                     }
-                }
 
-                // SANIDADE
-                item(key = "sanidade") {
-                    SecaoFormulario("Sanidade") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SelecaoDropdown(
-                                valor = protocolo,
-                                onChange = { protocolo = it },
-                                rotulo = "Protocolo de entrada *",
-                                opcoes = protocolosExistentes,
-                                placeholder = if (protocolosExistentes.isEmpty()) {
-                                    "Nenhum protocolo cadastrado"
-                                } else {
-                                    "Selecione um protocolo"
-                                },
-                                capitalizacao = KeyboardCapitalization.Sentences,
-                                imeAction = ImeAction.Next,
-                                ajuda = if (protocolo.isBlank()) "Obrigatório." else null,
-                            )
-                            if (protocolosExistentes.isEmpty() && avisoProtocolos != null) {
-                                Text(
-                                    text = "Não consegui trazer os protocolos da base ($avisoProtocolos).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            if (protocoloInvalido) {
-                                Text(
-                                    text = "Protocolo não encontrado. Escolha um da lista ou cadastre abaixo.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            Text(
-                                text = "Protocolo novo? Cadastrar",
-                                modifier = Modifier
-                                    .clickable {
-                                        novoProtocolo = if (protocoloInvalido) protocolo.trim() else ""
-                                        dialogoProtocolo = true
-                                    }
-                                    .padding(vertical = 6.dp),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = AccentText,
-                                textDecoration = TextDecoration.Underline
-                            )
-                        }
-                    }
-                }
-
-                // GENEALOGIA
-                item(key = "genealogia") {
-                    SecaoFormulario("Genealogia") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // OBSERVAÇÕES
+                    item(key = "observacoes") {
+                        SecaoFormulario("Observações") {
                             CampoRotulado(
-                                valor = matriz,
-                                onChange = { matriz = it },
-                                rotulo = "Brinco da mãe",
-                                placeholder = "Opcional",
-                                capitalizacao = KeyboardCapitalization.Characters,
-                                isError = matrizInvalida,
-                                ajuda = "Precisa ser uma fêmea cadastrada.",
-                                imeAction = ImeAction.Next,
-                            )
-
-                            CampoRotulado(
-                                valor = pai,
-                                onChange = { pai = it },
-                                rotulo = "Brinco do pai",
-                                placeholder = "Opcional",
-                                capitalizacao = KeyboardCapitalization.Characters,
-                                isError = paiInvalido,
-                                ajuda = "Precisa ser um macho cadastrado.",
-                                imeAction = ImeAction.Done,
+                                valor = observacoes,
+                                onChange = { observacoes = it },
+                                rotulo = "Observações",
+                                placeholder = "Opcional (saúde, comportamento, tratos...)",
+                                singleLine = false,
+                                minLines = 3,
+                                imeAction = ImeAction.Done
                             )
                         }
-                    }
-                }
-
-                // OBSERVAÇÕES
-                item(key = "observacoes") {
-                    SecaoFormulario("Observações") {
-                        CampoRotulado(
-                            valor = observacoes,
-                            onChange = { observacoes = it },
-                            rotulo = "Observações",
-                            placeholder = "Opcional (saúde, comportamento, tratos...)",
-                            singleLine = false,
-                            minLines = 3,
-                            imeAction = ImeAction.Done
-                        )
                     }
                 }
             }
-        }
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            ConfirmacaoSalvo(visivel = checkVisivel)
-        }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                ConfirmacaoSalvo(visivel = checkVisivel)
+            }
         }
     }
 }

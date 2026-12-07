@@ -49,7 +49,8 @@ import br.com.alura.gestbov.ui.theme.TextSecondary
 fun AparenciaDialog(
     onFechar: () -> Unit,
     /** Abre o seletor de arquivo para trazer de volta um backup de pendentes. null = sem o botão. */
-    onRestaurarBackup: (() -> Unit)? = null
+    onRestaurarBackup: (() -> Unit)? = null,
+    onSair: (() -> Unit)? = null
 ) {
     // O tamanho da letra só vale ao fechar: mudar a escala com a janela aberta refaz o
     // app inteiro por baixo e o diálogo "pisca". Aqui só o texto de exemplo muda.
@@ -60,7 +61,7 @@ fun AparenciaDialog(
     }
     AlertDialogPadrao(
         onDismissRequest = fechar,
-        title = { Text("Aparência e uso", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text("Configurações", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -110,6 +111,15 @@ fun AparenciaDialog(
                     marcado = Aparencia.salvarAoLerBastao,
                     onMudar = Aparencia::definirSalvarAoLerBastao
                 )
+                LinhaSwitch(
+                    titulo = "Narrador por voz",
+                    descricao = "A voz fala o que o bastão leu, para você não precisar olhar a tela: " +
+                            "na pesagem (“brinco 1234, 412 quilos”), no manejo sanitário (brinco lido, " +
+                            "repetido ou não cadastrado, e o resultado) e nos animais (dados do animal e carência). " +
+                            "Precisa da voz em português instalada no Android.",
+                    marcado = Aparencia.falarPesagem,
+                    onMudar = Aparencia::definirFalarPesagem
+                )
 
                 if (onRestaurarBackup != null) {
                     HorizontalDivider(
@@ -135,10 +145,24 @@ fun AparenciaDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = fechar,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Pronto", color = AccentText) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onSair != null) {
+                    TextButton(
+                        onClick = onSair,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Sair da conta", color = MaterialTheme.colorScheme.error) }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                TextButton(
+                    onClick = fechar,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Pronto", color = AccentText) }
+            }
         }
     )
 }

@@ -67,6 +67,9 @@ class BastaoBluetooth(
     private val _estado = MutableStateFlow(EstadoBastao(StatusBastao.DESCONECTADO))
     val estado: StateFlow<EstadoBastao> = _estado.asStateFlow()
 
+    private val _ultimaComunicacao = MutableStateFlow<Long?>(null)
+    val ultimaComunicacao: StateFlow<Long?> = _ultimaComunicacao.asStateFlow()
+
     /**
      * Códigos de 15 dígitos já validados. SharedFlow sem replay: só quem está
      * coletando na hora recebe (leitura sem tela ouvindo é descartada, como no site).
@@ -125,6 +128,7 @@ class BastaoBluetooth(
 
     /** [esquecer] = true: não reconecta sozinho na próxima vez que abrir o app. */
     fun desconectar(esquecer: Boolean = true) {
+        _ultimaComunicacao.value = null
         // 1º cancela (isActive vira false na hora, o job antigo para de mexer no estado);
         // 2º fecha o socket: read()/connect() bloqueiam a thread e só o close() destrava
         job?.cancel()
@@ -182,6 +186,7 @@ class BastaoBluetooth(
                     if (n < 0) throw IOException("fim do fluxo")
                     for (linha in leitor.alimentar(buffer, n)) {
                         val codigo = extrairCodigoRfid(linha) ?: continue
+                        _ultimaComunicacao.value = System.currentTimeMillis()
                         if (filtro.aceitar(codigo)) _leituras.tryEmit(codigo)
                     }
                 }

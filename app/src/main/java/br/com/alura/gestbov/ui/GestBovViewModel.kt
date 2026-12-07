@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.net.ConnectivityManager
 import br.com.alura.gestbov.data.AplicacaoPendente
+import br.com.alura.gestbov.data.FilaPesagens
 import br.com.alura.gestbov.data.PesagemPendente
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -52,6 +53,8 @@ import br.com.alura.gestbov.api.paraCriarRequest
 import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.api.sexoLocalDe
 import br.com.alura.gestbov.bastao.BastaoBluetooth
+import br.com.alura.gestbov.campo.ServicoCampo
+import br.com.alura.gestbov.campo.textoServicoCampo
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Fornecedor
@@ -216,6 +219,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     /** Bastão RS420 (Bluetooth SPP). Vive aqui para a conexão não cair ao trocar de tela. */
     val bastao = BastaoBluetooth(app, viewModelScope)
     val balanca = BalancaBluetooth(app, viewModelScope)
+
+    init {
+        // Bastão ou balança em uso => serviço em primeiro plano, para a tela bloqueada não derrubar as conexões
+        viewModelScope.launch {
+            combine(bastao.estado, balanca.estado) { b, c -> textoServicoCampo(b.status, c.status) }
+                .distinctUntilChanged()
+                .collect { texto ->
+                    if (texto != null) ServicoCampo.iniciarOuAtualizar(app, texto) else ServicoCampo.parar(app)
+                }
+        }
+    }
 
     private val api = ApiClient.criar(
         tokenProvider = { _sessao.value?.token },
@@ -1341,63 +1355,38 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Evita dois envios da mesma fila ao mesmo tempo (pesagem em segundo plano + sincronização). */
-    private val mutexPesagens = kotlinx.coroutines.sync.Mutex()
-
     /**
-     * Sobe as pesagens da fila, da mais antiga para a mais nova, com a data original.
-     * Sem rede ou base fora do ar: para e tenta na próxima vez (a pesagem continua no celular).
-     * A base recusar (animal excluído, dado inválido...) é definitivo: sai da fila e o motivo
-     * aparece no histórico.
+     * Fila de pesagens (envio, recusa, reenvio). A lógica está em [FilaPesagens], que tem testes;
+     * aqui só ligamos ela à base, ao Room e ao histórico. Lazy: [api] é criado depois deste ponto.
      */
-    private suspend fun enviarPesagensPendentes(fazendaId: String) {
-        mutexPesagens.lock()
-        try {
-            val fila = db.pesagemPendenteDao()
-            for (p in fila.listar(fazendaId)) {
-                val animal = db.animalDao().porId(p.animalId)
-                if (animal == null || animal.fazendaId != fazendaId) {
-                    recusarPesagem(p, "o animal não está mais no rebanho")
-                    continue
-                }
-                val remotoId = animal.remotoId ?: continue // ainda sobe o cadastro; fica para depois
-                try {
-                    api.registrarPesagem(
-                        remotoId,
-                        CriarPesagemRequest(data = p.dataMillis.paraDataApi(), peso = p.peso),
-                        p.chave.ifBlank { null }
-                    ).garantirSucesso()
-                    fila.excluir(p.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: HttpException) {
-                    val c = e.code()
-                    if (c in 400..499 && c != 401 && c != 408 && c != 429) {
-                        recusarPesagem(p, e.mensagemDaApi() ?: "erro $c")
-                    } else {
-                        return // 5xx/token vencido: tenta de novo depois
-                    }
-                } catch (_: Exception) {
-                    return // sem rede: continua na fila
-                }
-            }
-        } finally {
-            mutexPesagens.unlock()
-        }
-    }
-
-    private suspend fun recusarPesagem(p: PesagemPendente, motivo: String) {
-        db.pesagemPendenteDao().excluir(p.id)
-        registrarEventos(
-            listOfNotNull(
-                evento(
-                    TipoEvento.PESAGEM, p.brinco,
-                    "Pesagem NÃO registrada: ${p.peso.pesoTexto()} kg",
-                    "A base recusou o envio ($motivo)."
+    private val filaPesagens by lazy {
+        FilaPesagens(
+            dao = db.pesagemPendenteDao(),
+            buscarAnimal = { db.animalDao().porId(it) },
+            enviador = { remotoId, dataMillis, peso, chave ->
+                api.registrarPesagem(
+                    remotoId,
+                    CriarPesagemRequest(data = dataMillis.paraDataApi(), peso = peso),
+                    chave
+                ).garantirSucesso()
+            },
+            aoRecusar = { p, motivo ->
+                // a base recusar (animal excluído, dado inválido...) é definitivo: o motivo vai para o histórico
+                registrarEventos(
+                    listOfNotNull(
+                        evento(
+                            TipoEvento.PESAGEM, p.brinco,
+                            "Pesagem NÃO registrada: ${p.peso.pesoTexto()} kg",
+                            "A base recusou o envio ($motivo)."
+                        )
+                    )
                 )
-            )
+            }
         )
     }
+
+    /** Sobe as pesagens da fila (da mais antiga para a mais nova, com a data original). */
+    private suspend fun enviarPesagensPendentes(fazendaId: String) = filaPesagens.enviar(fazendaId)
 
     /** Devolve null se salvou, ou a mensagem de erro. */
     fun salvarEdicao(animal: Animal, onResultado: (String?) -> Unit) {
@@ -1486,6 +1475,24 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                             "Este animal já está na base; edite de novo quando houver internet."
                 )
             }
+        }
+    }
+
+    /** Desfaz o último cadastro feito na tela de cadastro, localizando-o pelo brinco. */
+    fun desfazerCadastroPorBrinco(brinco: String, onResultado: (String?) -> Unit) {
+        viewModelScope.launch {
+            val fazendaId = _sessao.value?.fazendaId
+            if (fazendaId == null) {
+                onResultado("Sessão expirada. Entre novamente.")
+                return@launch
+            }
+            val animal = db.animalDao().listar(fazendaId)
+                .firstOrNull { it.brinco.equals(brinco.trim(), ignoreCase = true) }
+            if (animal == null) {
+                onResultado("O animal não foi encontrado no aparelho.")
+                return@launch
+            }
+            excluirAnimal(animal, onResultado)
         }
     }
 
@@ -2480,6 +2487,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         // viewModelScope já é cancelado, mas o socket precisa ser fechado à mão
         bastao.desconectar(esquecer = false)
         balanca.desconectar(esquecer = false)
+        ServicoCampo.parar(getApplication<Application>())
     }
 
     companion object {

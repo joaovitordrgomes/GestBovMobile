@@ -63,6 +63,9 @@ class BalancaBluetooth(
     private val _estado = MutableStateFlow(EstadoBastao(StatusBastao.DESCONECTADO))
     val estado: StateFlow<EstadoBastao> = _estado.asStateFlow()
 
+    private val _ultimaComunicacao = MutableStateFlow<Long?>(null)
+    val ultimaComunicacao: StateFlow<Long?> = _ultimaComunicacao.asStateFlow()
+
     /** Última leitura válida (para mostrar na tela). Volta a null se a conexão cai. */
     private val _aoVivo = MutableStateFlow<PesoAoVivo?>(null)
     val aoVivo: StateFlow<PesoAoVivo?> = _aoVivo.asStateFlow()
@@ -118,6 +121,7 @@ class BalancaBluetooth(
     }
 
     fun desconectar(esquecer: Boolean = true) {
+        _ultimaComunicacao.value = null
         job?.cancel()
         job = null
         socket?.let { runCatching { it.close() } }
@@ -174,6 +178,7 @@ class BalancaBluetooth(
                     if (n < 0) throw IOException("fim do fluxo")
                     for (linha in leitor.alimentar(buffer, n)) {
                         val leitura = extrairPesoBalanca(linha) ?: continue
+                        _ultimaComunicacao.value = System.currentTimeMillis()
                         val estavel = filtro.alimentar(leitura.kg)
                         if (isActive) {
                             _aoVivo.value = PesoAoVivo(leitura.kg, leitura.status, filtro.estavelPara(leitura.kg))

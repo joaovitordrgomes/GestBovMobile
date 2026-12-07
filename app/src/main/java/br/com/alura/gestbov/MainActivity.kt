@@ -5,6 +5,8 @@ import br.com.alura.gestbov.ui.AlertDialogPadrao
 import br.com.alura.gestbov.api.UsuarioDto
 
 import android.os.Bundle
+import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Evento
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.slideOutHorizontally
@@ -108,6 +110,8 @@ import br.com.alura.gestbov.ui.AplicacaoManejoScreen
 import br.com.alura.gestbov.ui.CadastroAnimaisScreen
 import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
+import br.com.alura.gestbov.ui.CentralCampoScreen
+import br.com.alura.gestbov.ui.AlertasScreen
 import br.com.alura.gestbov.ui.GestBovViewModel
 import br.com.alura.gestbov.ui.HistoricoScreen
 import br.com.alura.gestbov.ui.PesagemScreen
@@ -128,13 +132,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, HISTORICO }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, HISTORICO, CENTRAL, ALERTAS }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.HISTORICO -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -165,6 +169,7 @@ class MainActivity : ComponentActivity() {
                 val nomesLotes by viewModel.nomesLotes.collectAsState()
                 val nomesPastos by viewModel.nomesPastos.collectAsState()
                 val historicoPorMes by viewModel.historicoPorMes.collectAsState()
+                val eventos by viewModel.eventos.collectAsState()
 
                 // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
                 // terminar a inicialização antes de mostrar login ou tela principal.
@@ -295,6 +300,8 @@ class MainActivity : ComponentActivity() {
                                         onAbrirManejo = { tela = Tela.MANEJO },
                                         onAbrirPesagem = { tela = Tela.PESAGEM },
                                         onAbrirHistorico = { tela = Tela.HISTORICO },
+                                        onAbrirCentral = { tela = Tela.CENTRAL },
+                                        onAbrirAlertas = { tela = Tela.ALERTAS },
                                         pendentes = pendentes,
                                         online = online,
                                         ultimaSincronizacao = ultimaSincronizacao,
@@ -321,10 +328,6 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             )
                                         },
-                                        onSair = {
-                                            // com coisa só no celular, confirma antes (um toque sem querer não tira o usuário)
-                                            if (pendentes > 0) confirmarSaida = true else viewModel.logout()
-                                        }
                                     )
                                     if (aparenciaAberta) {
                                         AparenciaDialog(
@@ -332,6 +335,11 @@ class MainActivity : ComponentActivity() {
                                             onRestaurarBackup = {
                                                 aparenciaAberta = false
                                                 escolherBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                                            },
+                                            onSair = {
+                                                aparenciaAberta = false
+                                                // Mantém a proteção contra perder registros que ainda estão só no aparelho.
+                                                if (pendentes > 0) confirmarSaida = true else viewModel.logout()
                                             }
                                         )
                                     }
@@ -416,6 +424,7 @@ class MainActivity : ComponentActivity() {
                                         lote = lote,
                                         online = online,
                                         itensDesatualizados = itensDesatualizados,
+                                        carencias = carencias,
                                         onFinalizar = viewModel::aplicarEmLote,
                                         onTentarNovamente = viewModel::tentarNovamenteLote,
                                         onFecharLote = viewModel::fecharLote,
@@ -443,6 +452,39 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
+                                Tela.CENTRAL -> {
+                                    BackHandler { tela = Tela.INICIAL }
+                                    CentralCampoScreen(
+                                        bastao = viewModel.bastao,
+                                        balanca = viewModel.balanca,
+                                        onVoltar = { tela = Tela.INICIAL }
+                                    )
+                                }
+
+                                Tela.ALERTAS -> {
+                                    BackHandler { tela = Tela.INICIAL }
+                                    AlertasScreen(
+                                        animais = animais,
+                                        carencias = carencias,
+                                        errosAnimais = errosAnimais,
+                                        pendentesAnimais = pendentesAnimais,
+                                        pendentesAplicacoes = pendentesAplicacoes,
+                                        pendentesPesagens = pendentesPesagens,
+                                        online = online,
+                                        erroSincronizacao = erroEnvio,
+                                        bastao = viewModel.bastao,
+                                        balanca = viewModel.balanca,
+                                        onSincronizar = viewModel::sincronizar,
+                                        onAbrirFicha = { animal ->
+                                            fichaId = animal.id
+                                            origemFicha = Tela.ALERTAS
+                                            fichaAbrirAplicacao = false
+                                            tela = Tela.FICHA
+                                        },
+                                        onVoltar = { tela = Tela.INICIAL }
+                                    )
+                                }
+
                                 Tela.HISTORICO -> {
                                     BackHandler { tela = Tela.INICIAL }
                                     // bastão aqui também abre a ficha (antes a leitura era descartada)
@@ -457,7 +499,6 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO }
                                     )
-                                    val eventos by viewModel.eventos.collectAsState()
                                     val carregandoHistorico by viewModel.carregandoHistorico.collectAsState()
                                     HistoricoScreen(
                                         eventos = eventos,
@@ -494,7 +535,7 @@ class MainActivity : ComponentActivity() {
                                         onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
                                         carencias = carencias,
                                         ultimaPesagem = ultimaPesagem,
-                                        errosEnvio = errosAnimais
+                                        errosEnvio = errosAnimais,
                                     )
                                 }
 
@@ -537,7 +578,9 @@ class MainActivity : ComponentActivity() {
                                             corrigirAoEntrar = fichaCorrigir,
                                             onCorrecaoAberta = { fichaCorrigir = false },
                                             protocolosExistentes = listasCadastro.protocolos,
-                                            onEnviarSemProtocolo = { viewModel.enviarSemProtocolo(animal.id) }
+                                            onEnviarSemProtocolo = { viewModel.enviarSemProtocolo(animal.id) },
+                                            eventosAnimal = eventos.filter { it.brinco.equals(animal.brinco, ignoreCase = true) }
+                                                .sortedByDescending { it.dataHora }
                                         )
                                     }
                                 }
@@ -556,6 +599,7 @@ class MainActivity : ComponentActivity() {
                                         onCadastrarProtocolo = viewModel::cadastrarProtocolo,
                                         onVoltar = { tela = Tela.ANIMAIS },
                                         onSalvar = viewModel::cadastrarAnimais,
+                                        onDesfazerCadastro = viewModel::desfazerCadastroPorBrinco,
                                         femeasExistentes = indiceRebanho.femeas,
                                         machosExistentes = indiceRebanho.machos,
                                         rfidsExistentes = indiceRebanho.rfids,

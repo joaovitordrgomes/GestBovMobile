@@ -262,7 +262,8 @@ fun CampoRotulado(
     isError: Boolean = false,
     ajuda: String? = null,
     /** Para abrir a tela já com o cursor neste campo (ex.: "Corrigir" de um erro). */
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    aoAvancar: (() -> Unit)? = null
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -285,7 +286,10 @@ fun CampoRotulado(
                 capitalization = capitalizacao,
                 imeAction = imeAction
             ),
-            keyboardActions = KeyboardActions(onDone = { aoConfirmar?.invoke() }),
+            keyboardActions = KeyboardActions(
+                onNext = aoAvancar?.let { acao -> { acao() } },
+                onDone = { aoConfirmar?.invoke() }
+            ),
             colors = gestbovFieldColors()
         )
         if (ajuda != null) {
@@ -315,7 +319,8 @@ fun CampoData(
     ajuda: String? = null,
     imeAction: ImeAction = ImeAction.Next,
     comPicker: Boolean = true,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    aoAvancar: (() -> Unit)? = null
 ) {
     var mostrarPicker by remember { mutableStateOf(false) }
 
@@ -363,6 +368,7 @@ fun CampoData(
                 }
             } else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction),
+            keyboardActions = KeyboardActions(onNext = aoAvancar?.let { acao -> { acao() } }),
             colors = gestbovFieldColors()
         )
         if (ajuda != null) {
@@ -516,7 +522,8 @@ fun SelecaoDropdown(
     limparLabel: String? = null,
     ajuda: String? = null,
     isError: Boolean = false,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    aoAvancar: (() -> Unit)? = null
 ) {
     var expandido by remember { mutableStateOf(false) }
 
@@ -551,6 +558,7 @@ fun SelecaoDropdown(
                     capitalization = capitalizacao,
                     imeAction = imeAction
                 ),
+                keyboardActions = KeyboardActions(onNext = aoAvancar?.let { acao -> { acao() } }),
                 colors = gestbovFieldColors()
             )
 

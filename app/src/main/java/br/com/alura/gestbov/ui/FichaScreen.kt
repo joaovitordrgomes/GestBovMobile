@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,16 +70,15 @@ import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.AccentIcon
 import br.com.alura.gestbov.ui.theme.AccentText
-import br.com.alura.gestbov.ui.theme.OnBrand
-import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
-import br.com.alura.gestbov.ui.theme.DarkGreen
+import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
-import br.com.alura.gestbov.ui.theme.SageGreen
+import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.SuccessBg
 import br.com.alura.gestbov.ui.theme.SuccessText
 import br.com.alura.gestbov.ui.theme.Surface
@@ -132,7 +134,8 @@ fun FichaScreen(
     /** Recusa por estoque do protocolo: tira o protocolo e envia de novo. null = sem o botão. */
     onEnviarSemProtocolo: (() -> Unit)? = null,
     /** Botão de recarregar: ignora o cache e busca na base. null = usa [onRecarregar]. */
-    onForcarRecarga: (() -> Unit)? = null
+    onForcarRecarga: (() -> Unit)? = null,
+    eventosAnimal: List<Evento> = emptyList()
 ) {
     var editando by remember { mutableStateOf(false) }
     // campo em que a edição abre (null = topo)
@@ -186,6 +189,7 @@ fun FichaScreen(
                 rfidParaVincular = codigo
                 editando = true
             }
+
             else -> rfidNaoEncontrado = codigo
         }
     }
@@ -196,7 +200,11 @@ fun FichaScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "topo") {
@@ -279,16 +287,24 @@ fun FichaScreen(
                     disabledContentColor = OnBrand
                 )
             ) {
-                Icon(Icons.Outlined.Vaccines, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Outlined.Vaccines,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
                 Spacer(Modifier.size(10.dp))
-                Text("Aplicar medicamento",style = MaterialTheme.typography.titleSmall)
+                Text("Aplicar medicamento", style = MaterialTheme.typography.titleSmall)
             }
         }
 
         item(key = "resumo") { CardResumo(animal, ficha) }
 
-        item(key = "sanitario") {
-            CardSanitario(ficha = ficha, onRecarregar = onForcarRecarga ?: onRecarregar)
+        item(key = "historicoAtividades") {
+            CardHistoricoAtividades(
+                eventos = eventosAnimal,
+                ficha = ficha,
+                onRecarregar = onForcarRecarga ?: onRecarregar
+            )
         }
     }
 
@@ -347,7 +363,11 @@ fun FichaScreen(
                     Text("Deseja excluir o brinco ${animal.brinco}? Essa ação não pode ser desfeita.")
                     erroExclusao?.let {
                         Spacer(Modifier.height(10.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             },
@@ -407,7 +427,11 @@ private fun TopoFicha(
                     tint = TextSecondary,
                     modifier = Modifier.size(16.dp)
                 )
-                Text("Voltar para a lista", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(
+                    "Voltar para a lista",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
             }
             BotaoBastao(bastao)
             IconButton(onClick = onEditar) {
@@ -426,7 +450,11 @@ private fun TopoFicha(
                 color = AccentText
             )
             if (animal.nome.isNotBlank()) {
-                Text(animal.nome, style = MaterialTheme.typography.headlineMedium,color = TextPrimary)
+                Text(
+                    animal.nome,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = TextPrimary
+                )
             }
             val situacao = status?.replaceFirstChar { it.uppercase() } ?: "Ativo"
             Badge(
@@ -443,9 +471,14 @@ private fun TopoFicha(
             animal.raca.takeIf { it.isNotBlank() },
             idadeTexto(idadeEmMeses(animal.dataNascimento))
         )
-        Text(partes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text(
+            partes.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
     }
 }
+
 
 @Composable
 private fun BannerCarencia(ate: String) {
@@ -476,7 +509,11 @@ private fun BannerCarencia(ate: String) {
 // =================================================================== resumo
 
 @Composable
-private fun CardFicha(titulo: String, acao: @Composable () -> Unit = {}, conteudo: @Composable () -> Unit) {
+private fun CardFicha(
+    titulo: String,
+    acao: @Composable () -> Unit = {},
+    conteudo: @Composable () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -542,40 +579,81 @@ private fun CardResumo(animal: Animal, ficha: FichaSanitaria) {
 private fun InfoCampo(rotulo: String, valor: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(rotulo, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text(valor, style = MaterialTheme.typography.titleSmall, color = TextPrimary,)
+        Text(valor, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
     }
 }
 
-// ================================================================ sanitário
+// ======================================================== histórico de atividades
 
 @Composable
-private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
+private fun CardHistoricoAtividades(
+    eventos: List<Evento>,
+    ficha: FichaSanitaria,
+    onRecarregar: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    // As aplicações já são exibidas abaixo com dose, carência e observação.
+    // Evita repetir o mesmo lançamento que também foi gravado como Evento.
+    val eventosExibidos = eventos
+        .filterNot { it.titulo.startsWith("Aplicação de ", ignoreCase = true) }
+        .sortedByDescending { it.dataHora }
+
     CardFicha(
-        titulo = "Histórico sanitário",
+        titulo = "Histórico de atividades",
         acao = {
             if (ficha.carregando) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
+                CircularProgressIndicator(
+                    Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = AccentIcon
+                )
             } else if (!ficha.semSincronia) {
                 IconButton(onClick = onRecarregar, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Refresh, "Atualizar", tint = AccentIcon, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Outlined.Refresh,
+                        "Atualizar",
+                        tint = AccentIcon,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
+        },
+
+        ) {
+        if (eventosExibidos.isNotEmpty()) {
+            eventosExibidos.forEachIndexed { indice, evento ->
+                if (indice > 0) HorizontalDivider(color = Border)
+                LinhaEventoAtividade(evento)
+            }
         }
-    ) {
+
+        if (eventosExibidos.isNotEmpty() && ficha.aplicacoes.isNotEmpty()) {
+            HorizontalDivider(color = Border)
+        }
+
         when {
             ficha.semSincronia -> Text(
                 "Este animal foi cadastrado sem internet e ainda não subiu para a base. " +
-                        "O histórico e as aplicações aparecem depois da sincronização.",
+                        "As aplicações sanitárias aparecem depois da sincronização.",
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary
             )
+
             ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
-                ficha.erro, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
+                ficha.erro,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
             )
-            ficha.aplicacoes.isEmpty() && !ficha.carregando -> Text(
-                "Nenhuma aplicação registrada.", style = MaterialTheme.typography.bodySmall, color = TextSecondary
+
+            ficha.aplicacoes.isEmpty() && eventosExibidos.isEmpty() && !ficha.carregando -> Text(
+                "Nenhuma atividade registrada.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
             )
-            // 1ª carga (nada na tela ainda): esqueleto no lugar da lista vazia
-            ficha.aplicacoes.isEmpty() -> EsqueletoLinhas(quantidade = 3)
+
+            ficha.aplicacoes.isEmpty() && ficha.carregando && eventosExibidos.isEmpty() -> EsqueletoLinhas(
+                quantidade = 3
+            )
+
             else -> ficha.aplicacoes.forEachIndexed { i, ap ->
                 if (i > 0) HorizontalDivider(color = Border)
                 LinhaAplicacao(ap)
@@ -585,34 +663,47 @@ private fun CardSanitario(ficha: FichaSanitaria, onRecarregar: () -> Unit) {
 }
 
 @Composable
-private fun LinhaAplicacao(ap: AplicacaoSanitaria) {
-    val hoje = System.currentTimeMillis().paraDataApi()
+private fun LinhaEventoAtividade(evento: Evento) {
+    val data = remember(evento.dataHora, evento.comHora) {
+        val formato = if (evento.comHora) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy"
+        java.text.SimpleDateFormat(formato, PT_BR).format(java.util.Date(evento.dataHora))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                ap.produto,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(ap.data?.dataBr() ?: "—", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text(evento.titulo, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Text(data, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        evento.detalhe?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
-        val dose = ap.dose?.let { "${it.fmt(2)} ${ap.unidade.orEmpty()}".trim() }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            dose?.let { Text("Dose: $it", style = MaterialTheme.typography.bodySmall, color = TextPrimary) }
-            ap.carenciaAte?.let { ate ->
-                val vigente = ate >= hoje
-                Badge(
-                    if (vigente) "Carência até ${ate.dataBr()}" else "Carência encerrada",
-                    fundo = if (vigente) WarningBg else Border,
-                    cor = if (vigente) WarningText else TextSecondary
-                )
-            }
+    }
+}
+
+@Composable
+private fun LinhaAplicacao(ap: AplicacaoSanitaria) {
+    val hoje = remember { System.currentTimeMillis().paraDataApi() }
+    val detalhes = buildList {
+        ap.dose?.let { add("Dose: ${it.fmt(2)} ${ap.unidade.orEmpty()}".trim()) }
+        ap.carenciaAte?.let { ate ->
+            add(if (ate >= hoje) "Carência até ${ate.dataBr()}" else "Carência encerrada")
         }
-        ap.observacao?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
-        ap.registradoPor?.let { Text("Por $it", style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
+        ap.observacao?.takeIf { it.isNotBlank() }?.let(::add)
+        ap.registradoPor?.takeIf { it.isNotBlank() }?.let { add("Responsável: $it") }
+    }
+
+    // Mantém exatamente a hierarquia visual dos demais registros da linha do tempo.
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            "Aplicação de ${ap.produto}",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary
+        )
+        Text(
+            ap.data?.dataBr() ?: "—",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        detalhes.forEach { detalhe ->
+            Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
     }
 }
 
@@ -684,26 +775,50 @@ private fun AplicarMedicamentoSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column {
-                Text("Aplicar medicamento", style = MaterialTheme.typography.headlineMedium,color = AccentText)
-                Text("Brinco ${animal.brinco}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(
+                    "Aplicar medicamento",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = AccentText
+                )
+                Text(
+                    "Brinco ${animal.brinco}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
             }
 
             // ------------------------------------------------------ produto
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Produto *", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
+                Text("Produto *", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                 when {
                     itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
-                        Text("  Carregando estoque…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        CircularProgressIndicator(
+                            Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = AccentIcon
+                        )
+                        Text(
+                            "  Carregando estoque…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
                     }
+
                     erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(erroItens!!, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(
+                            erroItens!!,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                         TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
                     }
+
                     itens!!.isEmpty() -> Text(
                         "Nenhum medicamento, vacina ou vermífugo no estoque.",
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary
                     )
+
                     else -> SeletorItem(itens!!, item) { item = it; erroEnvio = null }
                 }
                 item?.let { i ->
@@ -715,14 +830,20 @@ private fun AplicarMedicamentoSheet(
                             add("Carência: $dias dias (até ${ate.toDataTexto()})")
                         } else add("Sem carência")
                     }
-                    Text(partes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text(
+                        partes.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
             }
 
             CampoRotulado(
                 valor = doseTexto,
                 onChange = { doseTexto = it; erroEnvio = null },
-                rotulo = "Dose por animal${item?.unidadeAplicacao?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""} *",
+                rotulo = "Dose por animal${
+                    item?.unidadeAplicacao?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                } *",
                 placeholder = "Ex.: 5",
                 teclado = KeyboardType.Decimal,
                 isError = erroDose != null,
@@ -747,7 +868,11 @@ private fun AplicarMedicamentoSheet(
             )
 
             erroEnvio?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
 
             Button(
@@ -778,9 +903,13 @@ private fun AplicarMedicamentoSheet(
                 )
             ) {
                 if (salvando) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = OnBrand, strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(
+                        Modifier.size(22.dp),
+                        color = OnBrand,
+                        strokeWidth = 2.5.dp
+                    )
                 } else {
-                    Text("Aplicar",style = MaterialTheme.typography.titleMedium)
+                    Text("Aplicar", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -829,12 +958,20 @@ fun SeletorItem(
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(i.nome, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                            Text(
+                                i.nome,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = TextPrimary
+                            )
                             val detalhe = listOfNotNull(
                                 i.categoria?.let { categoriaTexto(it) },
                                 i.saldoAplicacao?.let { "saldo ${it.fmt(2)} ${i.unidadeAplicacao}" }
                             ).joinToString(" · ")
-                            if (detalhe.isNotEmpty()) Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            if (detalhe.isNotEmpty()) Text(
+                                detalhe,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                     },
                     modifier = if (i.id == selecionado?.id) Modifier.background(SageSurface) else Modifier,
@@ -883,3 +1020,4 @@ fun categoriaTexto(c: String): String = when (c) {
     "medicamento" -> "Medicamento"
     else -> c.replaceFirstChar { it.uppercase() }
 }
+

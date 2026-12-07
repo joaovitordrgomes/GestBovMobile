@@ -152,7 +152,7 @@ fun AnimaisScreen(
     /** true enquanto baixa o rebanho: com a lista vazia mostra o esqueleto, não "nenhum animal". */
     carregando: Boolean = false,
     /** Deslizar a linha para a esquerda: aplicar medicamento nesse animal. null = sem o gesto. */
-    onAplicar: ((Animal) -> Unit)? = null
+    onAplicar: ((Animal) -> Unit)? = null,
 ) {
     var agruparPorLote by rememberSaveable { mutableStateOf(false) }
     var lotesRecolhidos by remember { mutableStateOf(emptySet<String>()) }
@@ -171,9 +171,25 @@ fun AnimaisScreen(
 
     // Leu um brinco: abre a ficha. Se ninguém tem esse RFID, oferece cadastrar.
     // (Vincular RFID a um animal sem chip é feito na ficha dele.)
+    // narrador: só fala se ligado em Aparência (a própria voz confere a opção)
+    val fala = rememberFalaPesagem()
     OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
         val achado = animais.porCodigo(codigo)
-        if (achado != null) onAbrirFicha(achado) else rfidNaoEncontrado = codigo
+        if (achado != null) {
+            fala.falar(
+                fraseAnimalAberto(
+                    brinco = achado.brinco,
+                    categoria = achado.categoria,
+                    lote = achado.lote,
+                    pesoKg = achado.pesoAtual,
+                    emCarencia = achado.remotoId?.let { it in carencias } == true
+                )
+            )
+            onAbrirFicha(achado)
+        } else {
+            fala.falar(fraseNaoCadastrado())
+            rfidNaoEncontrado = codigo
+        }
     }
 
     val subtitulo = nomeFazenda?.trim()?.takeIf { it.isNotEmpty() }
@@ -345,6 +361,7 @@ fun AnimaisScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
 
             if (animais.isNotEmpty()) {
                 ResumoRebanho(animais)
@@ -611,10 +628,7 @@ fun AnimaisScreen(
                                         if (indice > 0) {
                                             HorizontalDivider(color = Border, thickness = 1.dp)
                                         }
-                                        LinhaDeslizavel(
-                                            onAbrir = { onAbrirFicha(animal) },
-                                            onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } }
-                                        ) {
+                                        val linha: @Composable () -> Unit = {
                                             LinhaTabela(
                                                 animal = animal,
                                                 numero = primeiroNumero + indice + 1,
@@ -624,6 +638,11 @@ fun AnimaisScreen(
                                                 onClick = { onAbrirFicha(animal) }
                                             )
                                         }
+                                        LinhaDeslizavel(
+                                            onAbrir = { onAbrirFicha(animal) },
+                                            onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } },
+                                            conteudo = linha
+                                        )
                                     }
                                 }
                             }
@@ -632,10 +651,7 @@ fun AnimaisScreen(
                                 if (indice > 0) {
                                     HorizontalDivider(color = Border, thickness = 1.dp)
                                 }
-                                LinhaDeslizavel(
-                                    onAbrir = { onAbrirFicha(animal) },
-                                    onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } }
-                                ) {
+                                val linha: @Composable () -> Unit = {
                                     LinhaTabela(
                                         animal = animal,
                                         numero = indice + 1,
@@ -645,6 +661,11 @@ fun AnimaisScreen(
                                         onClick = { onAbrirFicha(animal) }
                                     )
                                 }
+                                LinhaDeslizavel(
+                                    onAbrir = { onAbrirFicha(animal) },
+                                    onAplicar = onAplicar?.let { aplicar -> { aplicar(animal) } },
+                                    conteudo = linha
+                                )
                             }
                         }
 

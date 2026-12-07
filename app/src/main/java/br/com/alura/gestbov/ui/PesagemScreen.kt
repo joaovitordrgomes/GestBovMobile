@@ -3,6 +3,7 @@ package br.com.alura.gestbov.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -69,6 +71,11 @@ import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.EstadoBastao
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.ConferenciaLote
+import br.com.alura.gestbov.data.LoteResumo
+import br.com.alura.gestbov.data.conferirLote
+import br.com.alura.gestbov.data.lotesParaPesagem
+import br.com.alura.gestbov.data.mesmoLote
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
@@ -150,6 +157,8 @@ private val LIMITE_TEXTO: String =
  *    segundos — dá tempo de cancelar se o animal lido não era o da balança.
  * A ordem não importa: pode ler o brinco antes ou depois do peso assentar.
  * Sem balança, o peso pode ser digitado.
+ * Opcional: escolher o lote antes de pesar mostra "pesou 45 de 48; faltam 1033, 1041..." e avisa
+ * antes de sair se ainda falta animal.
  *
  * @param onRegistrar grava a pesagem e devolve null (deu certo) ou a mensagem de erro.
  */
@@ -166,6 +175,8 @@ fun PesagemScreen(
     /** Só usuários com cargo dev/desenvolvedor podem habilitar a leitura instável. */
     modoDesenvolvedor: Boolean = false
 ) {
+    // curral: a tela não apaga sozinha
+    ManterTelaLigada()
     val animaisAtual by rememberUpdatedState(animais)
 
     // ---- o que está sendo pesado agora
@@ -178,6 +189,12 @@ fun PesagemScreen(
     // TESTE (sem célula de carga): ao ler o brinco, pega o último peso ao vivo mesmo oscilando
     var modoTeste by rememberSaveable { mutableStateOf(false) }
     var confirmarVariacao by remember { mutableStateOf<Pair<Animal, Double>?>(null) }
+    // lote em conferência (opcional; sem lote a pesagem é avulsa, como sempre foi)
+    var lote by rememberSaveable { mutableStateOf<String?>(null) }
+    var escolhendoLote by remember { mutableStateOf(false) }
+    var confirmarSaida by remember { mutableStateOf(false) }
+    // voz (só fala se ligada em Aparência)
+    val fala = rememberFalaPesagem()
 
     LaunchedEffect(modoDesenvolvedor) {
         if (!modoDesenvolvedor) modoTeste = false
@@ -208,7 +225,14 @@ fun PesagemScreen(
             aviso = AvisoPesagem("$c não está cadastrado.", erro = true)
         } else {
             animalId = achado.id
-            aviso = null
+            val loteAlvo = lote
+            aviso = if (loteAlvo != null && !mesmoLote(achado.lote, loteAlvo)) {
+                AvisoPesagem(
+                    if (achado.lote.isBlank()) "Brinco ${achado.brinco} está sem lote (você está conferindo o lote $loteAlvo)."
+                    else "Brinco ${achado.brinco} é do lote ${achado.lote.trim()}, não do lote $loteAlvo.",
+                    erro = false
+                )
+            } else null
         }
     }
 
@@ -230,6 +254,28 @@ fun PesagemScreen(
     // ---- peso que vai ser gravado: o da balança (travado) ou o digitado
     val pesoParaSalvar = pesoCapturado ?: pesoManual.toPesoOrNull()
     val jaPesado = animal != null && pesagens.any { it.animalId == animal.id }
+
+    // ---- conferência do lote: quem já foi pesado nesta sessão e quem falta
+    val lotes = remember(animais) { lotesParaPesagem(animais) }
+    val conferencia = remember(animais, lote, pesagens.size) {
+        lote?.let { conferirLote(animais, it, pesagens.map { p -> p.animalId }.toSet()) }
+    }
+    // só incomoda quem já começou a pesar o lote
+    val faltaPesar = conferencia != null && conferencia.pesados > 0 && conferencia.faltam.isNotEmpty()
+    val tentarSair: () -> Unit = { if (faltaPesar) confirmarSaida = true else onVoltar() }
+
+    LaunchedEffect(conferencia?.completo, lote) {
+        val c = conferencia
+        if (c != null && c.completo) {
+            aviso = AvisoPesagem("Lote ${c.lote} completo: ${c.pesados} de ${c.total} pesados.", erro = false)
+            fala.falar("Lote ${c.lote} completo")
+        }
+    }
+    LaunchedEffect(confirmarVariacao) {
+        confirmarVariacao?.let { (a, p) ->
+            fala.falar("Atenção, peso fora do padrão. " + frasePesagem(a.brinco, p))
+        }
+    }
 
     // O peso assentou na balança (chega uma vez por animal)
     val ativa by rememberUpdatedState(LocalTelaAtiva.current)
@@ -294,6 +340,7 @@ fun PesagemScreen(
     // Contagem e gravação
     LaunchedEffect(pendente) {
         val alvo = pendente ?: return@LaunchedEffect
+        fala.falar(frasePesagem(alvo.first.brinco, alvo.second)) // dá para conferir de ouvido antes de gravar
         for (s in SEGUNDOS_PARA_DESFAZER_PESAGEM downTo 1) {
             segundos = s
             delay(1_000)
@@ -324,11 +371,14 @@ fun PesagemScreen(
             } else {
                 aviso = AvisoPesagem(erro, erro = true) // mantém animal e peso para tentar de novo
                 feedback.novo()
+                fala.falar("Pesagem não registrada")
             }
         }
     }
     // voltar durante a contagem = cancelar (não sai da tela)
     BackHandler(enabled = pendente != null && !salvando) { pendente = null }
+    // voltar com animal do lote sem pesar = pergunta antes de sair
+    BackHandler(enabled = faltaPesar && pendente == null) { confirmarSaida = true }
 
     // O bastão lê o brinco
     OuvirBastao(bastao, jaCadastrado = { acharAnimal(it) != null }) { codigo ->
@@ -363,7 +413,7 @@ fun PesagemScreen(
                 titulo = "Pesagem",
                 subtitulo = "Balança no curral",
                 aplicados = pesagens.size,
-                onVoltar = onVoltar,
+                onVoltar = tentarSair,
                 rotuloContador = "pesados"
             )
         },
@@ -464,10 +514,37 @@ fun PesagemScreen(
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ------------------------------------------------ 1. balança
+            // ------------------------------------------------ 1. lote
             item {
                 CartaoPesagem(
                     numero = 1,
+                    titulo = "Lote",
+                    subtitulo = "Escolha o lote para saber quem falta pesar",
+                    acao = {
+                        TextButton(onClick = { escolhendoLote = true }) {
+                            Text(if (lote == null) "Escolher" else "Trocar", color = AccentText)
+                        }
+                    }
+                ) {
+                    if (conferencia == null) {
+                        Text(
+                            text = "Nenhum lote escolhido: pesagem avulsa.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                    } else {
+                        ConferenciaDoLote(conferencia)
+                        TextButton(onClick = { lote = null }) {
+                            Text("Pesar sem lote", color = TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ 2. balança
+            item {
+                CartaoPesagem(
+                    numero = 2,
                     titulo = "Balança",
                     subtitulo = "Peso ao vivo · trava quando o animal para",
                     acao = { BotaoBalanca(balanca, compacto = true) }
@@ -538,10 +615,10 @@ fun PesagemScreen(
                 }
             }
 
-            // ------------------------------------------------ 2. animal
+            // ------------------------------------------------ 3. animal
             item {
                 CartaoPesagem(
-                    numero = 2,
+                    numero = 3,
                     titulo = "Animal",
                     subtitulo = "Passe o bastão ou digite o brinco",
                     acao = { BotaoBastao(bastao, compacto = true) }
@@ -620,7 +697,7 @@ fun PesagemScreen(
                     val mediaPeso = pesagens.map { it.peso }.average()
                     val variacoes = pesagens.mapNotNull { p -> p.anterior?.let { p.peso - it } }
                     val ganhoMedio = variacoes.takeIf { it.isNotEmpty() }?.average()
-                    CartaoPesagem(numero = 3, titulo = "Resumo da sessão", subtitulo = "Resultado das pesagens realizadas") {
+                    CartaoPesagem(numero = 4, titulo = "Resumo da sessão", subtitulo = "Resultado das pesagens realizadas") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -651,6 +728,31 @@ fun PesagemScreen(
                 LinhaPesagem(p)
             }
         }
+    }
+
+    if (escolhendoLote) {
+        EscolherLoteDialog(
+            lotes = lotes,
+            atual = lote,
+            onEscolher = { lote = it; escolhendoLote = false },
+            onFechar = { escolhendoLote = false }
+        )
+    }
+
+    if (confirmarSaida && conferencia != null) {
+        AlertDialog(
+            onDismissRequest = { confirmarSaida = false },
+            title = { Text("Ainda faltam animais") },
+            text = { Text("Lote ${conferencia.lote}: ${conferencia.resumo()}.") },
+            confirmButton = {
+                TextButton(onClick = { confirmarSaida = false }) { Text("Continuar pesando") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarSaida = false; onVoltar() }) {
+                    Text("Sair assim mesmo", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
     }
 
     confirmarVariacao?.let { (animalAlvo, pesoAlvo) ->
@@ -686,6 +788,100 @@ fun PesagemScreen(
             }
         )
     }
+}
+
+/** "pesou 45 de 48" + barra + quem falta. */
+@Composable
+private fun ConferenciaDoLote(c: ConferenciaLote) {
+    val fracao = if (c.total == 0) 0f else (c.pesados.toFloat() / c.total).coerceIn(0f, 1f)
+    val cor = if (c.completo) SuccessText else PrimaryGreen
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Lote ${c.lote}",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextSecondary
+        )
+        Text(
+            text = "pesou ${c.pesados} de ${c.total}",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (c.completo) SuccessText else TextPrimary
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .background(SageSurface, RoundedCornerShape(5.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fracao)
+                    .height(10.dp)
+                    .background(cor, RoundedCornerShape(5.dp))
+            )
+        }
+        Text(
+            text = when {
+                c.total == 0 -> "Este lote não tem animais."
+                c.completo -> "Lote completo."
+                c.faltam.size == 1 -> "Falta: ${c.faltam.first()}"
+                else -> "Faltam: ${c.listaDeFaltantes()}"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (c.completo) SuccessText else WarningText
+        )
+    }
+}
+
+/** Lista de lotes com animal (toque para escolher). "Pesar sem lote" volta ao modo avulso. */
+@Composable
+private fun EscolherLoteDialog(
+    lotes: List<LoteResumo>,
+    atual: String?,
+    onEscolher: (String?) -> Unit,
+    onFechar: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onFechar,
+        title = { Text("Escolher lote") },
+        text = {
+            if (lotes.isEmpty()) {
+                Text("Nenhum animal com lote cadastrado.")
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(lotes) { l ->
+                        val escolhido = atual != null && mesmoLote(l.nome, atual)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable { onEscolher(l.nome) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = l.nome,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (escolhido) FontWeight.Bold else FontWeight.Normal,
+                                color = if (escolhido) AccentText else TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (l.quantidade == 1) "1 animal" else "${l.quantidade} animais",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onFechar) { Text("Cancelar") } },
+        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Pesar sem lote") } }
+    )
 }
 
 @Composable

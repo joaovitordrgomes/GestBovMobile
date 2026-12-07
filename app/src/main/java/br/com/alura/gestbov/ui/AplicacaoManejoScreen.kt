@@ -77,6 +77,11 @@ import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.ConferenciaLote
+import br.com.alura.gestbov.data.LoteResumo
+import br.com.alura.gestbov.data.conferirLote
+import br.com.alura.gestbov.data.lotesParaPesagem
+import br.com.alura.gestbov.data.mesmoLote
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.campo
 import br.com.alura.gestbov.ui.theme.AccentIcon
@@ -117,7 +122,7 @@ private data class LeituraManejo(val codigo: String, val hora: String)
 private data class AvisoManejo(val texto: String, val erro: Boolean)
 
 /** Resultado da última leitura: decide a cor, o ícone e o som do painel grande. */
-private enum class TipoLeitura { OK, NAO_CADASTRADO, REPETIDO }
+private enum class TipoLeitura { OK, NAO_CADASTRADO, REPETIDO, CARENCIA, FORA_DO_LOTE }
 
 /** [seq] muda a cada leitura (mesmo animal lido de novo reanima o painel). */
 private data class EventoLeitura(
@@ -162,8 +167,15 @@ fun AplicacaoManejoScreen(
     /** false = sem internet: a aplicação fica na fila do aparelho e sobe depois. */
     online: Boolean = true,
     /** true = os produtos vieram do aparelho (saldo pode estar defasado). */
-    itensDesatualizados: Boolean = false
+    itensDesatualizados: Boolean = false,
+    carencias: Map<String, String> = emptyMap()
 ) {
+    // curral: a tela não apaga sozinha
+    ManterTelaLigada()
+
+    // narrador: só fala se ligado em Aparência (a própria voz confere a opção)
+    val fala = rememberFalaPesagem()
+
     // ---- estoque (produtos que já estão cadastrados)
     var itens by remember { mutableStateOf<List<ItemSanitario>?>(null) } // null = carregando
     var erroItens by remember { mutableStateOf<String?>(null) }
@@ -211,6 +223,8 @@ fun AplicacaoManejoScreen(
         }
     }
     var configAberta by rememberSaveable { mutableStateOf(true) }
+    var loteSelecionado by rememberSaveable { mutableStateOf<String?>(null) }
+    var escolhendoLote by remember { mutableStateOf(false) }
 
     val produto = itens?.firstOrNull { it.id == itemId }
     val unidade = produto?.unidadeAplicacao.orEmpty()
@@ -227,6 +241,7 @@ fun AplicacaoManejoScreen(
     var segundosRestantes by remember { mutableIntStateOf(0) }
     LaunchedEffect(envioPendente) {
         val pendente = envioPendente ?: return@LaunchedEffect
+        fala.falar(fraseAplicando(produto?.nome, pendente.second.size)) // dá tempo de ouvir e desfazer
         for (s in SEGUNDOS_PARA_DESFAZER downTo 1) {
             segundosRestantes = s
             delay(1_000)
@@ -256,8 +271,9 @@ fun AplicacaoManejoScreen(
                     TipoLeitura.OK -> ToneGenerator.TONE_PROP_ACK
                     TipoLeitura.NAO_CADASTRADO -> ToneGenerator.TONE_PROP_NACK
                     TipoLeitura.REPETIDO -> ToneGenerator.TONE_PROP_BEEP2
+                    TipoLeitura.CARENCIA, TipoLeitura.FORA_DO_LOTE -> ToneGenerator.TONE_PROP_NACK
                 },
-                if (tipo == TipoLeitura.OK) 150 else 350
+                if (tipo == TipoLeitura.OK) 150 else 500
             )
         }
     }
@@ -286,6 +302,40 @@ fun AplicacaoManejoScreen(
         if (repetido) {
             aviso = AvisoManejo("${animal?.let { "Brinco ${it.brinco}" } ?: codigo} já foi lido nesta aplicação.", erro = true)
             anunciar(TipoLeitura.REPETIDO, codigo, animal)
+            fala.falar(fraseJaLido(animal?.brinco))
+            return
+        }
+        // Quando há um lote selecionado, somente animais vinculados a ele podem entrar.
+        // A validação acontece antes de adicionar à lista e antes de contabilizar a conferência.
+        val loteAlvo = loteSelecionado
+        if (animal != null && loteAlvo != null && !mesmoLote(animal.lote, loteAlvo)) {
+            val mensagem = if (animal.lote.isBlank()) {
+                "Brinco ${animal.brinco} está sem lote. O lote selecionado é $loteAlvo."
+            } else {
+                "Brinco ${animal.brinco} pertence ao lote ${animal.lote.trim()}, não ao lote $loteAlvo."
+            }
+            aviso = AvisoManejo(mensagem, erro = true)
+            anunciar(TipoLeitura.FORA_DO_LOTE, codigo, animal)
+            fala.falar(
+                if (animal.lote.isBlank()) {
+                    "Atenção. Animal ${animal.brinco} sem lote. Leitura bloqueada."
+                } else {
+                    "Atenção. Animal ${animal.brinco} pertence a outro lote. Leitura bloqueada."
+                }
+            )
+            return
+        }
+
+        val fimCarencia = animal?.remotoId?.let { carencias[it] }
+        if (fimCarencia != null) {
+            val ate = fimCarencia.takeIf { it.isNotBlank() }?.let { " até ${it.dataCarenciaExibicao()}" }
+                .orEmpty()
+            aviso = AvisoManejo(
+                "ATENÇÃO: ${animal.brinco} está em período de carência$ate. Não aplicar este produto.",
+                erro = true
+            )
+            anunciar(TipoLeitura.CARENCIA, codigo, animal)
+            fala.falar("Atenção. Animal ${animal.brinco} em período de carência. Não aplicar.")
             return
         }
         leituras.add(0, LeituraManejo(codigo, horaAgora()))
@@ -294,6 +344,12 @@ fun AplicacaoManejoScreen(
             AvisoManejo("Brinco ${animal.brinco} adicionado.", erro = false)
         } else {
             AvisoManejo("$codigo não está cadastrado.", erro = true)
+        }
+        if (animal != null) {
+            val total = leituras.mapNotNull { acharAnimal(it.codigo) }.distinctBy { it.id }.size
+            fala.falar(fraseAnimalLido(animal.brinco, total))
+        } else {
+            fala.falar(fraseNaoCadastrado())
         }
     }
 
@@ -304,6 +360,12 @@ fun AplicacaoManejoScreen(
     val encontrados = lidos.mapNotNull { it.second }.distinctBy { it.id }
     val naoCadastrados = lidos.count { it.second == null }
     val naoSincronizados = encontrados.count { it.remotoId == null }
+    val lotes = remember(animais) { lotesParaPesagem(animais) }
+    val conferencia = remember(animais, loteSelecionado, leituras.size) {
+        loteSelecionado?.let {
+            conferirLote(animais, it, encontrados.map { animal -> animal.id }.toSet())
+        }
+    }
 
     // saldo: a dose vale para cada animal, então o total é dose × animais
     val saldo = produto?.saldoAplicacao
@@ -312,6 +374,12 @@ fun AplicacaoManejoScreen(
             necessario > saldo + 1e-9
 
     val podeFinalizar = configCompleta && encontrados.isNotEmpty() && !semSaldo && !bloqueado
+
+    // avisos falados: saldo que acabou e resultado do envio
+    LaunchedEffect(semSaldo) { if (semSaldo) fala.falar(fraseSemSaldo()) }
+    LaunchedEffect(lote.concluido) {
+        if (lote.concluido) fala.falar(fraseResultadoAplicacao(lote.feitos + lote.salvos, lote.falhas.size))
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -428,10 +496,33 @@ fun AplicacaoManejoScreen(
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ------------------------------------------------ 1. produto
+            // ------------------------------------------------ 1. conferência do lote
             item {
                 CartaoManejo(
                     numero = 1,
+                    titulo = "Conferência do lote",
+                    subtitulo = "Acompanhe quantos animais já foram aplicados",
+                    acao = {
+                        TextButton(onClick = { escolhendoLote = true }) {
+                            Text(if (loteSelecionado == null) "Escolher lote" else "Trocar", color = AccentText)
+                        }
+                    }
+                ) {
+                    if (conferencia == null) {
+                        Text("Nenhum lote escolhido: manejo avulso.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    } else {
+                        ConferenciaManejo(conferencia)
+                        TextButton(onClick = { loteSelecionado = null }) {
+                            Text("Manejo sem lote", color = TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ 2. produto
+            item {
+                CartaoManejo(
+                    numero = 2,
                     titulo = "Produto aplicado",
                     subtitulo = "Do estoque · vale para todos os animais desta aplicação",
                     acao = {
@@ -574,10 +665,10 @@ fun AplicacaoManejoScreen(
                 }
             }
 
-            // ------------------------------------------------ 2. leitura
+            // ------------------------------------------------ 3. leitura
             item {
                 CartaoManejo(
-                    numero = 2,
+                    numero = 3,
                     titulo = "Leitura dos animais",
                     subtitulo = "Passe o bastão ou digite o brinco"
                 ) {
@@ -691,6 +782,15 @@ fun AplicacaoManejoScreen(
         }
     }
 
+    if (escolhendoLote) {
+        EscolherLoteManejoDialog(
+            lotes = lotes,
+            atual = loteSelecionado,
+            onEscolher = { loteSelecionado = it; escolhendoLote = false },
+            onFechar = { escolhendoLote = false }
+        )
+    }
+
     // ---------------------------------------------------- envio e resultado
     if (lote.aplicando) {
         AlertDialogPadrao(
@@ -775,6 +875,70 @@ fun AplicacaoManejoScreen(
         )
     }
 }
+
+@Composable
+private fun ConferenciaManejo(c: ConferenciaLote) {
+    val fracao = if (c.total == 0) 0f else (c.pesados.toFloat() / c.total).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Lote ${c.lote}", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+        Text(
+            "incluiu ${c.pesados} de ${c.total}",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (c.completo) Color(0xFF237A43) else TextPrimary
+        )
+        Box(Modifier.fillMaxWidth().height(10.dp).background(SageSurface, RoundedCornerShape(5.dp))) {
+            Box(Modifier.fillMaxWidth(fracao).height(10.dp).background(PrimaryGreen, RoundedCornerShape(5.dp)))
+        }
+        Text(
+            when {
+                c.total == 0 -> "Este lote não tem animais."
+                c.completo -> "Todos os animais do lote foram incluídos nesta aplicação."
+                else -> "Faltam: ${c.listaDeFaltantes()}"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (c.completo) Color(0xFF237A43) else WarningText
+        )
+    }
+}
+
+@Composable
+private fun EscolherLoteManejoDialog(
+    lotes: List<LoteResumo>,
+    atual: String?,
+    onEscolher: (String?) -> Unit,
+    onFechar: () -> Unit
+) {
+    AlertDialogPadrao(
+        onDismissRequest = onFechar,
+        title = { Text("Escolher lote") },
+        text = {
+            if (lotes.isEmpty()) Text("Nenhum animal com lote cadastrado.")
+            else Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                lotes.forEach { l ->
+                    val escolhido = atual != null && mesmoLote(l.nome, atual)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEscolher(l.nome) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(l.nome, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (escolhido) FontWeight.Bold else FontWeight.Normal,
+                            color = if (escolhido) AccentText else TextPrimary)
+                        Text("${l.quantidade} animais", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onFechar) { Text("Cancelar") } },
+        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Sem lote") } }
+    )
+}
+
+private fun String.dataCarenciaExibicao(): String = runCatching {
+    val entrada = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(this)
+    if (entrada == null) this else SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(entrada)
+}.getOrDefault(this)
 
 // ============================================================== componentes
 
@@ -1010,11 +1174,12 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
         TipoLeitura.OK -> PrimaryGreen
         TipoLeitura.NAO_CADASTRADO -> Color(0xFFB3261E)
         TipoLeitura.REPETIDO -> Color(0xFFF2B01E)
+        TipoLeitura.CARENCIA, TipoLeitura.FORA_DO_LOTE -> Color(0xFFB3261E)
         null -> SageSurface
     }
     val textoCor = when (evento?.tipo) {
         TipoLeitura.REPETIDO -> Color(0xFF1E1E1E)
-        TipoLeitura.OK, TipoLeitura.NAO_CADASTRADO -> Color.White
+        TipoLeitura.OK, TipoLeitura.NAO_CADASTRADO, TipoLeitura.CARENCIA, TipoLeitura.FORA_DO_LOTE -> Color.White
         null -> TextSecondary
     }
     val fundo by animateColorAsState(fundoAlvo, tween(180), label = "fundoLeitura")
@@ -1064,6 +1229,7 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
                             TipoLeitura.OK -> Icons.Outlined.Check
                             TipoLeitura.NAO_CADASTRADO -> Icons.Outlined.Close
                             TipoLeitura.REPETIDO -> Icons.Outlined.Info
+                            TipoLeitura.CARENCIA, TipoLeitura.FORA_DO_LOTE -> Icons.Outlined.Close
                         },
                         contentDescription = null,
                         tint = textoCor,
@@ -1075,6 +1241,8 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
                         TipoLeitura.OK -> "Adicionado"
                         TipoLeitura.NAO_CADASTRADO -> "Não cadastrado"
                         TipoLeitura.REPETIDO -> "Já lido nesta aplicação"
+                        TipoLeitura.CARENCIA -> "Animal em carência"
+                        TipoLeitura.FORA_DO_LOTE -> "Animal fora do lote"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = textoCor
