@@ -311,7 +311,7 @@ fun AnimaisScreen(
                 containerColor = PrimaryGreen,
                 contentColor = OnBrand,
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.size(64.dp)
+                modifier = Modifier.size(64.dp).alvoTour("animais.cadastrar")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Add,
@@ -370,7 +370,8 @@ fun AnimaisScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                        .alvoTour("animais.busca"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Surface),
                     border = BorderStroke(1.dp, Border)

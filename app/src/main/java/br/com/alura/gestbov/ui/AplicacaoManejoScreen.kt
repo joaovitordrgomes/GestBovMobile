@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,7 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +86,7 @@ import br.com.alura.gestbov.data.mesmoLote
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.campo
 import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.Aparencia
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.SageSurface
@@ -111,8 +113,7 @@ data class DadosAplicacao(
     val loteProduto: String?
 )
 
-/** Tempo para o peão desfazer antes de a aplicação ser enviada. */
-private const val SEGUNDOS_PARA_DESFAZER = 5
+// Tempo para o peão desfazer antes de a aplicação ser enviada: vem de Configurações (Aparencia).
 
 private val VIAS = listOf("Subcutânea", "Intramuscular", "Oral", "Tópica")
 
@@ -168,7 +169,8 @@ fun AplicacaoManejoScreen(
     online: Boolean = true,
     /** true = os produtos vieram do aparelho (saldo pode estar defasado). */
     itensDesatualizados: Boolean = false,
-    carencias: Map<String, String> = emptyMap()
+    carencias: Map<String, String> = emptyMap(),
+    onSessaoAtualizada: (Int, String) -> Unit = { _, _ -> }
 ) {
     // curral: a tela não apaga sozinha
     ManterTelaLigada()
@@ -198,12 +200,42 @@ fun AplicacaoManejoScreen(
     // sempre é o mesmo produto vários dias seguidos. O peão só confere e segue.
     val contexto = LocalContext.current
     val prefs = remember { contexto.getSharedPreferences("gestbov_manejo", Context.MODE_PRIVATE) }
-    val restaurado = remember { prefs.contains("itemId") }
-    var itemId by rememberSaveable { mutableStateOf(prefs.getString("itemId", null)) }
-    var filtro by rememberSaveable { mutableStateOf(prefs.getString("filtro", null)) } // categoria; null = todas
-    var dose by rememberSaveable { mutableStateOf(prefs.getString("dose", "").orEmpty()) }
-    var via by rememberSaveable { mutableStateOf(prefs.getString("via", null) ?: VIAS.first()) }
-    var loteProduto by rememberSaveable { mutableStateOf(prefs.getString("loteProduto", "").orEmpty()) }
+    val temSessaoManejoSalva = remember {
+        prefs.getString("sessaoLeituras", "").orEmpty().isNotBlank()
+    }
+    val restaurado = !temSessaoManejoSalva && prefs.contains("itemId")
+    // Se existe uma operação em andamento, prioriza a configuração daquela operação.
+    // As preferências da última aplicação continuam servindo apenas como padrão para novas sessões.
+    var itemId by rememberSaveable {
+        mutableStateOf(
+            if (temSessaoManejoSalva) prefs.getString("sessaoItemId", null)
+            else prefs.getString("itemId", null)
+        )
+    }
+    var filtro by rememberSaveable {
+        mutableStateOf(
+            if (temSessaoManejoSalva) prefs.getString("sessaoFiltro", null)
+            else prefs.getString("filtro", null)
+        )
+    }
+    var dose by rememberSaveable {
+        mutableStateOf(
+            if (temSessaoManejoSalva) prefs.getString("sessaoDose", "").orEmpty()
+            else prefs.getString("dose", "").orEmpty()
+        )
+    }
+    var via by rememberSaveable {
+        mutableStateOf(
+            if (temSessaoManejoSalva) prefs.getString("sessaoVia", null) ?: VIAS.first()
+            else prefs.getString("via", null) ?: VIAS.first()
+        )
+    }
+    var loteProduto by rememberSaveable {
+        mutableStateOf(
+            if (temSessaoManejoSalva) prefs.getString("sessaoLoteProduto", "").orEmpty()
+            else prefs.getString("loteProduto", "").orEmpty()
+        )
+    }
 
     fun guardarUltimaAplicacao() {
         prefs.edit()
@@ -233,6 +265,62 @@ fun AplicacaoManejoScreen(
 
     // ---- leituras
     val leituras = rememberSaveable(saver = leiturasSaver) { mutableStateListOf<LeituraManejo>() }
+    var sessaoManejoRestaurada by remember { mutableStateOf(false) }
+
+    // A lista de animais e o lote ficam no aparelho para permitir sair da tela e retomar depois.
+    LaunchedEffect(Unit) {
+        val salvas = prefs.getString("sessaoLeituras", "").orEmpty()
+        val recuperadas = salvas.lineSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { linha ->
+                val partes = linha.split('\t', limit = 2)
+                partes.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    LeituraManejo(it, partes.getOrElse(1) { "" })
+                }
+            }
+            .toList()
+        leituras.clear()
+        leituras.addAll(recuperadas)
+        loteSelecionado = prefs.getString("sessaoLote", null)
+        sessaoManejoRestaurada = true
+    }
+
+    LaunchedEffect(sessaoManejoRestaurada, leituras.toList(), loteSelecionado, lote.concluido, lote.falhas) {
+        if (!sessaoManejoRestaurada) return@LaunchedEffect
+        if (lote.concluido && lote.falhas.isEmpty()) {
+            leituras.clear()
+            prefs.edit()
+                .remove("sessaoLeituras")
+                .remove("sessaoLote")
+                .remove("sessaoItemId")
+                .remove("sessaoFiltro")
+                .remove("sessaoDose")
+                .remove("sessaoVia")
+                .remove("sessaoLoteProduto")
+                .apply()
+        } else {
+            val serializadas = leituras.joinToString("\n") { "${it.codigo}\t${it.hora}" }
+            prefs.edit()
+                .putString("sessaoLeituras", serializadas)
+                .putString("sessaoLote", loteSelecionado)
+                .apply()
+        }
+    }
+
+    // Salva imediatamente a configuração vinculada à sessão atual.
+    // Não depende de tocar em Finalizar nem de a tela continuar aberta.
+    LaunchedEffect(sessaoManejoRestaurada, itemId, filtro, dose, via, loteProduto) {
+        if (sessaoManejoRestaurada) {
+            prefs.edit()
+                .putString("sessaoItemId", itemId)
+                .putString("sessaoFiltro", filtro)
+                .putString("sessaoDose", dose)
+                .putString("sessaoVia", via)
+                .putString("sessaoLoteProduto", loteProduto)
+                .apply()
+        }
+    }
+
     var brincoManual by rememberSaveable { mutableStateOf("") }
     var aviso by remember { mutableStateOf<AvisoManejo?>(null) }
     // "Desfazer": ao tocar em Finalizar, a aplicação só é enviada depois de alguns
@@ -242,7 +330,7 @@ fun AplicacaoManejoScreen(
     LaunchedEffect(envioPendente) {
         val pendente = envioPendente ?: return@LaunchedEffect
         fala.falar(fraseAplicando(produto?.nome, pendente.second.size)) // dá tempo de ouvir e desfazer
-        for (s in SEGUNDOS_PARA_DESFAZER downTo 1) {
+        for (s in Aparencia.segundosDesfazer downTo 1) {
             segundosRestantes = s
             delay(1_000)
         }
@@ -280,7 +368,9 @@ fun AplicacaoManejoScreen(
 
     // O bastão lê o RFID; digitando, vale o brinco. RFID primeiro, como nas outras telas.
     val porRfid = remember(animais) {
-        animais.filter { !it.rfid.isNullOrBlank() }.associateBy { it.rfid!!.trim() }
+        animais.mapNotNull { a ->
+            a.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { it to a }
+        }.toMap()
     }
     val porBrinco = remember(animais) { animais.associateBy { it.brinco.trim().uppercase() } }
     fun acharAnimal(codigo: String): Animal? =
@@ -358,6 +448,13 @@ fun AplicacaoManejoScreen(
 
     val lidos = leituras.map { it to acharAnimal(it.codigo) }
     val encontrados = lidos.mapNotNull { it.second }.distinctBy { it.id }
+    LaunchedEffect(encontrados.size, produto?.nome, loteSelecionado, lote.concluido) {
+        val detalhe = buildString {
+            append(produto?.nome ?: "Produto não selecionado")
+            loteSelecionado?.let { append(" · Lote $it") }
+        }
+        onSessaoAtualizada(if (lote.concluido) 0 else encontrados.size, detalhe)
+    }
     val naoCadastrados = lidos.count { it.second == null }
     val naoSincronizados = encontrados.count { it.remotoId == null }
     val lotes = remember(animais) { lotesParaPesagem(animais) }
@@ -373,12 +470,19 @@ fun AplicacaoManejoScreen(
     val semSaldo = saldo != null && necessario != null && encontrados.isNotEmpty() &&
             necessario > saldo + 1e-9
 
-    val podeFinalizar = configCompleta && encontrados.isNotEmpty() && !semSaldo && !bloqueado
+    // estoque negativo é permitido: sem saldo só avisa, não bloqueia
+    val podeFinalizar = configCompleta && encontrados.isNotEmpty() && !bloqueado
 
     // avisos falados: saldo que acabou e resultado do envio
     LaunchedEffect(semSaldo) { if (semSaldo) fala.falar(fraseSemSaldo()) }
     LaunchedEffect(lote.concluido) {
         if (lote.concluido) fala.falar(fraseResultadoAplicacao(lote.feitos + lote.salvos, lote.falhas.size))
+    }
+
+    // durante o tour, a lista rola até o cartão destacado
+    val listaTour = rememberLazyListState()
+    RolarParaAlvoTour(listaTour) {
+        mapOf("manejo.lote" to 0, "manejo.produto" to 1, "manejo.leitura" to 2)
     }
 
     Scaffold(
@@ -446,12 +550,14 @@ fun AplicacaoManejoScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = WarningText
                     )
-                } else if (semSaldo) {
+                }
+                if (semSaldo && doseValor != null && necessario != null && saldo != null) {
                     Text(
-                        text = "Saldo insuficiente: ${encontrados.size} animais × ${doseValor!!.fmtManejo()} " +
-                                "= ${necessario!!.fmtManejo()} $unidade, e o estoque tem ${saldo!!.fmtManejo()} $unidade.",
+                        text = "Estoque vai ficar negativo: ${encontrados.size} animais × ${doseValor.fmtManejo()} " +
+                                "= ${necessario.fmtManejo()} $unidade, e o estoque tem ${saldo.fmtManejo()} $unidade. " +
+                                "Você pode finalizar mesmo assim.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = WarningText
                     )
                 }
                 Button(
@@ -468,7 +574,8 @@ fun AplicacaoManejoScreen(
                     enabled = podeFinalizar,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp),
+                        .heightIn(min = 56.dp)
+                        .alvoTour("manejo.finalizar"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryGreen,
@@ -490,6 +597,7 @@ fun AplicacaoManejoScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = listaTour,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -502,6 +610,7 @@ fun AplicacaoManejoScreen(
                     numero = 1,
                     titulo = "Conferência do lote",
                     subtitulo = "Acompanhe quantos animais já foram aplicados",
+                    modifier = Modifier.alvoTour("manejo.lote"),
                     acao = {
                         TextButton(onClick = { escolhendoLote = true }) {
                             Text(if (loteSelecionado == null) "Escolher lote" else "Trocar", color = AccentText)
@@ -525,6 +634,7 @@ fun AplicacaoManejoScreen(
                     numero = 2,
                     titulo = "Produto aplicado",
                     subtitulo = "Do estoque · vale para todos os animais desta aplicação",
+                    modifier = Modifier.alvoTour("manejo.produto"),
                     acao = {
                         if (configCompleta && !configAberta) {
                             TextButton(onClick = { configAberta = true }) {
@@ -581,14 +691,15 @@ fun AplicacaoManejoScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Produto", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
                                 val visiveis = itens.orEmpty().filter { filtro == null || it.categoria == filtro }
+                                val mensagemErroItens = erroItens // cópia local: a delegada não permite smart cast
                                 when {
                                     itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentIcon)
                                         Text("  Carregando estoque…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
-                                    erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    mensagemErroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            erroItens!!,
+                                            mensagemErroItens,
                                             Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error
@@ -678,6 +789,7 @@ fun AplicacaoManejoScreen(
 
                     // Digitar o brinco (quando não der para usar o bastão)
                     Row(
+                        modifier = Modifier.alvoTour("manejo.leitura"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -1059,13 +1171,14 @@ private fun CartaoManejo(
     numero: Int,
     titulo: String,
     subtitulo: String,
+    modifier: Modifier = Modifier,
     acao: @Composable (() -> Unit)? = null,
     conteudo: @Composable () -> Unit
 ) {
     val forma = RoundedCornerShape(28.dp)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 6.dp,
@@ -1131,7 +1244,7 @@ private fun StatusDoBastao(bastao: BastaoBluetooth?) {
         )
         return
     }
-    val estado by bastao.estado.collectAsState()
+    val estado by bastao.estado.collectAsStateWithLifecycle()
     val (texto, cor) = when (estado.status) {
         StatusBastao.CONECTADO -> "Conectado a ${estado.nome ?: "bastão"}. Pode ler." to AccentIcon
         StatusBastao.CONECTANDO -> "Conectando ao bastão…" to TextSecondary

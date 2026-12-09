@@ -29,7 +29,12 @@ data class PesagemPendente(
     val dataMillis: Long,
     val criadoEm: Long = System.currentTimeMillis(),
     /** Código único da pesagem (vai no cabeçalho Idempotency-Key para não duplicar no reenvio). */
-    @ColumnInfo(defaultValue = "''") val chave: String = ""
+    @ColumnInfo(defaultValue = "''") val chave: String = "",
+    /**
+     * true = um envio terminou sem resposta (timeout, 5xx): a base pode ter registrado. Antes de
+     * reenviar, a fila confere na base se essa pesagem já existe, para não duplicar.
+     */
+    @ColumnInfo(defaultValue = "0") val talvezEnviada: Boolean = false
 )
 
 @Dao
@@ -46,6 +51,9 @@ interface PesagemPendenteDao {
 
     @Query("DELETE FROM pesagens_pendentes WHERE id = :id")
     suspend fun excluir(id: Long)
+
+    @Query("UPDATE pesagens_pendentes SET talvezEnviada = 1 WHERE id = :id")
+    suspend fun marcarTalvezEnviada(id: Long)
 
     /** Animal excluído: o que estava na fila para ele sai junto. */
     @Query("DELETE FROM pesagens_pendentes WHERE animalId = :animalId")

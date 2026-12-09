@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -74,6 +75,11 @@ interface GestBovApi {
         @Query("page_size") pageSize: Int = 200
     ): JsonElement
 
+    /**
+     * Limite de 20 s (e não os 60 s padrão): vem da fila do aparelho, que repete o envio depois;
+     * esperar mais só atrasaria o envio das próximas pesagens.
+     */
+    @Headers("X-Timeout-Segundos: 20")
     @POST("animais/{animal_id}/pesagens")
     suspend fun registrarPesagem(
         @Path("animal_id") animalId: String,

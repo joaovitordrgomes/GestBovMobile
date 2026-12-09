@@ -56,7 +56,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,7 +88,10 @@ import br.com.alura.gestbov.balanca.BalancaBluetooth
 import br.com.alura.gestbov.balanca.PESO_MINIMO_ANIMAL_KG
 import br.com.alura.gestbov.balanca.textoKg
 import br.com.alura.gestbov.bastao.BastaoBluetooth
+import br.com.alura.gestbov.bastao.EstadoBastao
 import br.com.alura.gestbov.bastao.StatusBastao
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.Sexo
 import androidx.compose.foundation.clickable
@@ -116,6 +119,10 @@ import java.util.Locale
 
 /** Aviso transitório no topo do formulário (sucesso ou erro). */
 private data class Aviso(val texto: String, val erro: Boolean)
+
+/** Estado fixo "desconectado", para quando a tela abre sem bastão. */
+private val SEM_BASTAO: StateFlow<EstadoBastao> =
+    MutableStateFlow(EstadoBastao(StatusBastao.DESCONECTADO))
 
 /**
  * Cadastro de animal no estilo do modal do site: fundo branco, seções com
@@ -288,7 +295,10 @@ fun CadastroAnimaisScreen(
     val brincoDuplicado = brincosExistentes.contemBrinco(brinco) ||
             brincosCadastradosSessao.any { it.equals(brinco.trim(), ignoreCase = true) }
     val rfidDonoExistente = rfidsExistentes[rfid.trim()]
-    val bastaoConectado = bastao?.estado?.collectAsState()?.value?.status == StatusBastao.CONECTADO
+    // sem bastão, observa um estado "desconectado" fixo: assim a chamada composable é sempre feita,
+    // e não só quando o bastão existe (chamada condicional quebra as regras do Compose)
+    val estadoBastao by (bastao?.estado ?: SEM_BASTAO).collectAsStateWithLifecycle()
+    val bastaoConectado = estadoBastao.status == StatusBastao.CONECTADO
     val deslocamentoItens = (if (bastaoConectado) 1 else 0) +
             (if (cadastradosNaSessao > 0) 1 else 0)
     val indiceIdentificacao = deslocamentoItens
@@ -906,7 +916,7 @@ fun CadastroAnimaisScreen(
 
                     // IDENTIFICAÇÃO
                     item(key = "identificacao") {
-                        SecaoFormulario("Identificação", comDivisor = false) {
+                        SecaoFormulario("Identificação", comDivisor = false, modifier = Modifier.alvoTour("cadastro.identificacao")) {
                             Box {
                                 CampoRotulado(
                                     valor = brinco,
@@ -1365,10 +1375,11 @@ private fun Set<String>.contemBrinco(valor: String): Boolean =
 private fun SecaoFormulario(
     titulo: String,
     comDivisor: Boolean = true,
+    modifier: Modifier = Modifier,
     conteudo: @Composable () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         if (comDivisor) {
@@ -1474,7 +1485,8 @@ private fun BarraAcoesCadastro(
                 enabled = podeSalvar,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp),
+                    .heightIn(min = 56.dp)
+                    .alvoTour("cadastro.salvar"),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, if (podeSalvar) AccentText else Border)
             ) {

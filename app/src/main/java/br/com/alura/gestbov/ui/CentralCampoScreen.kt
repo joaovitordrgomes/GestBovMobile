@@ -28,7 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +49,21 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.WarningBg
 import br.com.alura.gestbov.ui.theme.WarningText
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import br.com.alura.gestbov.ui.theme.DangerBg
+import br.com.alura.gestbov.ui.theme.DangerText
 import java.util.Locale
-
-private data class AlertaCampo(val titulo: String, val detalhe: String, val brinco: String? = null)
 
 /** Tela exclusiva para consultar e controlar os dispositivos de campo. */
 @Composable
@@ -61,11 +73,11 @@ fun CentralCampoScreen(
     onVoltar: () -> Unit,
     modifier: Modifier = Modifier.statusBarsPadding()
 ) {
-    val estadoBastao by bastao.estado.collectAsState()
-    val estadoBalanca by balanca.estado.collectAsState()
-    val pesoAoVivo by balanca.aoVivo.collectAsState()
-    val ultimaLeituraBastao by bastao.ultimaComunicacao.collectAsState()
-    val ultimaLeituraBalanca by balanca.ultimaComunicacao.collectAsState()
+    val estadoBastao by bastao.estado.collectAsStateWithLifecycle()
+    val estadoBalanca by balanca.estado.collectAsStateWithLifecycle()
+    val pesoAoVivo by balanca.aoVivo.collectAsStateWithLifecycle()
+    val ultimaLeituraBastao by bastao.ultimaComunicacao.collectAsStateWithLifecycle()
+    val ultimaLeituraBalanca by balanca.ultimaComunicacao.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Background),
@@ -84,6 +96,7 @@ fun CentralCampoScreen(
 
         item {
             Card(
+                modifier = Modifier.alvoTour("central.equipamentos"),
                 colors = CardDefaults.cardColors(containerColor = Surface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Border),
                 shape = RoundedCornerShape(18.dp)
@@ -120,11 +133,6 @@ fun CentralCampoScreen(
                         }
                         BotaoBalanca(balanca, compacto = true)
                     }
-                    Text(
-                        "A informação de bateria não é fornecida pelo protocolo destes dispositivos.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
                 }
             }
         }
@@ -144,39 +152,21 @@ fun AlertasScreen(
     erroSincronizacao: String?,
     bastao: BastaoBluetooth,
     balanca: BalancaBluetooth,
+    eventos: List<br.com.alura.gestbov.data.Evento> = emptyList(),
     onSincronizar: () -> Unit,
     onAbrirFicha: (Animal) -> Unit,
     onVoltar: () -> Unit,
     modifier: Modifier = Modifier.statusBarsPadding()
 ) {
-    val estadoBastao by bastao.estado.collectAsState()
-    val estadoBalanca by balanca.estado.collectAsState()
-    val alertas = buildList {
-        animais.filter { it.remotoId?.let(carencias::containsKey) == true }.forEach { animal ->
-            val ate = animal.remotoId?.let(carencias::get)
-            add(AlertaCampo("Animal em carência", "Período de carência até ${ate ?: "data não informada"}.", animal.brinco))
-        }
-        errosAnimais.forEach { (id, motivo) ->
-            val animal = animais.firstOrNull { it.id == id }
-            add(AlertaCampo("Cadastro recusado na sincronização", motivo, animal?.brinco))
-        }
-        if (!online) add(AlertaCampo("Sem conexão com a internet", "As operações permanecem salvas no aparelho e aguardam sincronização."))
-        if (erroSincronizacao != null) add(AlertaCampo("Falha na sincronização", erroSincronizacao))
-        if (bastao.disponivel && bastao.enderecoSalvo != null && estadoBastao.status != StatusBastao.CONECTADO) {
-            add(AlertaCampo("Bastão RFID desconectado", estadoBastao.mensagem ?: "O bastão salvo não está conectado."))
-        }
-        if (balanca.disponivel && balanca.enderecoSalvo != null && estadoBalanca.status != StatusBastao.CONECTADO) {
-            add(AlertaCampo("Balança desconectada", estadoBalanca.mensagem ?: "A balança salva não está conectada."))
-        }
-        if (pendentesAnimais + pendentesAplicacoes + pendentesPesagens > 0) {
-            val itens = listOfNotNull(
-                pendentesAnimais.takeIf { it > 0 }?.let { "$it animais" },
-                pendentesAplicacoes.takeIf { it > 0 }?.let { "$it aplicações" },
-                pendentesPesagens.takeIf { it > 0 }?.let { "$it pesagens" }
-            )
-            add(AlertaCampo("Operações aguardando envio", "${itens.joinToString(", ")} aguardando sincronização."))
-        }
-    }
+    val estadoBastao by bastao.estado.collectAsStateWithLifecycle()
+    val estadoBalanca by balanca.estado.collectAsStateWithLifecycle()
+    val alertas = montarAlertas(
+        animais, carencias, errosAnimais,
+        pendentesAnimais, pendentesAplicacoes, pendentesPesagens,
+        online, erroSincronizacao,
+        bastao, estadoBastao, balanca, estadoBalanca,
+        eventos
+    )
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Background),
@@ -188,9 +178,16 @@ fun AlertasScreen(
                 BotaoCircular(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar", onVoltar)
                 Column(Modifier.weight(1f)) {
                     Text("Alertas", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                    Text("Avisos importantes da operação", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text(
+                        text = when (val n = alertas.quePedemAtencao()) {
+                            0 -> "Nada pedindo atenção"
+                            1 -> "1 pede atenção"
+                            else -> "$n pedem atenção"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
-                Text(alertas.size.toString(), style = MaterialTheme.typography.labelLarge, color = TextSecondary)
             }
         }
 
@@ -208,22 +205,7 @@ fun AlertasScreen(
             }
         } else {
             items(alertas) { alerta ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = WarningBg),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(alerta.titulo, style = MaterialTheme.typography.titleSmall, color = WarningText)
-                        Text(alerta.detalhe, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                        alerta.brinco?.let { brinco ->
-                            val animal = animais.firstOrNull { it.brinco.equals(brinco, true) }
-                            if (animal != null) TextButton(onClick = { onAbrirFicha(animal) }) {
-                                Text("Abrir ficha · $brinco", color = AccentText)
-                            } else Text("Brinco: $brinco", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                        }
-                    }
-                }
+                CardAlerta(alerta, animais, onAbrirFicha)
             }
         }
 
@@ -236,9 +218,73 @@ fun AlertasScreen(
                             Text("Sincronização", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text("$pendentesAnimais animais · $pendentesAplicacoes aplicações · $pendentesPesagens pesagens", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = onSincronizar, enabled = online) { Text("Enviar", color = AccentText) }
+                        TextButton(onClick = onSincronizar, enabled = online, modifier = Modifier.heightIn(min = 48.dp)) { Text("Enviar", color = AccentText) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Cor, ícone e rótulo falado de cada gravidade (a cor nunca é a única pista). */
+private data class EstiloAlerta(val fundo: Color, val cor: Color, val icone: ImageVector, val rotulo: String)
+
+@Composable
+private fun estiloDe(g: Gravidade): EstiloAlerta = when (g) {
+    Gravidade.CRITICA -> EstiloAlerta(DangerBg, DangerText, Icons.Outlined.Error, "Urgente")
+    Gravidade.ATENCAO -> EstiloAlerta(WarningBg, WarningText, Icons.Outlined.Warning, "Atenção")
+    Gravidade.INFO -> EstiloAlerta(SageSurface, AccentText, Icons.Outlined.Info, "Informação")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardAlerta(alerta: AlertaCampo, animais: List<Animal>, onAbrirFicha: (Animal) -> Unit) {
+    val estilo = estiloDe(alerta.gravidade)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = estilo.fundo),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = "${estilo.rotulo}: ${alerta.titulo}"
+                }
+            ) {
+                Icon(estilo.icone, contentDescription = null, tint = estilo.cor, modifier = Modifier.size(20.dp))
+                Text(alerta.titulo, style = MaterialTheme.typography.titleSmall, color = estilo.cor)
+            }
+            Text(alerta.detalhe, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+
+            if (alerta.animais.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    alerta.animais.forEach { item ->
+                        val texto = item.ate?.let { "${item.animal.brinco} · até ${it.dataCarenciaBr()}" } ?: item.animal.brinco
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .background(Surface, RoundedCornerShape(12.dp))
+                                .border(1.dp, Border, RoundedCornerShape(12.dp))
+                                .clickable(onClickLabel = "Abrir ficha de ${item.animal.brinco}") { onAbrirFicha(item.animal) }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(texto, style = MaterialTheme.typography.labelLarge, color = AccentText)
+                        }
+                    }
+                }
+            }
+
+            alerta.brinco?.let { brinco ->
+                val animal = animais.firstOrNull { it.brinco.equals(brinco, true) }
+                if (animal != null) TextButton(onClick = { onAbrirFicha(animal) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Abrir ficha · $brinco", color = AccentText)
+                } else Text("Brinco: $brinco", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
             }
         }
     }

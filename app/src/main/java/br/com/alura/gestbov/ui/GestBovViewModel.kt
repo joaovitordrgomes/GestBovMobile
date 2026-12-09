@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.net.ConnectivityManager
 import br.com.alura.gestbov.data.AplicacaoPendente
+import br.com.alura.gestbov.data.ConferidorPesagem
+import br.com.alura.gestbov.data.FilaAplicacoes
 import br.com.alura.gestbov.data.FilaPesagens
 import br.com.alura.gestbov.data.PesagemPendente
 import com.google.gson.Gson
@@ -85,6 +87,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
+import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import androidx.room.withTransaction
@@ -190,7 +193,9 @@ data class IndiceRebanho(
             brincos = animais.map { it.brinco }.toSet(),
             femeas = animais.filter { it.sexo == br.com.alura.gestbov.data.Sexo.FEMEA }.map { it.brinco }.toSet(),
             machos = animais.filter { it.sexo == br.com.alura.gestbov.data.Sexo.MACHO }.map { it.brinco }.toSet(),
-            rfids = animais.filter { !it.rfid.isNullOrBlank() }.associate { it.rfid!!.trim() to it.brinco }
+            rfids = animais.mapNotNull { a ->
+                a.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { it to a.brinco }
+            }.toMap()
         )
     }
 }
@@ -214,6 +219,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     val pronto: StateFlow<Boolean> = _pronto.asStateFlow()
 
     /** true quando a sessão atual foi gravada no aparelho ("Manter conectado"). */
+    @Volatile
     private var persistir = false
 
     /** Bastão RS420 (Bluetooth SPP). Vive aqui para a conexão não cair ao trocar de tela. */
@@ -792,9 +798,18 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Sai da conta e apaga do aparelho tudo o que é da fazenda (animais, histórico,
      * fornecedores, fila offline e caches): a base continua com os dados e eles voltam
-     * no próximo login. Quem chama avisa antes se ainda há registros não enviados.
+     * no próximo login.
+     *
+     * Se ainda há registros só no aparelho (animais sem id na base, aplicações e pesagens na
+     * fila), a função NÃO sai a menos que [confirmado] seja true (a tela só passa true depois do
+     * aviso "Sair e apagar"); devolve false e nada é apagado. Confirmado, o backup é regravado
+     * na hora (o automático espera 2 s) antes de apagar, para o "Restaurar backup" ter tudo.
+     *
+     * @return true = saiu; false = há pendências e faltou a confirmação.
      */
-    fun logout() {
+    fun logout(confirmado: Boolean = false): Boolean {
+        val haviaPendentes = pendentes.value > 0
+        if (haviaPendentes && !confirmado) return false
         val fazendaId = _sessao.value?.fazendaId
         backupComRegistros = false
         bastao.desconectar(esquecer = false)
@@ -802,14 +817,18 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         persistir = false
         store.limpar()
         _sessao.value = null
-        if (fazendaId != null) apagarDadosLocais(fazendaId)
+        if (fazendaId != null) apagarDadosLocais(fazendaId, salvarBackupAntes = haviaPendentes)
+        return true
     }
 
-    private fun apagarDadosLocais(fazendaId: String) {
+    private fun apagarDadosLocais(fazendaId: String, salvarBackupAntes: Boolean) {
         val emAndamento = listOfNotNull(jobSync, jobHistorico, jobLote, jobFicha)
         viewModelScope.launch {
             // uma sincronização no meio regravaria os dados logo depois de apagar
             emAndamento.forEach { it.cancelAndJoin() }
+            // o backup automático espera 2 s depois da última mudança: grava o estado final agora,
+            // antes de apagar (se falhar, o aviso de "registros perdidos" já foi dado ao usuário)
+            if (salvarBackupAntes) gravarBackup(fazendaId)
             try {
                 db.withTransaction {
                     db.animalDao().apagarDaFazenda(fazendaId)
@@ -1307,46 +1326,56 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val dao = db.animalDao()
-            val original = dao.porId(animal.id)
-            if (original == null) {
-                onResultado("Animal não encontrado neste aparelho. Atualize a lista e tente de novo.")
-                return@launch
-            }
-            val novo = original.copy(pesoAtual = peso)
-            val remotoId = original.remotoId
-            // toda pesagem vira registro no histórico (mesmo com o peso igual ao anterior)
-            val eventoPesagem = evento(
-                TipoEvento.PESAGEM, novo.brinco, "Pesagem registrada",
-                "${peso.pesoTexto()} kg" +
-                        (original.pesoAtual?.let { " (antes: ${it.pesoTexto()} kg)" } ?: "")
-            )
             try {
-                if (remotoId == null) {
-                    // animal só no aparelho: o peso sobe junto com o cadastro
-                    dao.atualizar(novo)
-                    registrarEventos(listOfNotNull(eventoPesagem))
-                    onResultado(null)
-                    if (_online.value) sincronizar()
+                // Tudo numa transação: o animal é lido, o peso é gravado e a pesagem entra na fila sem
+                // a sincronização poder mexer no meio. Só a coluna do peso muda (UPDATE direto), então
+                // nenhum outro campo do animal é sobrescrito por uma cópia velha.
+                var pesoAnterior: Double? = null
+                var brinco = ""
+                var naBase = false
+                val achou = db.withTransaction {
+                    val original = dao.porId(animal.id) ?: return@withTransaction false
+                    pesoAnterior = original.pesoAtual
+                    brinco = original.brinco
+                    naBase = original.remotoId != null
+                    dao.atualizarPeso(original.id, peso)
+                    // animal da base: o peso também entra na fila (tudo ou nada). Animal só no
+                    // aparelho: o peso sobe junto com o cadastro.
+                    if (naBase) {
+                        db.pesagemPendenteDao().inserir(
+                            PesagemPendente(
+                                fazendaId = fazendaId,
+                                animalId = original.id,
+                                brinco = original.brinco,
+                                peso = peso,
+                                dataMillis = System.currentTimeMillis(),
+                                chave = novaChaveAplicacao()
+                            )
+                        )
+                    }
+                    true
+                }
+                if (!achou) {
+                    onResultado("Animal não encontrado neste aparelho. Atualize a lista e tente de novo.")
                     return@launch
                 }
-                // animal da base: grava no celular + fila, tudo ou nada
-                db.withTransaction {
-                    db.pesagemPendenteDao().inserir(
-                        PesagemPendente(
-                            fazendaId = fazendaId,
-                            animalId = original.id,
-                            brinco = original.brinco,
-                            peso = peso,
-                            dataMillis = System.currentTimeMillis(),
-                            chave = novaChaveAplicacao()
+                // toda pesagem vira registro no histórico (mesmo com o peso igual ao anterior)
+                registrarEventos(
+                    listOfNotNull(
+                        evento(
+                            TipoEvento.PESAGEM, brinco, "Pesagem registrada",
+                            "${peso.pesoTexto()} kg" +
+                                    (pesoAnterior?.let { " (antes: ${it.pesoTexto()} kg)" } ?: "")
                         )
                     )
-                    dao.atualizar(novo)
-                }
-                registrarEventos(listOfNotNull(eventoPesagem))
+                )
                 onResultado(null)
-                // com rede, já sobe agora (o peão segue para o próximo animal sem esperar)
-                if (_online.value) enviarPesagensPendentes(fazendaId)
+                if (naBase) {
+                    // com rede, já sobe agora (o peão segue para o próximo animal sem esperar)
+                    if (_online.value) enviarPesagensPendentes(fazendaId)
+                } else if (_online.value) {
+                    sincronizar()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1370,6 +1399,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     chave
                 ).garantirSucesso()
             },
+            conferidor = ConferidorPesagem { remotoId, p -> pesagemJaNaBase(remotoId, p) },
             aoRecusar = { p, motivo ->
                 // a base recusar (animal excluído, dado inválido...) é definitivo: o motivo vai para o histórico
                 registrarEventos(
@@ -1383,6 +1413,30 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         )
+    }
+
+    /**
+     * A base já tem esta pesagem? Não existe GET de pesagens, então olha a linha do tempo do dia
+     * (só do tipo pesagem): mesmo animal, mesma data e mesmo peso. Lança exceção se a base não
+     * respondeu, e quem chama deixa a pesagem esperando em vez de arriscar duplicar.
+     */
+    private suspend fun pesagemJaNaBase(remotoId: String, p: PesagemPendente): Boolean {
+        val dia = p.dataMillis.paraDataApi()
+        var cursor: String? = null
+        var paginas = 0
+        do {
+            val pagina = api.listarMovimentacoes(
+                de = dia, ate = dia, tipos = TipoEvento.PESAGEM, cursor = cursor
+            )
+            val achou = pagina.items.any { m ->
+                m.tipo == TipoEvento.PESAGEM && m.animal?.id == remotoId && m.data == dia &&
+                        m.resumo?.peso?.let { kotlin.math.abs(it - p.peso) < 0.05 } == true
+            }
+            if (achou) return true
+            cursor = pagina.proximoCursor
+            paginas++
+        } while (cursor != null && paginas < MAX_PAGINAS_CONFERENCIA)
+        return false
     }
 
     /** Sobe as pesagens da fila (da mais antiga para a mais nova, com a data original). */
@@ -1687,7 +1741,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         if (atual.isEmpty()) return
         val novo = atual.map {
             val saldo = it.saldoAplicacao
-            if (it.id == itemId && saldo != null) it.copy(saldoAplicacao = (saldo - dose).coerceAtLeast(0.0)) else it
+            if (it.id == itemId && saldo != null) it.copy(saldoAplicacao = saldo - dose) else it // pode ficar negativo
         }
         salvarItensCache(fazendaId, novo)
         itensCache = novo.associateBy { it.id }
@@ -1972,34 +2026,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      * A base recusar (animal excluído, produto sem saldo...) é definitivo: sai da fila e
      * o motivo aparece no histórico.
      */
-    private suspend fun enviarAplicacoesPendentes(fazendaId: String) {
-        val fila = db.aplicacaoPendenteDao()
-        for (p in fila.listar(fazendaId)) {
-            val animal = db.animalDao().porId(p.animalId)
-            if (animal == null || animal.fazendaId != fazendaId) {
-                recusarAplicacao(p, "o animal não está mais no rebanho")
-                continue
-            }
-            val remotoId = animal.remotoId ?: continue // ainda sobe o cadastro; fica para depois
+    private suspend fun enviarAplicacoesPendentes(fazendaId: String) = filaAplicacoes.enviar(fazendaId)
 
-            // Envio anterior ficou sem resposta: a base pode já ter registrado. Confere pela
-            // marca "ref:" antes de mandar de novo; se não der para conferir, espera.
-            if (p.talvezEnviada && p.chave.isNotBlank()) {
-                val jaRegistrada = try {
-                    api.listarAplicacoes(remotoId).paraAplicacoes()
-                        .any { it.observacao?.contains(marcaDaChave(p.chave)) == true }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    return
-                }
-                if (jaRegistrada) {
-                    fila.excluir(p.id)
-                    continue
-                }
-            }
-
-            try {
+    /**
+     * Fila de aplicações (envio, conferência, recusa). A lógica está em [FilaAplicacoes]; aqui só
+     * ligamos ela à base, ao Room e ao histórico. Lazy: [api] é criado depois deste ponto.
+     */
+    private val filaAplicacoes by lazy {
+        FilaAplicacoes(
+            dao = db.aplicacaoPendenteDao(),
+            buscarAnimal = { db.animalDao().porId(it) },
+            enviador = { remotoId, p ->
                 api.criarAplicacao(
                     remotoId,
                     CriarAplicacaoRequest(
@@ -2009,23 +2046,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     ),
                     p.chave.ifBlank { null }
                 ).garantirSucesso()
-                fila.excluir(p.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: HttpException) {
-                val c = e.code()
-                if (c in 400..499 && c != 401 && c != 408 && c != 429) {
-                    recusarAplicacao(p, e.mensagemDaApi() ?: "erro $c")
-                } else {
-                    // 5xx/timeout: a base pode ter gravado antes de falhar
-                    fila.marcarTalvezEnviada(p.id)
-                    return
-                }
-            } catch (_: Exception) {
-                fila.marcarTalvezEnviada(p.id)
-                return
-            }
-        }
+            },
+            conferidor = { remotoId, chave ->
+                api.listarAplicacoes(remotoId).paraAplicacoes()
+                    .any { it.observacao?.contains(marcaDaChave(chave)) == true }
+            },
+            aoRecusar = { p, motivo -> registrarRecusaAplicacao(p, motivo) }
+        )
     }
 
     private fun novaChaveAplicacao(): String = UUID.randomUUID().toString().take(8)
@@ -2037,8 +2064,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         listOfNotNull(observacao?.takeIf { it.isNotBlank() }, marcaDaChave(chave))
             .joinToString(" · ")
 
-    private suspend fun recusarAplicacao(p: AplicacaoPendente, motivo: String) {
-        db.aplicacaoPendenteDao().excluir(p.id)
+    private suspend fun registrarRecusaAplicacao(p: AplicacaoPendente, motivo: String) {
         registrarEventos(
             listOfNotNull(
                 evento(
@@ -2215,8 +2241,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                             errosPorAnimal[pendente.id] = motivo
                             erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
                         }
+                    } catch (_: IOException) {
+                        // Sem rede (ou servidor sem resposta): os próximos também falhariam, cada um
+                        // esperando até o timeout. Para o laço e tenta de novo na próxima sincronização.
+                        break
                     } catch (_: Exception) {
-                        // sem rede: continua local; tenta de novo na próxima sincronização
+                        // erro só deste animal: continua local e segue para o próximo
                     }
                 }
                 _erroEnvio.value = erroEnvio
@@ -2504,5 +2534,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
         /** 500 páginas x 200 = 100 mil animais: bem acima de qualquer fazenda. */
         private const val MAX_PAGINAS_ANIMAIS = 500
+
+        /** Conferir uma pesagem na linha do tempo do dia: 50 páginas x 200 = 10 mil registros. */
+        private const val MAX_PAGINAS_CONFERENCIA = 50
     }
 }

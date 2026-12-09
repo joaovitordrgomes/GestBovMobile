@@ -156,7 +156,8 @@ fun HistoricoScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .alvoTour("historico.filtros"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FiltroHistorico.values().forEach { f ->

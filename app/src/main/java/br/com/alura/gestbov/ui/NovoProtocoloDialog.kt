@@ -117,9 +117,10 @@ fun NovoProtocoloDialog(
                     color = TextSecondary
                 )
 
+                val mensagemErroItens = erroItens // cópia local: a delegada não permite smart cast
                 when {
-                    erroItens != null -> Text(
-                        text = erroItens!!,
+                    mensagemErroItens != null -> Text(
+                        text = mensagemErroItens,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )

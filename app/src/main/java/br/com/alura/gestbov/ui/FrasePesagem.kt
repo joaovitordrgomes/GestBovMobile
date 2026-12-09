@@ -41,7 +41,7 @@ fun fraseNaoCadastrado(): String = "Atenção, animal não cadastrado"
 fun fraseAplicando(produto: String?, total: Int): String =
     "Aplicando ${produto?.trim()?.takeIf { it.isNotEmpty() } ?: "o produto"} em ${animais(total)}"
 
-fun fraseSemSaldo(): String = "Atenção, estoque insuficiente para esta aplicação"
+fun fraseSemSaldo(): String = "Atenção, o estoque vai ficar negativo nesta aplicação"
 
 /** Fim do envio: [aplicados] inclui os que ficaram salvos no aparelho; [falhas] não foram aplicados. */
 fun fraseResultadoAplicacao(aplicados: Int, falhas: Int): String =

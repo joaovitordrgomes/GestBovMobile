@@ -16,6 +16,13 @@ object ApiClient {
     @Volatile
     internal var urlBase: String = BASE_URL
 
+    /**
+     * Cabeçalho interno (nunca vai para o servidor): pede um limite menor, em segundos, para UMA
+     * chamada. O padrão de 60 s existe por causa do Render hibernado, mas uma chamada pequena feita
+     * no curral (a pesagem) não pode travar o peão tudo isso: se estourar, ela fica na fila do aparelho.
+     */
+    const val CABECALHO_TIMEOUT = "X-Timeout-Segundos"
+
     /** Os testes encurtam para não esperar 60 s em cada falha simulada. */
     @VisibleForTesting
     @Volatile
@@ -35,18 +42,31 @@ object ApiClient {
             .connectTimeout(timeoutSegundos, TimeUnit.SECONDS)
             .readTimeout(timeoutSegundos, TimeUnit.SECONDS)
             .writeTimeout(timeoutSegundos, TimeUnit.SECONDS)
+            // Teto da chamada inteira (conectar + enviar + esperar + ler). Sem ele, três limites de
+            // 60 s separados poderiam somar vários minutos numa única chamada.
+            .callTimeout(timeoutSegundos * 2, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val token = tokenProvider()
                 // o token só vai para o servidor da API, nunca para outro host
                 val hostDaApi = urlBase.toHttpUrlOrNull()?.host
-                val request = if (token != null && chain.request().url.host == hostDaApi) {
-                    chain.request().newBuilder()
+                var pedido = chain.request()
+                // limite próprio da chamada (nunca maior que o padrão); o cabeçalho não segue adiante
+                val limite = pedido.header(CABECALHO_TIMEOUT)?.toLongOrNull()
+                    ?.coerceIn(1L, timeoutSegundos)
+                if (limite != null) pedido = pedido.newBuilder().removeHeader(CABECALHO_TIMEOUT).build()
+                val request = if (token != null && pedido.url.host == hostDaApi) {
+                    pedido.newBuilder()
                         .header("Authorization", "Bearer $token")
                         .build()
                 } else {
-                    chain.request()
+                    pedido
                 }
-                val response = chain.proceed(request)
+                val cadeia = if (limite != null) {
+                    chain.withConnectTimeout(limite.toInt(), TimeUnit.SECONDS)
+                        .withReadTimeout(limite.toInt(), TimeUnit.SECONDS)
+                        .withWriteTimeout(limite.toInt(), TimeUnit.SECONDS)
+                } else chain
+                val response = cadeia.proceed(request)
                 if (response.code == 401 && token != null) aoNaoAutorizado()
                 response
             }

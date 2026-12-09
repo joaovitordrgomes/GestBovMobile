@@ -50,7 +50,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,7 +108,7 @@ fun BotaoBalanca(
     compacto: Boolean = false
 ) {
     if (balanca == null || !balanca.disponivel) return
-    val estado by balanca.estado.collectAsState()
+    val estado by balanca.estado.collectAsStateWithLifecycle()
     var aberto by rememberSaveable { mutableStateOf(false) }
 
     IndicadorBalanca(
@@ -138,8 +138,8 @@ fun PesoDaBalancaCampo(
     modoTeste: Boolean = false
 ) {
     if (balanca == null || !balanca.disponivel) return
-    val estado by balanca.estado.collectAsState()
-    val vivo by balanca.aoVivo.collectAsState()
+    val estado by balanca.estado.collectAsStateWithLifecycle()
+    val vivo by balanca.aoVivo.collectAsStateWithLifecycle()
     var agora by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
     }

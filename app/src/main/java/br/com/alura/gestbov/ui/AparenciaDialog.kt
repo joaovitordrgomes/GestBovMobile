@@ -121,6 +121,25 @@ fun AparenciaDialog(
                     onMudar = Aparencia::definirFalarPesagem
                 )
 
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = Border
+                )
+                Text(
+                    text = "Tempo para desfazer",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Depois de ler o brinco e o peso (ou de finalizar uma aplicação), " +
+                            "o registro só é gravado depois desse tempo. Com luva, mais tempo ajuda.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Aparencia.OPCOES_SEGUNDOS_DESFAZER.forEach { s ->
+                    OpcaoSegundos(s, Aparencia.segundosDesfazer) { Aparencia.definirSegundosDesfazer(it) }
+                }
+
                 if (onRestaurarBackup != null) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -192,6 +211,37 @@ private fun OpcaoFonte(rotulo: String, escala: Float, escolhida: Float, aoEscolh
         Spacer(Modifier.width(12.dp))
         Text(
             text = rotulo,
+            style = MaterialTheme.typography.bodyLarge,
+            color = TextPrimary
+        )
+    }
+}
+
+@Composable
+private fun OpcaoSegundos(segundos: Int, escolhido: Int, aoEscolher: (Int) -> Unit) {
+    val selecionado = escolhido == segundos
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .selectable(
+                selected = selecionado,
+                onClick = { aoEscolher(segundos) },
+                role = Role.RadioButton
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selecionado,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = AccentIcon,
+                unselectedColor = TextSecondary
+            )
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "$segundos segundos",
             style = MaterialTheme.typography.bodyLarge,
             color = TextPrimary
         )

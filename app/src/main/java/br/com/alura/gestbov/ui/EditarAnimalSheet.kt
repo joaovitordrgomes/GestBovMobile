@@ -171,8 +171,9 @@ fun EditarAnimalSheet(
         animais.filter { it.id != animal.id }.map { it.brinco.trim().lowercase() }.toSet()
     }
     val rfidsOutros = remember(animais, animal.id) {
-        animais.filter { it.id != animal.id && !it.rfid.isNullOrBlank() }
-            .associate { it.rfid!!.trim() to it.brinco }
+        animais.filter { it.id != animal.id }
+            .mapNotNull { a -> a.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { it to a.brinco } }
+            .toMap()
     }
     val brincoDuplicado = brinco.isNotBlank() && brinco.trim().lowercase() in brincosOutros
     val rfidDono = rfid.trim().takeIf { it.isNotEmpty() }?.let { rfidsOutros[it] }

@@ -26,6 +26,34 @@ class FiltroEstabilidade(
 
     private val janela = ArrayDeque<Amostra>()
 
+    // Máximo e mínimo da janela mantidos aos poucos (deques monotônicos): cada amostra entra e sai
+    // uma vez, então medir a faixa (máx − mín) custa O(1) por leitura em vez de varrer a janela.
+    // [maiores] fica em ordem decrescente de kg (a frente é o máximo); [menores], crescente.
+    private val maiores = ArrayDeque<Amostra>()
+    private val menores = ArrayDeque<Amostra>()
+
+    private fun adicionar(a: Amostra) {
+        janela.addLast(a)
+        while (maiores.isNotEmpty() && maiores.last().kg <= a.kg) maiores.removeLast()
+        maiores.addLast(a)
+        while (menores.isNotEmpty() && menores.last().kg >= a.kg) menores.removeLast()
+        menores.addLast(a)
+    }
+
+    private fun removerMaisAntiga() {
+        val a = janela.removeFirst()
+        if (maiores.firstOrNull() === a) maiores.removeFirst()
+        if (menores.firstOrNull() === a) menores.removeFirst()
+    }
+
+    private fun limparJanela() {
+        janela.clear()
+        maiores.clear()
+        menores.clear()
+    }
+
+    private fun faixaKg(): Double = maiores.first().kg - menores.first().kg
+
     /** Peso em que travou, ou null se está medindo/vazia. */
     var pesoTravado: Double? = null
         private set
@@ -47,27 +75,27 @@ class FiltroEstabilidade(
         pesoTravado?.let { travadoKg ->
             if (kg < pesoMinimoKg || abs(kg - travadoKg) > rearmeKg) {
                 pesoTravado = null
-                janela.clear()
+                limparJanela()
             } else {
                 return null // mesmo animal ainda em cima: não repete
             }
         }
 
         if (kg < pesoMinimoKg) { // balança vazia/ruído de zero
-            janela.clear()
+            limparJanela()
             return null
         }
 
-        janela.addLast(Amostra(kg, t))
+        adicionar(Amostra(kg, t))
         // tira as amostras mais antigas até o que sobrou caber na tolerância
-        while (janela.size > 1 && (janela.maxOf { it.kg } - janela.minOf { it.kg }) > toleranciaKg) {
-            janela.removeFirst()
+        while (janela.size > 1 && faixaKg() > toleranciaKg) {
+            removerMaisAntiga()
         }
 
         if (janela.size >= minimoAmostras && janela.last().t - janela.first().t >= duracaoMs) {
             val valor = round(janela.map { it.kg }.average() * 10) / 10
             pesoTravado = valor
-            janela.clear()
+            limparJanela()
             return valor
         }
         return null
@@ -75,7 +103,7 @@ class FiltroEstabilidade(
 
     /** Ao reconectar: o que ficou da conexão anterior não vale mais. */
     fun limpar() {
-        janela.clear()
+        limparJanela()
         pesoTravado = null
     }
 }

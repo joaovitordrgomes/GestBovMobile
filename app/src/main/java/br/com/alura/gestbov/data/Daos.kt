@@ -29,6 +29,13 @@ interface AnimalDao {
     @Update
     suspend fun atualizar(animal: Animal)
 
+    /**
+     * Muda só o peso. Evita o "lê o animal inteiro, copia e grava a linha toda": se a sincronização
+     * mexesse no mesmo animal no meio, a cópia sobrescrevia os campos dela com dados velhos.
+     */
+    @Query("UPDATE animais SET pesoAtual = :peso WHERE id = :id")
+    suspend fun atualizarPeso(id: Long, peso: Double)
+
     @Delete
     suspend fun excluir(animal: Animal)
 

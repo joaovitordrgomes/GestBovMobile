@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +74,7 @@ import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Sexo
+import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.ui.theme.AccentIcon
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
@@ -585,6 +588,14 @@ private fun InfoCampo(rotulo: String, valor: String, modifier: Modifier = Modifi
 
 // ======================================================== histórico de atividades
 
+/** Filtros do histórico de atividades da ficha. `tipo` null = sem filtro. */
+private enum class FiltroAtividade(val rotulo: String, val tipo: String?, val vazio: String) {
+    TODOS("Todos", null, "Nenhuma atividade registrada."),
+    PESAGEM("Pesagem", TipoEvento.PESAGEM, "Nenhuma pesagem registrada."),
+    APLICACAO("Aplicação", TipoEvento.APLICACAO, "Nenhuma aplicação registrada."),
+    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA, "Nenhuma transferência registrada.")
+}
+
 @Composable
 private fun CardHistoricoAtividades(
     eventos: List<Evento>,
@@ -592,11 +603,19 @@ private fun CardHistoricoAtividades(
     onRecarregar: () -> Unit,
     modifier: Modifier = Modifier.fillMaxWidth()
 ) {
+    var filtro by rememberSaveable { mutableStateOf(FiltroAtividade.TODOS) }
+
     // As aplicações já são exibidas abaixo com dose, carência e observação.
     // Evita repetir o mesmo lançamento que também foi gravado como Evento.
     val eventosExibidos = eventos
         .filterNot { it.titulo.startsWith("Aplicação de ", ignoreCase = true) }
+        .filter { filtro.tipo == null || it.tipo == filtro.tipo }
         .sortedByDescending { it.dataHora }
+
+    // As aplicações vêm da base (ficha.aplicacoes), então só aparecem em "Todos" e "Aplicação".
+    val mostrarAplicacoes = filtro == FiltroAtividade.TODOS || filtro == FiltroAtividade.APLICACAO
+    val aplicacoes = if (mostrarAplicacoes) ficha.aplicacoes else emptyList()
+    val semNada = eventosExibidos.isEmpty() && aplicacoes.isEmpty()
 
     CardFicha(
         titulo = "Histórico de atividades",
@@ -620,6 +639,16 @@ private fun CardHistoricoAtividades(
         },
 
         ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(FiltroAtividade.entries) { f ->
+                ChipOpcao(
+                    texto = f.rotulo,
+                    selecionado = filtro == f,
+                    onClick = { filtro = f }
+                )
+            }
+        }
+
         if (eventosExibidos.isNotEmpty()) {
             eventosExibidos.forEachIndexed { indice, evento ->
                 if (indice > 0) HorizontalDivider(color = Border)
@@ -627,34 +656,34 @@ private fun CardHistoricoAtividades(
             }
         }
 
-        if (eventosExibidos.isNotEmpty() && ficha.aplicacoes.isNotEmpty()) {
+        if (eventosExibidos.isNotEmpty() && aplicacoes.isNotEmpty()) {
             HorizontalDivider(color = Border)
         }
 
         when {
-            ficha.semSincronia -> Text(
+            mostrarAplicacoes && ficha.semSincronia -> Text(
                 "Este animal foi cadastrado sem internet e ainda não subiu para a base. " +
                         "As aplicações sanitárias aparecem depois da sincronização.",
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary
             )
 
-            ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
+            mostrarAplicacoes && ficha.erro != null && ficha.aplicacoes.isEmpty() -> Text(
                 ficha.erro,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
 
-            ficha.aplicacoes.isEmpty() && eventosExibidos.isEmpty() && !ficha.carregando -> Text(
-                "Nenhuma atividade registrada.",
+            semNada && !ficha.carregando -> Text(
+                filtro.vazio,
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
 
-            ficha.aplicacoes.isEmpty() && ficha.carregando && eventosExibidos.isEmpty() -> EsqueletoLinhas(
+            semNada && ficha.carregando && mostrarAplicacoes -> EsqueletoLinhas(
                 quantidade = 3
             )
 
-            else -> ficha.aplicacoes.forEachIndexed { i, ap ->
+            else -> aplicacoes.forEachIndexed { i, ap ->
                 if (i > 0) HorizontalDivider(color = Border)
                 LinhaAplicacao(ap)
             }
@@ -748,9 +777,11 @@ private fun AplicarMedicamentoSheet(
     val semSaldo = dose != null && saldo != null && dose > saldo + 1e-9
     val erroDose = when {
         doseTexto.isNotBlank() && dose == null -> "Dose inválida: use só números (ex.: 2 ou 2,5)."
-        semSaldo -> "Saldo insuficiente: ${saldo!!.fmt(2)} ${item?.unidadeAplicacao.orEmpty()} disponíveis."
         else -> null
     }
+    // estoque negativo é permitido: só avisa, não bloqueia
+    val avisoSaldo = if (semSaldo && saldo != null)
+        "Estoque vai ficar negativo: ${saldo.fmt(2)} ${item?.unidadeAplicacao.orEmpty()} disponíveis." else null
     val erroData = when {
         dataTexto.isNotBlank() && data == null -> "Use o formato dd/mm/aaaa."
         dataFutura -> "A data não pode ser futura."
@@ -790,8 +821,11 @@ private fun AplicarMedicamentoSheet(
             // ------------------------------------------------------ produto
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Produto *", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                // cópias locais: itens e erroItens são estados delegados e não permitem smart cast
+                val listaItens = itens
+                val mensagemErroItens = erroItens
                 when {
-                    itens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    listaItens == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
                             Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -804,9 +838,9 @@ private fun AplicarMedicamentoSheet(
                         )
                     }
 
-                    erroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    mensagemErroItens != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            erroItens!!,
+                            mensagemErroItens,
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
@@ -814,12 +848,12 @@ private fun AplicarMedicamentoSheet(
                         TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
                     }
 
-                    itens!!.isEmpty() -> Text(
+                    listaItens.isEmpty() -> Text(
                         "Nenhum medicamento, vacina ou vermífugo no estoque.",
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary
                     )
 
-                    else -> SeletorItem(itens!!, item) { item = it; erroEnvio = null }
+                    else -> SeletorItem(listaItens, item) { item = it; erroEnvio = null }
                 }
                 item?.let { i ->
                     val partes = buildList {
@@ -847,7 +881,7 @@ private fun AplicarMedicamentoSheet(
                 placeholder = "Ex.: 5",
                 teclado = KeyboardType.Decimal,
                 isError = erroDose != null,
-                ajuda = erroDose
+                ajuda = erroDose ?: avisoSaldo
             )
 
             CampoData(
@@ -878,9 +912,11 @@ private fun AplicarMedicamentoSheet(
             Button(
                 onClick = {
                     val i = item ?: return@Button
+                    val doseAplicada = dose ?: return@Button
+                    val dataAplicada = data ?: return@Button
                     salvando = true
                     erroEnvio = null
-                    onAplicar(i.id, dose!!, data!!, observacao.trim().ifEmpty { null }) { erro ->
+                    onAplicar(i.id, doseAplicada, dataAplicada, observacao.trim().ifEmpty { null }) { erro ->
                         salvando = false
                         if (erro == null) {
                             onAplicado()
@@ -987,7 +1023,6 @@ fun SeletorItem(
 
 // ================================================================== formatos
 
-/** "2026-11-24" -> "24/11/2026". */
 private fun String.dataBr(): String {
     val p = take(10).split("-")
     return if (p.size == 3) "${p[2]}/${p[1]}/${p[0]}" else this
@@ -1020,4 +1055,3 @@ fun categoriaTexto(c: String): String = when (c) {
     "medicamento" -> "Medicamento"
     else -> c.replaceFirstChar { it.uppercase() }
 }
-

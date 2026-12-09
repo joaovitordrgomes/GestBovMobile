@@ -50,7 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -232,7 +232,7 @@ fun BotaoBastao(
     compacto: Boolean = false
 ) {
     if (bastao == null || !bastao.disponivel) return
-    val estado by bastao.estado.collectAsState()
+    val estado by bastao.estado.collectAsStateWithLifecycle()
     var aberto by rememberSaveable { mutableStateOf(false) }
 
     IndicadorBastao(

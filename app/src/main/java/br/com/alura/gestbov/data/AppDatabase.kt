@@ -10,9 +10,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         Animal::class, Lote::class, Evento::class, Fornecedor::class,
-        AplicacaoPendente::class, PesagemPendente::class
+        AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -22,12 +22,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fornecedorDao(): FornecedorDao
     abstract fun aplicacaoPendenteDao(): AplicacaoPendenteDao
     abstract fun pesagemPendenteDao(): PesagemPendenteDao
+    abstract fun sessaoPesagemDao(): SessaoPesagemDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
 
                 db.execSQL(
@@ -64,7 +65,7 @@ abstract class AppDatabase : RoomDatabase() {
          * v3 -> v4: campos novos do site (nome, pasto, protocolo de entrada,
          * observações e data de nascimento). ALTER TABLE preserva todos os dados.
          */
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE animais ADD COLUMN nome TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE animais ADD COLUMN pasto TEXT NOT NULL DEFAULT ''")
@@ -81,7 +82,7 @@ abstract class AppDatabase : RoomDatabase() {
          * v4 -> v5: liga o animal do aparelho com o do banco da fazenda
          * (remotoId = id lá na base). ALTER TABLE preserva todos os dados.
          */
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE animais ADD COLUMN remotoId TEXT")
             }
@@ -91,7 +92,7 @@ abstract class AppDatabase : RoomDatabase() {
          * v5 -> v6: tabela do histórico (manejos, cadastros, pesagens, saídas e
          * transferências). Só cria tabela nova: nenhum dado existente é mexido.
          */
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -115,7 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v6 -> v7: eventos ganham remotoId (id na base) com índice único por fazenda. */
-        private val MIGRATION_6_7 = object : Migration(6, 7) {
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE eventos ADD COLUMN remotoId TEXT")
                 db.execSQL(
@@ -125,7 +126,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATION_7_8 = object : Migration(7, 8) {
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
             CREATE TABLE IF NOT EXISTS fornecedores (
@@ -149,7 +150,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v8 -> v9: fila de aplicações de manejo feitas sem internet. */
-        val MIGRATION_8_9 = object : Migration(8, 9) {
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -175,7 +176,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v9 -> v10: código único por aplicação offline (evita duplicar no reenvio). */
-        val MIGRATION_9_10 = object : Migration(9, 10) {
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE aplicacoes_pendentes ADD COLUMN chave TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE aplicacoes_pendentes ADD COLUMN talvezEnviada INTEGER NOT NULL DEFAULT 0")
@@ -183,7 +184,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v10 -> v11: fila de pesagens feitas no curral (animal já na base), com ou sem internet. */
-        val MIGRATION_10_11 = object : Migration(10, 11) {
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -206,11 +207,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v11 -> v12: pesagem na fila lembra se um envio ficou sem resposta (evita duplicar no reenvio). */
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE pesagens_pendentes ADD COLUMN talvezEnviada INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        /** v12 -> v13: rascunho local da sessão de pesagem em andamento. */
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessoes_pesagem (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        pesagensJson TEXT NOT NULL,
+                        lote TEXT,
+                        atualizadoEm INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
                 MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                MIGRATION_11_12, MIGRATION_12_13
             )
         }
 

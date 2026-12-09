@@ -1,128 +1,112 @@
 package br.com.alura.gestbov
 
-import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Sensors
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.DevicesOther
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Scale
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import android.text.format.DateUtils
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.alura.gestbov.balanca.BalancaBluetooth
 import br.com.alura.gestbov.bastao.BastaoBluetooth
+import br.com.alura.gestbov.bastao.StatusBastao
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.ui.AlertDialogPadrao
+import br.com.alura.gestbov.ui.IndicadoresEquipamentos
 import br.com.alura.gestbov.ui.OuvirBastao
-import br.com.alura.gestbov.ui.porCodigo
-import br.com.alura.gestbov.ui.theme.DangerBg
-import br.com.alura.gestbov.ui.theme.DangerText
-import br.com.alura.gestbov.ui.theme.SuccessBg
-import br.com.alura.gestbov.ui.theme.SuccessText
-import br.com.alura.gestbov.ui.theme.WarningBg
-import br.com.alura.gestbov.ui.theme.WarningText
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import br.com.alura.gestbov.ui.ResumoRebanho
 import br.com.alura.gestbov.ui.ResumoRebanhoRow
+import br.com.alura.gestbov.ui.RolarParaAlvoTour
+import br.com.alura.gestbov.ui.alvoTour
+import br.com.alura.gestbov.ui.porCodigo
 import br.com.alura.gestbov.ui.theme.AccentText
-import br.com.alura.gestbov.ui.theme.OnBrand
-import br.com.alura.gestbov.ui.theme.logoFiltro
-import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.ForestGreen
-import br.com.alura.gestbov.ui.theme.GestBovTheme
 import br.com.alura.gestbov.ui.theme.LightGreen
+import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
-import br.com.alura.gestbov.ui.theme.SageGreen
+import br.com.alura.gestbov.ui.theme.SageSurface
+import br.com.alura.gestbov.ui.theme.SuccessBg
+import br.com.alura.gestbov.ui.theme.SuccessText
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextLightPrimary
 import br.com.alura.gestbov.ui.theme.TextLightSecondary
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.Typography
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
+import br.com.alura.gestbov.ui.theme.WarningBg
+import br.com.alura.gestbov.ui.theme.WarningText
+import br.com.alura.gestbov.ui.theme.logoFiltro
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-//class TelaInicial : ComponentActivity() {
-//
-//    override fun onCreate(savedInstanceState: Bundle?) {
-//        super.onCreate(savedInstanceState)
-//        enableEdgeToEdge()
-//
-//        setContent {
-//            GestBovTheme {
-//                TelaInicialScreen()
-//            }
-//        }
-//    }
-//}
+/** Resumo mínimo de uma operação que ainda pode ser retomada no campo. */
+data class OperacaoAtiva(
+    val tipo: String,
+    val detalhe: String,
+    val quantidade: Int
+)
 
 @Composable
 fun TelaInicialScreen(
@@ -146,13 +130,20 @@ fun TelaInicialScreen(
     sincronizando: Boolean = false,
     /** Bastão: ler um brinco aqui abre a ficha do animal. */
     bastao: BastaoBluetooth? = null,
+    /** Balança: só aparece o estado dela (a leitura de peso é na tela de pesagem). */
+    balanca: BalancaBluetooth? = null,
     animais: List<Animal> = emptyList(),
     onAbrirFicha: (Animal) -> Unit = {},
     onCadastrarComRfid: (String) -> Unit = {},
     onAbrirAparencia: () -> Unit = {},
     /** Resumo do dia (cadastrados, pendentes, erros) e o envio dele por WhatsApp. */
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
-    onCompartilharResumo: () -> Unit = {}
+    onCompartilharResumo: () -> Unit = {},
+    /** Quantos alertas pedem ação (selo no sino). 0 = sem selo. */
+    alertasPendentes: Int = 0,
+    /** Algum deles é urgente (o selo fica vermelho em vez de amarelo). */
+    alertasUrgentes: Boolean = false,
+    operacoesAtivas: List<OperacaoAtiva> = emptyList()
 ) {
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
 
@@ -167,7 +158,12 @@ fun TelaInicialScreen(
             .fillMaxSize()
             .background(Background),
     ) {
-        Topo(onAlertas = onAbrirAlertas, onAparencia = onAbrirAparencia)
+        Topo(
+            onAlertas = onAbrirAlertas,
+            onAparencia = onAbrirAparencia,
+            alertasPendentes = alertasPendentes,
+            alertasUrgentes = alertasUrgentes
+        )
 
         Conteudo(
             nomeUsuario = nomeUsuario,
@@ -182,8 +178,11 @@ fun TelaInicialScreen(
             ultimaSincronizacao = ultimaSincronizacao,
             onSincronizar = onSincronizar,
             sincronizando = sincronizando,
+            bastao = bastao,
+            balanca = balanca,
             resumoDia = resumoDia,
             onCompartilharResumo = onCompartilharResumo,
+            operacoesAtivas = operacoesAtivas,
             modifier = Modifier.weight(1f)
         )
     }
@@ -212,16 +211,19 @@ fun TelaInicialScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Topo(
     onAlertas: () -> Unit,
     modifier: Modifier = Modifier,
-    onAparencia: (() -> Unit)? = null
+    onAparencia: (() -> Unit)? = null,
+    alertasPendentes: Int = 0,
+    alertasUrgentes: Boolean = false
 ) {
     Row(
         modifier = modifier
-            .padding(top = 30.dp, bottom = 15.dp)
             .statusBarsPadding()
+            .padding(bottom = 8.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -244,6 +246,7 @@ fun Topo(
                     .size(48.dp)
                     .background(Surface, CircleShape)
                     .border(1.5.dp, Border, CircleShape)
+                    .alvoTour("inicio.config")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Settings,
@@ -261,28 +264,37 @@ fun Topo(
                 .size(48.dp)
                 .background(Surface, CircleShape)
                 .border(1.5.dp, Border, CircleShape)
+                .alvoTour("inicio.alertas")
         ) {
-            Icon(
-                imageVector = Icons.Outlined.NotificationsActive,
-                contentDescription = "Alertas",
-                tint = AccentText,
-                modifier = Modifier.size(22.dp)
-            )
+            BadgedBox(
+                badge = {
+                    if (alertasPendentes > 0) {
+                        Badge(
+                            containerColor = if (alertasUrgentes) MaterialTheme.colorScheme.error
+                            else WarningText,
+                            contentColor = if (alertasUrgentes) MaterialTheme.colorScheme.onError
+                            else WarningBg
+                        ) {
+                            Text(if (alertasPendentes > 9) "9+" else alertasPendentes.toString())
+                        }
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsActive,
+                    contentDescription = when (alertasPendentes) {
+                        0 -> "Alertas"
+                        1 -> "Alertas: 1 pede atenção"
+                        else -> "Alertas: $alertasPendentes pedem atenção"
+                    },
+                    tint = AccentText,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
         Spacer(Modifier.width(16.dp))
     }
 }
-
-/** Itens da lista antes dos cards arrastáveis: cabeçalho + atalhos de campo + números do rebanho. */
-private const val ITENS_ANTES_DOS_CARDS = 3
-
-enum class TipoCard {
-    MANEJO,
-    PESAGEM,
-    CADASTRO,
-    HISTORICO
-}
-
 
 @Composable
 fun Conteudo(
@@ -299,38 +311,25 @@ fun Conteudo(
     ultimaSincronizacao: Long? = null,
     onSincronizar: () -> Unit = {},
     sincronizando: Boolean = false,
+    bastao: BastaoBluetooth? = null,
+    balanca: BalancaBluetooth? = null,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
-    onCompartilharResumo: () -> Unit = {}
+    onCompartilharResumo: () -> Unit = {},
+    operacoesAtivas: List<OperacaoAtiva> = emptyList()
 ) {
-
-    val cards = remember {
-        mutableStateListOf(
-            TipoCard.MANEJO,
-            TipoCard.PESAGEM,
-            TipoCard.CADASTRO,
-            TipoCard.HISTORICO
-        )
-    }
-
     val lazyListState = rememberLazyListState()
 
-    val reorderableState = rememberReorderableLazyListState(
-        lazyListState
-    ) { from, to ->
-
-        // Ignora o cabeçalho, os atalhos e os números do rebanho (3 itens antes dos cards)
-        val origem = from.index - ITENS_ANTES_DOS_CARDS
-        val destino = to.index - ITENS_ANTES_DOS_CARDS
-
-        if (
-            origem in cards.indices &&
-            destino in cards.indices
-        ) {
-            cards.add(
-                destino,
-                cards.removeAt(origem)
-            )
-        }
+    // durante o tour, a lista rola até o item destacado (índices = ordem dos item {} abaixo)
+    RolarParaAlvoTour(lazyListState) {
+        mapOf(
+            "inicio.dispositivos" to 1,
+            "inicio.card.manejo" to 2,
+            "inicio.card.pesagem" to 2,
+            "inicio.card.animais" to 2,
+            "inicio.card.historico" to 2,
+            "inicio.sincronizacao" to 3,
+            "inicio.resumo" to 4
+        )
     }
 
     LazyColumn(
@@ -341,14 +340,14 @@ fun Conteudo(
         state = lazyListState,
 
         contentPadding = PaddingValues(
-            top = 24.dp,
+            top = 8.dp,
             bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         ),
 
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
 
-        // Cabeçalho
+        // 0 · Cabeçalho
         item {
             Column {
                 Text(
@@ -362,77 +361,67 @@ fun Conteudo(
             }
         }
 
-        // Atalhos do dia a dia no curral: bastão e o que falta enviar
+        if (operacoesAtivas.isNotEmpty()) {
+            item {
+                CardOperacoesEmAndamento(
+                    operacoes = operacoesAtivas,
+                    onAbrirPesagem = onAbrirPesagem,
+                    onAbrirManejo = onAbrirManejo
+                )
+            }
+        }
+
         item {
-            AtalhosCampo(
-                pendentes = pendentes,
-                online = online,
-                ultimaSincronizacao = ultimaSincronizacao,
-                onSincronizar = onSincronizar,
-                sincronizando = sincronizando,
-                resumoDia = resumoDia,
-                onCompartilharResumo = onCompartilharResumo,
-                onAbrirCentral = onAbrirCentral
+            ResumoRebanhoRow(resumo = resumo, modifier = Modifier.alvoTour("inicio.resumo"))
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatusEnvio(
+                    pendentes = pendentes,
+                    online = online,
+                    ultimaSincronizacao = ultimaSincronizacao,
+                    onSincronizar = onSincronizar,
+                    sincronizando = sincronizando
+                )
+
+            }
+        }
+
+        // 1 · Bastão e balança: estado da conexão e o que o bastão faz nesta tela
+        item {
+            CardEquipamentos(
+                bastao = bastao,
+                balanca = balanca,
+                onClick = onAbrirCentral,
+                modifier = Modifier.alvoTour("inicio.dispositivos")
             )
         }
 
-        // Números do rebanho (animais, carência, última pesagem)
+        // 2 · As quatro tarefas, sem rolar a tela
         item {
-            ResumoRebanhoRow(resumo = resumo)
+            GradeAtalhos(
+                onAbrirManejo = onAbrirManejo,
+                onAbrirPesagem = onAbrirPesagem,
+                onAbrirAnimais = onAbrirAnimais,
+                onAbrirHistorico = onAbrirHistorico
+            )
         }
 
-        // Lista de cards
-        items(
-            cards,
-            key = { it }
-        ) { tipo ->
-
-            ReorderableItem(
-                state = reorderableState,
-                key = tipo
-            ) { isDragging ->
-
-                when (tipo) {
-
-                    TipoCard.MANEJO -> {
-                        CardManejoSanitario(
-                            onClick = onAbrirManejo,
-                            modifier = Modifier
-                                .longPressDraggableHandle()
-                        )
-                    }
-
-                    TipoCard.PESAGEM -> {
-                        CardPesagem(
-                            onClick = onAbrirPesagem,
-                            modifier = Modifier
-                                .longPressDraggableHandle()
-                        )
-                    }
-
-                    TipoCard.CADASTRO -> {
-                        CardCadastro(
-                            onClick = onAbrirAnimais,
-                            modifier = Modifier
-                                .longPressDraggableHandle()
-                        )
-                    }
-
-                    TipoCard.HISTORICO -> {
-                        CardHistorico(
-                            onClick = onAbrirHistorico,
-                            modifier = Modifier
-                                .longPressDraggableHandle()
-                        )
-                    }
-                }
+        item {
+            if (resumoDia != null && !resumoDia.vazio) {
+                br.com.alura.gestbov.ui.CardResumoDia(
+                    resumo = resumoDia,
+                    onCompartilhar = onCompartilharResumo
+                )
             }
         }
+
 
         // Rodapé
         item {
             Text(
-                text = "© 2025 TrackBov - Gerenciamento de controle bovino",
+                text = "© 2026 GestBov - Gerenciamento de controle bovino",
                 style = Typography.bodySmall,
                 color = AccentText
             )
@@ -440,44 +429,232 @@ fun Conteudo(
     }
 }
 
-
-/** Atalhos da tela inicial para sincronização e dispositivos. */
 @Composable
-private fun AtalhosCampo(
-    pendentes: Int,
-    online: Boolean,
-    ultimaSincronizacao: Long?,
-    onSincronizar: () -> Unit,
-    sincronizando: Boolean,
-    resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
-    onCompartilharResumo: () -> Unit = {},
-    onAbrirCentral: () -> Unit = {}
+private fun CardOperacoesEmAndamento(
+    operacoes: List<OperacaoAtiva>,
+    onAbrirPesagem: () -> Unit,
+    onAbrirManejo: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatusEnvio(
-            pendentes = pendentes,
-            online = online,
-            ultimaSincronizacao = ultimaSincronizacao,
-            onSincronizar = onSincronizar,
-            sincronizando = sincronizando
-        )
-
-        androidx.compose.material3.OutlinedButton(
-            onClick = onAbrirCentral,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Outlined.DevicesOther, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Dispositivos")
+            Text("Operações em andamento", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            operacoes.forEach { operacao ->
+                val abrir = if (operacao.tipo == "Pesagem") onAbrirPesagem else onAbrirManejo
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = abrir)
+                        .padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = if (operacao.tipo == "Pesagem") Icons.Outlined.Scale else Icons.Outlined.HealthAndSafety,
+                        contentDescription = null,
+                        tint = PrimaryGreen,
+                        modifier = Modifier.size(25.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(operacao.tipo, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(operacao.detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(operacao.quantidade.toString(), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text("animais", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Retomar ${operacao.tipo}", tint = AccentText)
+                }
+            }
         }
+    }
+}
 
-        // fica no mesmo item da lista: os cards arrastáveis contam a posição a partir daqui
-        if (resumoDia != null && !resumoDia.vazio) {
-            br.com.alura.gestbov.ui.CardResumoDia(
-                resumo = resumoDia,
-                onCompartilhar = onCompartilharResumo
+/**
+ * Quadro único dos equipamentos de campo: estado do bastão e da balança e, embaixo, o que
+ * fazer. Tocar abre a tela Dispositivos.
+ */
+@Composable
+private fun CardEquipamentos(
+    bastao: BastaoBluetooth?,
+    balanca: BalancaBluetooth?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val forma = RoundedCornerShape(18.dp)
+    val estadoBastao = bastao?.estado?.collectAsStateWithLifecycle()?.value
+    val bastaoConectado = estadoBastao?.status == StatusBastao.CONECTADO
+    val dica = when {
+        bastao == null -> "Toque para ver os dispositivos."
+        bastaoConectado -> "Passe o bastão no brinco para abrir a ficha do animal."
+        else -> "Toque para conectar o bastão e a balança."
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Surface, forma)
+            .border(1.dp, Border, forma)
+            .clickable(role = Role.Button, onClickLabel = "Abrir dispositivos", onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        IndicadoresEquipamentos(bastao = bastao, balanca = balanca, modifier = Modifier.fillMaxWidth())
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = dica,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (bastaoConectado) SuccessText else TextSecondary
             )
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = AccentText,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+// ============================================================ atalhos (grade 2×2)
+
+@Composable
+private fun GradeAtalhos(
+    onAbrirManejo: () -> Unit,
+    onAbrirPesagem: () -> Unit,
+    onAbrirAnimais: () -> Unit,
+    onAbrirHistorico: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // as duas tarefas de curral em cima
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            CardAtalho(
+                titulo = "Manejo sanitário",
+                descricao = "Vacinas, vermífugos e tratamentos",
+                icone = Icons.Outlined.HealthAndSafety,
+                fundo = PrimaryGreen,
+                corTitulo = OnBrand,
+                corDescricao = LightGreen,
+                fundoIcone = Color.White.copy(alpha = 0.16f),
+                onClick = onAbrirManejo,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.manejo")
+            )
+            CardAtalho(
+                titulo = "Pesagem",
+                descricao = "Peso dos animais e ganho",
+                icone = Icons.Outlined.Scale,
+                fundo = SageSurface,
+                corTitulo = TextPrimary,
+                corDescricao = TextSecondary,
+                fundoIcone = DarkGreen,
+                onClick = onAbrirPesagem,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.pesagem")
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            CardAtalho(
+                titulo = "Animais",
+                descricao = "Ver a lista e cadastrar",
+                icone = Icons.Outlined.AppRegistration,
+                fundo = ForestGreen,
+                corTitulo = TextLightPrimary,
+                corDescricao = TextLightSecondary,
+                fundoIcone = DarkGreen,
+                onClick = onAbrirAnimais,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.animais")
+            )
+            CardAtalho(
+                titulo = "Histórico",
+                descricao = "Manejos e pesagens por mês",
+                icone = Icons.Outlined.History,
+                fundo = Surface,
+                corTitulo = TextPrimary,
+                corDescricao = TextSecondary,
+                fundoIcone = SageSurface,
+                corIcone = AccentText,
+                borda = Border,
+                onClick = onAbrirHistorico,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.historico")
+            )
+        }
+    }
+}
+
+/** Atalho compacto: ícone em cima, título e uma linha de explicação embaixo. */
+@Composable
+private fun CardAtalho(
+    titulo: String,
+    descricao: String,
+    icone: ImageVector,
+    fundo: Color,
+    corTitulo: Color,
+    corDescricao: Color,
+    fundoIcone: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    corIcone: Color = OnBrand,
+    borda: Color? = null
+) {
+    val forma = RoundedCornerShape(24.dp)
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 140.dp)
+            .then(if (borda != null) Modifier.border(1.dp, borda, forma) else Modifier),
+        shape = forma,
+        colors = CardDefaults.cardColors(containerColor = fundo)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp).background(fundoIcone, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icone,
+                    contentDescription = null,
+                    tint = corIcone,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = titulo,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = corTitulo,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = descricao,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = corDescricao,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -518,6 +695,7 @@ private fun StatusEnvio(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alvoTour("inicio.sincronizacao")
             .background(situacao.fundo, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -576,366 +754,5 @@ private fun textoQuando(millis: Long): String {
         "hoje às $hora"
     } else {
         SimpleDateFormat("dd/MM", local).format(Date(millis)) + " às " + hora
-    }
-}
-
-/** Atalho compacto para o histórico (os outros cards são grandes, este é uma faixa). */
-@Composable
-fun CardHistorico(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
-) {
-    val forma = RoundedCornerShape(24.dp)
-
-    Card(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, Border, forma),
-        shape = forma,
-        colors = CardDefaults.cardColors(containerColor = Surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(SageSurface, RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.History,
-                    contentDescription = null,
-                    tint = AccentText,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Histórico",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Manejos, entradas, saídas e pesagens por mês",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = null,
-                tint = AccentText,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-    }
-}
-
-@Composable
-fun CardManejoSanitario(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
-) {
-    val forma = RoundedCornerShape(28.dp)
-
-    Card(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(240.dp)
-            .shadow(
-                elevation = 12.dp,
-                shape = forma,
-                ambientColor = PrimaryGreen.copy(alpha = 0.26f),
-                spotColor = PrimaryGreen.copy(alpha = 0.26f)
-            ),
-        shape = forma,
-        colors = CardDefaults.cardColors(containerColor = PrimaryGreen)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-
-            // Círculos decorativos no canto superior direito
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 70.dp, y = (-70).dp)
-                    .size(210.dp)
-                    .background(Color.White.copy(alpha = 0.07f), CircleShape)
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 20.dp, y = (-20).dp)
-                    .size(110.dp)
-                    .background(Color.White.copy(alpha = 0.07f), CircleShape)
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Quadrado do ícone
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.HealthAndSafety,
-                        contentDescription = null,
-                        tint = OnBrand,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Manejo sanitário",
-                            style = MaterialTheme.typography.titleLarge,
-                            lineHeight = 30.sp,
-                            color = OnBrand
-                        )
-                        Text(
-                            text = "Vacinas, vermífugos e tratamentos do rebanho.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 20.sp,
-                            color = LightGreen
-                        )
-                    }
-
-                    // Botão circular com a seta
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Background, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Acessar manejo sanitário",
-                            tint = AccentText,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CardPesagem(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
-) {
-    val forma = RoundedCornerShape(28.dp)
-
-    Card(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(240.dp)
-            .shadow(
-                elevation = 12.dp,
-                shape = forma,
-                ambientColor = PrimaryGreen.copy(alpha = 0.26f),
-                spotColor = PrimaryGreen.copy(alpha = 0.26f)
-            ),
-        shape = forma,
-        colors = CardDefaults.cardColors(containerColor = SageSurface)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 70.dp, y = (-70).dp)
-                    .size(210.dp)
-                    .background(PrimaryGreen.copy(alpha = 0.07f), CircleShape)
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 20.dp, y = (-20).dp)
-                    .size(110.dp)
-                    .background(PrimaryGreen.copy(alpha = 0.07f), CircleShape)
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Quadrado do ícone
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .background(DarkGreen, RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Scale,
-                        contentDescription = null,
-                        tint = OnBrand,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Pesagem",
-                            style = MaterialTheme.typography.titleLarge,
-                            lineHeight = 30.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Registre o peso dos animais e acompanhe o ganho.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 20.sp,
-                            color = TextSecondary
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(PrimaryGreen, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Acessar pesagem",
-                            tint = OnBrand,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CardCadastro(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
-) {
-    val forma = RoundedCornerShape(28.dp)
-
-    Card(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(240.dp)
-            .shadow(
-                elevation = 12.dp,
-                shape = forma,
-                ambientColor = PrimaryGreen.copy(alpha = 0.26f),
-                spotColor = PrimaryGreen.copy(alpha = 0.26f)
-            ),
-        shape = forma,
-        colors = CardDefaults.cardColors(containerColor = ForestGreen)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 70.dp, y = (-70).dp)
-                    .size(210.dp)
-                    .background(LightGreen.copy(alpha = 0.07f), CircleShape)
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 20.dp, y = (-20).dp)
-                    .size(110.dp)
-                    .background(LightGreen.copy(alpha = 0.07f), CircleShape)
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Quadrado do ícone
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .background(DarkGreen, RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AppRegistration,
-                        contentDescription = null,
-                        tint = OnBrand,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Ver e Cadastrar Animais",
-                            style = MaterialTheme.typography.titleLarge,
-                            lineHeight = 30.sp,
-                            color = TextLightPrimary
-                        )
-                        Text(
-                            text = "Veja seus animais cadastrados e cadastre outros",
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 20.sp,
-                            color = TextLightSecondary
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(PrimaryGreen, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Ver e cadastrar animais",
-                            tint = OnBrand,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
