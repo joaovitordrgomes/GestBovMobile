@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -115,6 +117,8 @@ fun TelaInicialScreen(
     onAbrirManejo: () -> Unit,
     onAbrirPesagem: () -> Unit,
     onAbrirHistorico: () -> Unit,
+    onAbrirConferencia: () -> Unit = {},
+    onAbrirAnotacoes: () -> Unit = {},
     onAbrirCentral: () -> Unit = {},
     onAbrirAlertas: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -172,6 +176,8 @@ fun TelaInicialScreen(
             onAbrirManejo = onAbrirManejo,
             onAbrirPesagem = onAbrirPesagem,
             onAbrirHistorico = onAbrirHistorico,
+            onAbrirConferencia = onAbrirConferencia,
+            onAbrirAnotacoes = onAbrirAnotacoes,
             onAbrirCentral = onAbrirCentral,
             pendentes = pendentes,
             online = online,
@@ -305,6 +311,8 @@ fun Conteudo(
     onAbrirManejo: () -> Unit = {},
     onAbrirPesagem: () -> Unit = {},
     onAbrirHistorico: () -> Unit = {},
+    onAbrirConferencia: () -> Unit = {},
+    onAbrirAnotacoes: () -> Unit = {},
     onAbrirCentral: () -> Unit = {},
     pendentes: Int = 0,
     online: Boolean = true,
@@ -404,7 +412,9 @@ fun Conteudo(
                 onAbrirManejo = onAbrirManejo,
                 onAbrirPesagem = onAbrirPesagem,
                 onAbrirAnimais = onAbrirAnimais,
-                onAbrirHistorico = onAbrirHistorico
+                onAbrirHistorico = onAbrirHistorico,
+                onAbrirConferencia = onAbrirConferencia,
+                onAbrirAnotacoes = onAbrirAnotacoes
             )
         }
 
@@ -537,7 +547,9 @@ private fun GradeAtalhos(
     onAbrirManejo: () -> Unit,
     onAbrirPesagem: () -> Unit,
     onAbrirAnimais: () -> Unit,
-    onAbrirHistorico: () -> Unit
+    onAbrirHistorico: () -> Unit,
+    onAbrirConferencia: () -> Unit,
+    onAbrirAnotacoes: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // as duas tarefas de curral em cima
@@ -550,6 +562,7 @@ private fun GradeAtalhos(
                 descricao = "Vacinas, vermífugos e tratamentos",
                 icone = Icons.Outlined.HealthAndSafety,
                 fundo = PrimaryGreen,
+                borda = Border,
                 corTitulo = OnBrand,
                 corDescricao = LightGreen,
                 fundoIcone = Color.White.copy(alpha = 0.16f),
@@ -560,9 +573,10 @@ private fun GradeAtalhos(
                 titulo = "Pesagem",
                 descricao = "Peso dos animais e ganho",
                 icone = Icons.Outlined.Scale,
-                fundo = SageSurface,
-                corTitulo = TextPrimary,
-                corDescricao = TextSecondary,
+                fundo = ForestGreen,
+                borda = Border,
+                corTitulo = TextLightPrimary,
+                corDescricao = LightGreen,
                 fundoIcone = DarkGreen,
                 onClick = onAbrirPesagem,
                 modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.pesagem")
@@ -576,10 +590,11 @@ private fun GradeAtalhos(
                 titulo = "Animais",
                 descricao = "Ver a lista e cadastrar",
                 icone = Icons.Outlined.AppRegistration,
-                fundo = ForestGreen,
-                corTitulo = TextLightPrimary,
+                fundo = SageSurface,
+                corTitulo = TextPrimary,
                 corDescricao = TextLightSecondary,
                 fundoIcone = DarkGreen,
+                borda = Border,
                 onClick = onAbrirAnimais,
                 modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.animais")
             )
@@ -588,14 +603,91 @@ private fun GradeAtalhos(
                 descricao = "Manejos e pesagens por mês",
                 icone = Icons.Outlined.History,
                 fundo = Surface,
+                borda = Border,
                 corTitulo = TextPrimary,
                 corDescricao = TextSecondary,
                 fundoIcone = SageSurface,
                 corIcone = AccentText,
-                borda = Border,
                 onClick = onAbrirHistorico,
                 modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.historico")
             )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            CardAtalho(
+                titulo = "Anotações de campo",
+                descricao = "Animal doente, bicheira e outras observações",
+                icone = Icons.Outlined.EditNote,
+                fundo = ForestGreen,
+                borda = Border,
+                corTitulo = TextLightPrimary,
+                corDescricao = LightGreen,
+                fundoIcone = SageSurface,
+                corIcone = AccentText,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.anotacoes"),
+                onClick = onAbrirAnotacoes
+            )
+            CardAtalho(
+                titulo = "Conferência no curral",
+                descricao = "Confira o lote e ache animal misturado",
+                icone = Icons.Outlined.FactCheck,
+                onClick = onAbrirConferencia,
+                fundo = PrimaryGreen,
+                borda = Border,
+                corTitulo = LightGreen,
+                corDescricao = LightGreen,
+                fundoIcone = SageSurface,
+                corIcone = AccentText,
+                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.conferencia"),
+            )
+        }
+    }
+}
+
+/** Atalho largo (uma linha): ícone, título, explicação e seta. */
+@Composable
+private fun CardAtalhoLargo(
+    titulo: String,
+    descricao: String,
+    icone: ImageVector,
+    onClick: () -> Unit
+) {
+    val forma = RoundedCornerShape(24.dp)
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Border, forma),
+        shape = forma,
+        colors = CardDefaults.cardColors(containerColor = Surface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp).background(SageSurface, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icone,
+                    contentDescription = null,
+                    tint = AccentText,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(titulo, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text(
+                    descricao,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = AccentText)
         }
     }
 }
@@ -674,6 +766,7 @@ private fun StatusEnvio(
     onSincronizar: () -> Unit,
     sincronizando: Boolean
 ) {
+    val forma = RoundedCornerShape(18.dp)
     val situacao = when {
         !online -> SituacaoEnvio(
             titulo = if (pendentes > 0) "Sem internet · $pendentes aguardando envio"
@@ -696,8 +789,10 @@ private fun StatusEnvio(
         modifier = Modifier
             .fillMaxWidth()
             .alvoTour("inicio.sincronizacao")
+            .border(1.dp, Border, forma)
             .background(situacao.fundo, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
+
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

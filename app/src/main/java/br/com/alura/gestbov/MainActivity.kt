@@ -119,8 +119,13 @@ import br.com.alura.gestbov.ui.CadastroAnimaisScreen
 import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.CentralCampoScreen
+import br.com.alura.gestbov.ui.ConferenciaCurralScreen
+import br.com.alura.gestbov.ui.AnotacoesCampoScreen
 import br.com.alura.gestbov.ui.AlertasScreen
+import br.com.alura.gestbov.ui.assinatura
 import br.com.alura.gestbov.ui.montarAlertas
+import br.com.alura.gestbov.ui.semDispensados
+import br.com.alura.gestbov.ui.soOsQueAindaExistem
 import br.com.alura.gestbov.ui.quePedemAtencao
 import br.com.alura.gestbov.ui.temCritico
 import br.com.alura.gestbov.ui.GestBovViewModel
@@ -143,13 +148,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, HISTORICO, CENTRAL, ALERTAS }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, ANOTACOES, HISTORICO, CENTRAL, ALERTAS }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -172,6 +177,8 @@ private fun Tela.paraAjuda(): TopicoAjuda = when (this) {
     Tela.FICHA -> TopicoAjuda.FICHA
     Tela.MANEJO -> TopicoAjuda.MANEJO
     Tela.PESAGEM -> TopicoAjuda.PESAGEM
+    Tela.CONFERENCIA -> TopicoAjuda.CONFERENCIA
+    Tela.ANOTACOES -> TopicoAjuda.ANOTACOES
     Tela.HISTORICO -> TopicoAjuda.HISTORICO
     Tela.CENTRAL -> TopicoAjuda.CENTRAL
     Tela.ALERTAS -> TopicoAjuda.ALERTAS
@@ -302,7 +309,7 @@ class MainActivity : ComponentActivity() {
                 // selo do sino: alertas que pedem ação (a tela Alertas monta a mesma lista)
                 val estadoBastaoAlerta by viewModel.bastao.estado.collectAsStateWithLifecycle()
                 val estadoBalancaAlerta by viewModel.balanca.estado.collectAsStateWithLifecycle()
-                val alertas = remember(
+                val alertasTodos = remember(
                     animais, carencias, errosAnimais, pendentesAnimais, pendentesAplicacoes,
                     pendentesPesagens, online, erroEnvio, estadoBastaoAlerta, estadoBalancaAlerta, eventos
                 ) {
@@ -314,6 +321,32 @@ class MainActivity : ComponentActivity() {
                         viewModel.balanca, estadoBalancaAlerta,
                         eventos
                     )
+                }
+                // Alertas que o peão dispensou (X ou arrastando): ficam guardados no celular, por fazenda.
+                // O selo do sino e a tela de Alertas usam só os que continuam visíveis.
+                val prefsAlertas = remember(ctx) {
+                    ctx.getSharedPreferences("gestbov_alertas", android.content.Context.MODE_PRIVATE)
+                }
+                val chaveDispensados = "dispensados_" + (usuario?.fazenda?.id ?: "sem_fazenda")
+                var dispensados by remember(chaveDispensados) {
+                    mutableStateOf(prefsAlertas.getStringSet(chaveDispensados, emptySet())?.toSet().orEmpty())
+                }
+                fun guardarDispensados(novo: Set<String>) {
+                    dispensados = novo
+                    prefsAlertas.edit().putStringSet(chaveDispensados, HashSet(novo)).apply()
+                }
+                val alertas = remember(alertasTodos, dispensados) { alertasTodos.semDispensados(dispensados) }
+                val ocultosAlertas = alertasTodos.size - alertas.size
+                // Quando o problema some, o alerta dispensado é esquecido (se voltar, aparece de novo).
+                // Só depois de uma sincronização desta sessão: antes disso as carências e o resto ainda
+                // podem não ter carregado, e a lista vazia apagaria tudo o que o peão dispensou.
+                val abriuEmAlertas = remember { System.currentTimeMillis() }
+                LaunchedEffect(alertasTodos, enviando, ultimaSincronizacao) {
+                    val sincronizou = (ultimaSincronizacao ?: 0L) >= abriuEmAlertas
+                    if (sincronizou && !enviando) {
+                        val restantes = dispensados.soOsQueAindaExistem(alertasTodos)
+                        if (restantes.size != dispensados.size) guardarDispensados(restantes)
+                    }
                 }
                 var confirmarSaida by rememberSaveable { mutableStateOf(false) }
                 var confirmarExcluirErros by rememberSaveable { mutableStateOf(false) }
@@ -390,6 +423,8 @@ class MainActivity : ComponentActivity() {
                                                     onAbrirAnimais = { tela = Tela.ANIMAIS },
                                                     onAbrirManejo = { tela = Tela.MANEJO },
                                                     onAbrirPesagem = { tela = Tela.PESAGEM },
+                                                    onAbrirConferencia = { tela = Tela.CONFERENCIA },
+                                                    onAbrirAnotacoes = { tela = Tela.ANOTACOES },
                                                     onAbrirHistorico = { tela = Tela.HISTORICO },
                                                     onAbrirCentral = { tela = Tela.CENTRAL },
                                                     onAbrirAlertas = { tela = Tela.ALERTAS },
@@ -564,6 +599,38 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             }
 
+                                            Tela.CONFERENCIA -> {
+                                                BackHandler { tela = Tela.INICIAL }
+                                                // lotes já cadastrados na base (+ os que estão nos animais)
+                                                LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
+                                                ConferenciaCurralScreen(
+                                                    animais = animais,
+                                                    nomesLotes = nomesLotes,
+                                                    bastao = viewModel.bastao,
+                                                    onVoltar = { tela = Tela.INICIAL }
+                                                )
+                                            }
+
+                                            Tela.ANOTACOES -> {
+                                                BackHandler { tela = Tela.INICIAL }
+                                                val anotacoesCampo by viewModel.anotacoesCampo.collectAsStateWithLifecycle()
+                                                val pendentesAnotacoes by viewModel.pendentesAnotacoes.collectAsStateWithLifecycle()
+                                                AnotacoesCampoScreen(
+                                                    animais = animais,
+                                                    anotacoes = anotacoesCampo,
+                                                    pendentes = pendentesAnotacoes,
+                                                    online = online,
+                                                    bastao = viewModel.bastao,
+                                                    onRegistrar = { escopo, animal, tipo, urgente, texto, aoTerminar ->
+                                                        viewModel.registrarAnotacao(escopo, animal, tipo, urgente, texto, aoTerminar)
+                                                    },
+                                                    onExcluirPendente = viewModel::excluirAnotacaoPendente,
+                                                    onTentarDeNovo = viewModel::tentarAnotacaoDeNovo,
+                                                    onEnviar = { aoTerminar -> viewModel.enviarAnotacoes(aoTerminar) },
+                                                    onVoltar = { tela = Tela.INICIAL }
+                                                )
+                                            }
+
                                             Tela.CENTRAL -> {
                                                 BackHandler { tela = Tela.INICIAL }
                                                 CentralCampoScreen(
@@ -576,17 +643,15 @@ class MainActivity : ComponentActivity() {
                                             Tela.ALERTAS -> {
                                                 BackHandler { tela = Tela.INICIAL }
                                                 AlertasScreen(
+                                                    alertas = alertas,
+                                                    ocultos = ocultosAlertas,
                                                     animais = animais,
-                                                    carencias = carencias,
-                                                    errosAnimais = errosAnimais,
                                                     pendentesAnimais = pendentesAnimais,
                                                     pendentesAplicacoes = pendentesAplicacoes,
                                                     pendentesPesagens = pendentesPesagens,
                                                     online = online,
-                                                    erroSincronizacao = erroEnvio,
-                                                    bastao = viewModel.bastao,
-                                                    balanca = viewModel.balanca,
-                                                    eventos = eventos,
+                                                    onDispensar = { alerta -> guardarDispensados(dispensados + alerta.assinatura()) },
+                                                    onMostrarOcultos = { guardarDispensados(emptySet()) },
                                                     onSincronizar = viewModel::sincronizar,
                                                     onAbrirFicha = { animal ->
                                                         fichaId = animal.id
@@ -764,7 +829,7 @@ class MainActivity : ComponentActivity() {
                                 animaisComErro = qtdComErro,
                                 onExcluirComErro = { confirmarExcluirErros = true },
                                 // cadastro e manejo têm trabalho em andamento na tela: não tira o usuário de lá
-                                onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO || tela == Tela.PESAGEM) null else {
+                                onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO || tela == Tela.PESAGEM || tela == Tela.CONFERENCIA || tela == Tela.ANOTACOES) null else {
                                     {
                                         errosAnimais.keys.firstOrNull()?.let { id ->
                                             if (tela != Tela.FICHA) origemFicha = tela

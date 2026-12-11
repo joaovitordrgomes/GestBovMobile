@@ -87,6 +87,19 @@ interface GestBovApi {
         @Header("Idempotency-Key") chave: String? = null
     ): Response<JsonElement>
 
+    // ------------------------------------------------------- anotações de campo
+
+    /**
+     * Anotação do peão (animal doente, bicheira...). Repetir a mesma Idempotency-Key não pode
+     * duplicar: a base devolve 409 (ou o mesmo registro) e o app marca como enviada.
+     */
+    @Headers("X-Timeout-Segundos: 20")
+    @POST("anotacoes-campo")
+    suspend fun criarAnotacaoCampo(
+        @Body body: CriarAnotacaoCampoRequest,
+        @Header("Idempotency-Key") chave: String? = null
+    ): Response<JsonElement>
+
     // ------------------------------------------------- lotes, pastos e raças
 
     @GET("lotes")

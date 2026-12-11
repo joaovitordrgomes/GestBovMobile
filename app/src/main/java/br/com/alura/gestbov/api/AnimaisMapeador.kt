@@ -57,6 +57,12 @@ fun Response<JsonElement>.garantirSucesso(): Response<JsonElement> {
 fun Long.paraDataApi(): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(this))
 
+/** epoch millis -> "2026-12-11T14:32:05Z" (ISO-8601 em UTC, para a base ordenar e mostrar a hora). */
+fun Long.paraInstanteApi(): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        .format(Date(this))
+
 /** "yyyy-MM-dd" -> epoch millis (meia-noite local). Null se não entender. */
 fun String.deDataParaMillis(): Long? = try {
     SimpleDateFormat("yyyy-MM-dd", Locale.US).let { formato ->

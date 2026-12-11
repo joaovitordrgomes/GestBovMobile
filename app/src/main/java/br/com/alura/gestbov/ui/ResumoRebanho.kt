@@ -160,7 +160,7 @@ private fun TileResumo(
         modifier = modifier
             .fillMaxHeight()
             .background(fundo, forma)
-            .border(1.dp, if (alerta) WarningBg else Border, forma)
+            .border(1.dp, Border, forma)
             // o leitor de tela fala a frase inteira ("3 em carência"), não "3" e "em carência"
             .semantics(mergeDescendants = true) { contentDescription = descricao }
             .padding(horizontal = 14.dp, vertical = 12.dp),

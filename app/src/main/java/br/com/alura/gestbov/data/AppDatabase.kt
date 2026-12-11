@@ -10,9 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         Animal::class, Lote::class, Evento::class, Fornecedor::class,
-        AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class
+        AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class,
+        AnotacaoCampo::class
     ],
-    version = 13,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aplicacaoPendenteDao(): AplicacaoPendenteDao
     abstract fun pesagemPendenteDao(): PesagemPendenteDao
     abstract fun sessaoPesagemDao(): SessaoPesagemDao
+    abstract fun anotacaoCampoDao(): AnotacaoCampoDao
 
     companion object {
         @Volatile
@@ -232,12 +234,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 -> v14: anotações de campo (animal doente, bicheira...) na fila de envio para a base. */
+        internal val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS anotacoes_campo (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        fazendaId TEXT NOT NULL,
+                        animalId INTEGER,
+                        brinco TEXT,
+                        tipo TEXT NOT NULL,
+                        urgente INTEGER NOT NULL,
+                        observacao TEXT NOT NULL,
+                        dataMillis INTEGER NOT NULL,
+                        criadoEm INTEGER NOT NULL,
+                        chave TEXT NOT NULL DEFAULT '',
+                        enviadaEm INTEGER,
+                        talvezEnviada INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_anotacoes_campo_fazendaId_criadoEm " +
+                            "ON anotacoes_campo(fazendaId, criadoEm)"
+                )
+            }
+        }
+
+        /** v14 -> v15: anotação recusada pela base guarda o motivo (e não é reenviada igual). */
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE anotacoes_campo ADD COLUMN erroEnvio TEXT")
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
                 MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                MIGRATION_11_12, MIGRATION_12_13
+                MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
             )
         }
 

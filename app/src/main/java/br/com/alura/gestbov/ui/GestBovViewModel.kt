@@ -8,6 +8,15 @@ import br.com.alura.gestbov.data.AplicacaoPendente
 import br.com.alura.gestbov.data.ConferidorPesagem
 import br.com.alura.gestbov.data.FilaAplicacoes
 import br.com.alura.gestbov.data.FilaPesagens
+import br.com.alura.gestbov.data.AnotacaoCampo
+import br.com.alura.gestbov.data.EnviadorAnotacao
+import br.com.alura.gestbov.data.EscopoAnotacao
+import br.com.alura.gestbov.data.FilaAnotacoes
+import br.com.alura.gestbov.data.RegrasAnotacao
+import br.com.alura.gestbov.data.ResultadoEnvioAnotacoes
+import br.com.alura.gestbov.data.TipoAnotacao
+import br.com.alura.gestbov.api.CriarAnotacaoCampoRequest
+import br.com.alura.gestbov.api.paraInstanteApi
 import br.com.alura.gestbov.data.PesagemPendente
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -479,9 +488,31 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
+    /** Anotações de campo (doente, bicheira...) que ainda não subiram para a base. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendentesAnotacoes: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.anotacaoCampoDao().contarPendentes(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** As últimas anotações (enviadas ou não), para a tela de Anotações de campo. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val anotacoesCampo: StateFlow<List<AnotacaoCampo>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.anotacaoCampoDao().observarRecentes(fazendaId, LIMITE_ANOTACOES_NA_TELA)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** Tudo que está só no aparelho esperando a base. */
     val pendentes: StateFlow<Int> =
-        combine(pendentesAnimais, pendentesAplicacoes, pendentesPesagens) { a, b, c -> a + b + c }
+        combine(pendentesAnimais, pendentesAplicacoes, pendentesPesagens, pendentesAnotacoes) { a, b, c, d -> a + b + c + d }
             .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     // ------------------------------------------------------- backup dos pendentes
@@ -837,6 +868,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     db.loteDao().apagarDaFazenda(fazendaId)
                     db.aplicacaoPendenteDao().apagarDaFazenda(fazendaId)
                     db.pesagemPendenteDao().apagarDaFazenda(fazendaId)
+                    db.anotacaoCampoDao().apagarDaFazenda(fazendaId)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1441,6 +1473,136 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sobe as pesagens da fila (da mais antiga para a mais nova, com a data original). */
     private suspend fun enviarPesagensPendentes(fazendaId: String) = filaPesagens.enviar(fazendaId)
+
+    // ------------------------------------------------------- anotações de campo
+
+    /**
+     * Fila das anotações de campo (envio, espera, recusa). A lógica está em [FilaAnotacoes];
+     * aqui só ligamos ela à base e ao Room. Lazy: [api] é criado depois deste ponto.
+     */
+    private val filaAnotacoes by lazy {
+        FilaAnotacoes(
+            dao = db.anotacaoCampoDao(),
+            buscarAnimal = { db.animalDao().porId(it) },
+            enviador = EnviadorAnotacao { a, remotoId ->
+                api.criarAnotacaoCampo(
+                    CriarAnotacaoCampoRequest(
+                        tipo = a.tipo,
+                        urgente = a.urgente,
+                        observacao = a.observacao.trim().ifBlank { null },
+                        animalId = remotoId,
+                        brinco = a.brinco?.takeIf { it.isNotBlank() },
+                        data = a.dataMillis.paraDataApi(),
+                        registradoEm = a.dataMillis.paraInstanteApi()
+                    ),
+                    a.chave.ifBlank { null }
+                ).garantirSucesso()
+            }
+        )
+    }
+
+    private suspend fun enviarAnotacoesPendentes(fazendaId: String): ResultadoEnvioAnotacoes {
+        val resultado = filaAnotacoes.enviar(fazendaId)
+        // o que já subiu há mais de 14 dias sai do aparelho (a base guarda)
+        db.anotacaoCampoDao().apagarEnviadasAntigas(
+            fazendaId, System.currentTimeMillis() - DIAS_GUARDAR_ANOTACOES_ENVIADAS * 24L * 60 * 60 * 1000
+        )
+        return resultado
+    }
+
+    /**
+     * Guarda uma anotação de campo no celular (funciona sem internet). Anotação sobre um animal
+     * ([EscopoAnotacao.ANIMAL]) exige o [animal]; a geral (cerca caída, pasto...) não tem animal.
+     * Devolve null se salvou, ou a mensagem de erro. Ela só sobe para a base quando o peão toca em Enviar ([enviarAnotacoes]) ou na
+     * próxima sincronização.
+     */
+    fun registrarAnotacao(
+        escopo: EscopoAnotacao,
+        animal: Animal?,
+        tipo: TipoAnotacao?,
+        urgente: Boolean,
+        observacao: String,
+        onResultado: (String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val erro = RegrasAnotacao.validar(escopo, animal != null, tipo, observacao)
+            if (erro != null || tipo == null) {
+                onResultado(erro ?: "Escolha o que você viu.")
+                return@launch
+            }
+            val fazendaId = _sessao.value?.fazendaId
+            if (fazendaId == null) {
+                onResultado("Sessão expirada. Entre novamente.")
+                return@launch
+            }
+            try {
+                val agora = System.currentTimeMillis()
+                db.anotacaoCampoDao().inserir(
+                    AnotacaoCampo(
+                        fazendaId = fazendaId,
+                        animalId = animal?.id,
+                        brinco = animal?.brinco,
+                        tipo = tipo.codigo,
+                        urgente = urgente,
+                        observacao = observacao.trim(),
+                        dataMillis = agora,
+                        criadoEm = agora,
+                        chave = UUID.randomUUID().toString()
+                    )
+                )
+                onResultado(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResultado("Não consegui salvar a anotação: ${e.message ?: "erro desconhecido"}")
+            }
+        }
+    }
+
+    /** O peão errou: tira do celular uma anotação que ainda não foi enviada. */
+    fun excluirAnotacaoPendente(id: Long) {
+        viewModelScope.launch {
+            try {
+                db.anotacaoCampoDao().excluirPendente(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Anotação: não consegui excluir $id: $e")
+            }
+        }
+    }
+
+    /** Anotação recusada pela base: volta para a fila para tentar de novo (ex.: depois do site ser atualizado). */
+    fun tentarAnotacaoDeNovo(id: Long) {
+        viewModelScope.launch {
+            try {
+                db.anotacaoCampoDao().reabrirRecusada(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Anotação: não consegui reabrir $id: $e")
+            }
+        }
+    }
+
+    /** Botão "Enviar": sobe as anotações pendentes para a base e conta o que aconteceu. */
+    fun enviarAnotacoes(onResultado: (ResultadoEnvioAnotacoes?) -> Unit) {
+        val fazendaId = _sessao.value?.fazendaId
+        if (fazendaId == null) {
+            onResultado(null)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                onResultado(enviarAnotacoesPendentes(fazendaId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Anotações: envio falhou: $e")
+                onResultado(null)
+            }
+        }
+    }
 
     /** Devolve null se salvou, ou a mensagem de erro. */
     fun salvarEdicao(animal: Animal, onResultado: (String?) -> Unit) {
@@ -2253,6 +2415,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 _errosAnimais.value = errosPorAnimal
                 enviarAplicacoesPendentes(fazendaId)
                 enviarPesagensPendentes(fazendaId)
+                runCatching { enviarAnotacoesPendentes(fazendaId) }
+                    .onFailure { if (it is CancellationException) throw it }
                 sincronizarHistorico(remotos)
                 val pesagensAguardando =
                     db.pesagemPendenteDao().contar(fazendaId).first()
@@ -2522,6 +2686,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "GestBovViewModel"
+        private const val LIMITE_ANOTACOES_NA_TELA = 40
+        private const val DIAS_GUARDAR_ANOTACOES_ENVIADAS = 14
 
         /** Só os testes trocam, para não mexer nas preferências reais do aparelho. */
         @androidx.annotation.VisibleForTesting

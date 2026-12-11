@@ -120,6 +120,26 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Pesagem que destoa muito da anterior pede confirmação antes de gravar."
         )
     ),
+    CONFERENCIA(
+        "Conferência no curral",
+        listOf(
+            "Use quando animais podem ter fugido de um lote para outro. Escolha o lote-alvo: a lista vem dos lotes cadastrados na fazenda.",
+            "Passe o bastão em cada animal (ou digite o brinco). Animal do lote dá 1 bipe e a faixa fica verde.",
+            "Animal de outro lote, sem lote ou sem cadastro dá 2 bipes, vibra duas vezes e mostra um aviso vermelho com o lote em que ele está cadastrado.",
+            "Tudo o que está fora do lote fica na lista \"Fora do lote\". Embaixo do andamento, o app mostra quais brincos do lote ainda não foram lidos.",
+            "Nada é gravado: é só conferência. Para trocar de lote ou recomeçar, use Trocar lote ou Zerar leituras."
+        )
+    ),
+    ANOTACOES(
+        "Anotações de campo",
+        listOf(
+            "Use para registrar o que você viu no pasto ou no curral. Primeiro escolha: \"Um animal\" (doente, bicheira, machucado, magro) ou \"Geral\" (cerca caída, falta de água, pasto).",
+            "Anotação sobre um animal exige o animal: passe o bastão ou digite o brinco. Anotação geral não precisa de brinco, mas escreva onde e o que aconteceu.",
+            "Toque no que você viu, marque Urgente se precisa de atenção hoje e escreva um detalhe se quiser. Em Outro e nas anotações gerais, o texto é obrigatório.",
+            "Salvar guarda a anotação no celular na hora, mesmo sem internet. Errou? Toque no X da anotação que ainda não foi enviada. Se a base recusar uma anotação, ela fica marcada em vermelho com o motivo.",
+            "Toque em Enviar para mandar as anotações para a base: o dashboard do site passa a mostrá-las. Elas também sobem sozinhas na sincronização."
+        )
+    ),
     HISTORICO(
         "Histórico",
         listOf(
@@ -141,6 +161,8 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
         listOf(
             "Reúne os avisos importantes, dos mais urgentes (cadastro recusado, falha de envio) para os menos: bastão ou balança desconectados, animais em carência e envios pendentes.",
             "Nos animais em carência, cada brinco é um botão: toque para abrir a ficha. Nos cadastros recusados, toque em Abrir ficha para corrigir.",
+            "Para tirar um alerta da lista, toque no X dele ou arraste para o lado. O sino da tela inicial deixa de contá-lo. Se o problema mudar (por exemplo, mais animais em carência) o alerta volta; se o problema acabar e voltar depois, também.",
+            "Dispensou sem querer? Embaixo da lista, toque em \"alertas dispensados · mostrar de novo\".",
             "Tudo em ordem? Então aparece a mensagem de que não há alertas no momento."
         )
     )

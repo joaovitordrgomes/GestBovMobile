@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -23,7 +24,12 @@ import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -139,35 +145,30 @@ fun CentralCampoScreen(
     }
 }
 
-/** Alertas operacionais ficam em uma tela própria, sem misturar com os controles Bluetooth. */
+/**
+ * Alertas operacionais ficam em uma tela própria, sem misturar com os controles Bluetooth.
+ *
+ * [alertas] já vem sem os que o peão dispensou. Cada alerta pode ser dispensado pelo X ou
+ * arrastando para o lado; [ocultos] diz quantos estão escondidos, e [onMostrarOcultos] traz todos
+ * de volta.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertasScreen(
+    alertas: List<AlertaCampo>,
+    ocultos: Int,
     animais: List<Animal>,
-    carencias: Map<String, String>,
-    errosAnimais: Map<Long, String>,
     pendentesAnimais: Int,
     pendentesAplicacoes: Int,
     pendentesPesagens: Int,
     online: Boolean,
-    erroSincronizacao: String?,
-    bastao: BastaoBluetooth,
-    balanca: BalancaBluetooth,
-    eventos: List<br.com.alura.gestbov.data.Evento> = emptyList(),
     onSincronizar: () -> Unit,
     onAbrirFicha: (Animal) -> Unit,
+    onDispensar: (AlertaCampo) -> Unit,
+    onMostrarOcultos: () -> Unit,
     onVoltar: () -> Unit,
     modifier: Modifier = Modifier.statusBarsPadding()
 ) {
-    val estadoBastao by bastao.estado.collectAsStateWithLifecycle()
-    val estadoBalanca by balanca.estado.collectAsStateWithLifecycle()
-    val alertas = montarAlertas(
-        animais, carencias, errosAnimais,
-        pendentesAnimais, pendentesAplicacoes, pendentesPesagens,
-        online, erroSincronizacao,
-        bastao, estadoBastao, balanca, estadoBalanca,
-        eventos
-    )
-
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Background),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
@@ -197,15 +198,44 @@ fun AlertasScreen(
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Outlined.CloudUpload, null, tint = SuccessText)
                         Column {
-                            Text("Tudo em ordem", style = MaterialTheme.typography.titleSmall, color = SuccessText)
-                            Text("Nenhum alerta operacional no momento.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(
+                                if (ocultos > 0) "Nenhum alerta à vista" else "Tudo em ordem",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = SuccessText
+                            )
+                            Text(
+                                if (ocultos > 0) "Os alertas que você dispensou continuam escondidos."
+                                else "Nenhum alerta operacional no momento.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                     }
                 }
             }
         } else {
-            items(alertas) { alerta ->
-                CardAlerta(alerta, animais, onAbrirFicha)
+            item {
+                Text(
+                    "Toque no X ou arraste o alerta para o lado para dispensar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            // a chave é a assinatura: dois alertas idênticos virariam chave repetida (e travariam a lista)
+            items(alertas.distinctBy { it.assinatura() }, key = { it.assinatura() }) { alerta ->
+                AlertaDispensavel(alerta, animais, onAbrirFicha, onDispensar = { onDispensar(alerta) })
+            }
+        }
+
+        if (ocultos > 0) {
+            item {
+                TextButton(onClick = onMostrarOcultos, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(
+                        if (ocultos == 1) "1 alerta dispensado · mostrar de novo"
+                        else "$ocultos alertas dispensados · mostrar de novo",
+                        color = AccentText
+                    )
+                }
             }
         }
 
@@ -226,6 +256,45 @@ fun AlertasScreen(
     }
 }
 
+/** O alerta com o gesto de arrastar para o lado (nos dois sentidos) para dispensar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlertaDispensavel(
+    alerta: AlertaCampo,
+    animais: List<Animal>,
+    onAbrirFicha: (Animal) -> Unit,
+    onDispensar: () -> Unit
+) {
+    val estado = rememberSwipeToDismissBoxState(
+        confirmValueChange = { valor ->
+            if (valor == SwipeToDismissBoxValue.Settled) {
+                false
+            } else {
+                onDispensar()
+                true
+            }
+        }
+    )
+    SwipeToDismissBox(
+        state = estado,
+        backgroundContent = {
+            // o que aparece por trás enquanto o alerta é arrastado
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(SageSurface, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (estado.dismissDirection == SwipeToDismissBoxValue.StartToEnd)
+                    Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = null, tint = AccentText)
+            }
+        }
+    ) {
+        CardAlerta(alerta, animais, onAbrirFicha, onDispensar)
+    }
+}
+
 /** Cor, ícone e rótulo falado de cada gravidade (a cor nunca é a única pista). */
 private data class EstiloAlerta(val fundo: Color, val cor: Color, val icone: ImageVector, val rotulo: String)
 
@@ -238,7 +307,12 @@ private fun estiloDe(g: Gravidade): EstiloAlerta = when (g) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardAlerta(alerta: AlertaCampo, animais: List<Animal>, onAbrirFicha: (Animal) -> Unit) {
+private fun CardAlerta(
+    alerta: AlertaCampo,
+    animais: List<Animal>,
+    onAbrirFicha: (Animal) -> Unit,
+    onDispensar: () -> Unit
+) {
     val estilo = estiloDe(alerta.gravidade)
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -248,13 +322,28 @@ private fun CardAlerta(alerta: AlertaCampo, animais: List<Animal>, onAbrirFicha:
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = "${estilo.rotulo}: ${alerta.titulo}"
-                }
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(estilo.icone, contentDescription = null, tint = estilo.cor, modifier = Modifier.size(20.dp))
-                Text(alerta.titulo, style = MaterialTheme.typography.titleSmall, color = estilo.cor)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "${estilo.rotulo}: ${alerta.titulo}"
+                        }
+                ) {
+                    Icon(estilo.icone, contentDescription = null, tint = estilo.cor, modifier = Modifier.size(20.dp))
+                    Text(alerta.titulo, style = MaterialTheme.typography.titleSmall, color = estilo.cor)
+                }
+                IconButton(onClick = onDispensar, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dispensar alerta: ${alerta.titulo}",
+                        tint = estilo.cor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(alerta.detalhe, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
 

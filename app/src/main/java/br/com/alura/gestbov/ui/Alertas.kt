@@ -147,3 +147,31 @@ fun montarAlertas(
     // sortedBy é estável: dentro da mesma gravidade a ordem acima é mantida
     return lista.sortedBy { it.gravidade.ordinal }
 }
+
+// ===================================================================== dispensar alertas
+
+/**
+ * Identifica um alerta para lembrar que o peão o dispensou. Os alertas não ficam guardados: são
+ * calculados a partir do estado do app. Então a identidade é o conteúdo:
+ *  - alerta que pede ação: gravidade + título + detalhe + brinco. Se a situação muda (outro erro,
+ *    mais animais em carência), a assinatura muda e o alerta volta a aparecer;
+ *  - alerta só de informação ("sem internet", "aguardando envio"): só gravidade + título, para os
+ *    números do texto mudando não o trazerem de volta toda hora.
+ */
+fun AlertaCampo.assinatura(): String =
+    if (gravidade == Gravidade.INFO) "${gravidade.name}|$titulo"
+    else "${gravidade.name}|$titulo|$detalhe|${brinco.orEmpty()}"
+
+/** Tira da lista os alertas que o peão dispensou. */
+fun List<AlertaCampo>.semDispensados(dispensados: Set<String>): List<AlertaCampo> =
+    if (dispensados.isEmpty()) this else filter { it.assinatura() !in dispensados }
+
+/**
+ * Esquece os dispensados cujo alerta acabou (o problema foi resolvido). Se o mesmo problema
+ * voltar depois, o alerta aparece de novo em vez de continuar escondido para sempre.
+ * [atuais] precisa ser a lista COMPLETA, antes de tirar os dispensados.
+ */
+fun Set<String>.soOsQueAindaExistem(atuais: List<AlertaCampo>): Set<String> {
+    val existentes = atuais.mapTo(HashSet()) { it.assinatura() }
+    return filterTo(HashSet()) { it in existentes }
+}

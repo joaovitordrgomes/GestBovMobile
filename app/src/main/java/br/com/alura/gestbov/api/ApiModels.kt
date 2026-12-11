@@ -133,6 +133,26 @@ data class CriarPesagemRequest(
     val observacao: String? = null
 )
 
+// ================================================================ anotações de campo
+
+/**
+ * POST /anotacoes-campo — o que o peão viu no campo (animal doente, bicheira...).
+ * A base grava para a fazenda do token e o dashboard do site lê daqui.
+ * [animalId] e [brinco] são opcionais: anotação sem animal vale (ex.: problema no pasto).
+ */
+data class CriarAnotacaoCampoRequest(
+    /** Um de: doente | bicheira | machucado | magro | outro. */
+    val tipo: String,
+    val urgente: Boolean = false,
+    val observacao: String? = null,
+    @SerializedName("animal_id") val animalId: String? = null,
+    val brinco: String? = null,
+    /** Dia em que o peão viu o animal (yyyy-MM-dd). */
+    val data: String,
+    /** Momento exato da anotação (ISO-8601 em UTC): o dashboard ordena e mostra a hora por ele. */
+    @SerializedName("registrado_em") val registradoEm: String
+)
+
 // ======================================================= lotes, pastos, raças
 
 data class LoteDto(
