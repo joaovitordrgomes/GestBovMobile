@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +27,8 @@ import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.letraGrande
+import br.com.alura.gestbov.ui.theme.spLimitado
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DarkGreen
 import br.com.alura.gestbov.ui.theme.Surface
@@ -108,12 +111,15 @@ fun ResumoRebanhoRow(
 ) {
     val dias = resumo.diasDesdeUltimaPesagem
     val pesagemAtrasada = dias == null || dias >= DIAS_ALERTA_PESAGEM
+    // Letra grande: continua uma linha só (empilhar deixava a tela inicial comprida demais);
+    // os textos ficam curtos e o número cresce pouco (ver TileResumo)
+    val grande = letraGrande()
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (grande) 8.dp else 10.dp)
     ) {
         TileResumo(
             numero = resumo.totalAnimais.toString(),
@@ -123,19 +129,24 @@ fun ResumoRebanhoRow(
         )
         TileResumo(
             numero = resumo.emCarencia.toString(),
-            rotulo = "em carência",
+            rotulo = if (grande) "carência" else "em carência",
             descricao = textoCarencia(resumo.emCarencia),
             alerta = resumo.emCarencia > 0,
             modifier = Modifier.weight(1f)
         )
         TileResumo(
-            numero = when (dias) {
-                null -> "—"
-                0 -> "hoje"
-                1 -> "ontem"
+            numero = when {
+                dias == null -> "—"
+                dias == 0 -> "hoje"
+                dias == 1 -> "ontem"
+                grande -> "$dias"          // "12" + "dias sem pesar": "12 dias" não cabia
                 else -> "$dias dias"
             },
-            rotulo = if (dias == null || dias <= 1) "última pesagem" else "desde a última pesagem",
+            rotulo = when {
+                dias == null || dias <= 1 -> if (grande) "pesagem" else "última pesagem"
+                grande -> "dias sem pesar"
+                else -> "desde a última pesagem"
+            },
             descricao = textoUltimaPesagem(dias),
             alerta = pesagemAtrasada,
             modifier = Modifier.weight(1.15f)
@@ -155,6 +166,7 @@ private fun TileResumo(
     val fundo: Color = if (alerta) WarningBg else Surface
     val corNumero: Color = if (alerta) WarningText else AccentText
     val corRotulo: Color = if (alerta) WarningText else TextSecondary
+    val grande = letraGrande()
 
     Column(
         modifier = modifier
@@ -163,13 +175,15 @@ private fun TileResumo(
             .border(1.dp, Border, forma)
             // o leitor de tela fala a frase inteira ("3 em carência"), não "3" e "em carência"
             .semantics(mergeDescendants = true) { contentDescription = descricao }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (grande) 10.dp else 14.dp, vertical = if (grande) 10.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = numero,
             style = MaterialTheme.typography.headlineMedium,
-            lineHeight = 28.sp,
+            // o número cresce só até 1,15: com 1,5 "1248" já não cabia no terço da tela
+            fontSize = spLimitado(22f),
+            lineHeight = spLimitado(28f),
             color = corNumero,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -178,7 +192,9 @@ private fun TileResumo(
             text = rotulo,
             style = MaterialTheme.typography.labelMedium,
             lineHeight = 15.sp,
-            color = corRotulo
+            color = corRotulo,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

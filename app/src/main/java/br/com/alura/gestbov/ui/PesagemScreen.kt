@@ -84,6 +84,7 @@ import br.com.alura.gestbov.data.ultimaPesagemDoLote
 import br.com.alura.gestbov.data.lotesParaPesagem
 import br.com.alura.gestbov.data.mesmoLote
 import br.com.alura.gestbov.ui.theme.AccentText
+import br.com.alura.gestbov.ui.theme.spLimitado
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DangerBg
@@ -1340,8 +1341,9 @@ private fun VisorBalanca(kg: Double?, situacao: SituacaoVisor) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = kg?.let { textoKg(it) } ?: "—",
-                fontSize = 56.sp,
-                lineHeight = 60.sp,
+                // visor da balança já é gigante: com letra grande cresce pouco, para caber na linha
+                fontSize = spLimitado(56f),
+                lineHeight = spLimitado(60f),
                 fontWeight = FontWeight.Bold,
                 color = if (situacao == SituacaoVisor.ESTAVEL) SuccessText else TextPrimary,
                 maxLines = 1

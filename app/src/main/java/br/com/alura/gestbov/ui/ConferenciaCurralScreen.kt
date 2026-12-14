@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -25,17 +27,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +54,7 @@ import br.com.alura.gestbov.data.ResultadoLeitura
 import br.com.alura.gestbov.data.classificarLeitura
 import br.com.alura.gestbov.data.conferirCurral
 import br.com.alura.gestbov.data.lotesParaPesagem
+import br.com.alura.gestbov.data.textoWhatsAppForaDoLote
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
@@ -62,6 +69,7 @@ import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.WarningText
+import kotlinx.coroutines.launch
 
 /** Quantos brincos que faltam aparecem no texto (o resto vira "e mais N"). */
 private const val MAXIMO_FALTANTES_NO_TEXTO = 12
@@ -74,17 +82,33 @@ private const val MAXIMO_FALTANTES_NO_TEXTO = 12
  *    do cadastro; animal de outro lote, sem lote ou sem cadastro dispara um aviso grande no
  *    topo, bipe duplo e vibração dupla (dá para perceber sem olhar a tela).
  * 3) A lista embaixo mostra tudo que está fora do lote e quem do lote ainda não foi lido.
+ * 4) Animal de outro lote ou sem lote ganha o botão "Mover para o lote X", na faixa de aviso e
+ *    na lista. Ele usa a mesma transferência da edição do animal ([onMoverParaLote] chama o
+ *    salvarEdicao do ViewModel: atualiza a base e registra a transferência no histórico).
+ *    Movido, o animal passa a contar como lido do lote. Código sem cadastro não tem o que mover.
+ * 5) "Enviar lista por WhatsApp" manda o "Fora do lote" no mesmo formato do resumo do dia.
  *
- * Nada é gravado: é só conferência. As leituras ficam na tela (sobrevivem à rotação).
+ * Fora a transferência, nada é gravado. As leituras ficam na tela (sobrevivem à rotação).
+ *
+ * [onMoverParaLote] recebe o animal, o lote de destino e um retorno que devolve null se deu
+ * certo ou a mensagem de erro (o mesmo contrato do salvarEdicao).
  */
 @Composable
 fun ConferenciaCurralScreen(
     animais: List<Animal>,
     nomesLotes: List<String>,
     bastao: BastaoBluetooth?,
+    onMoverParaLote: (animal: Animal, lote: String, aoTerminar: (String?) -> Unit) -> Unit,
+    fazenda: String?,
+    usuario: String?,
     onVoltar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val contexto = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val escopo = rememberCoroutineScope()
+    // animais com a transferência em andamento: o botão fica travado (evita toque duplo)
+    var movendo by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var lote by rememberSaveable { mutableStateOf<String?>(null) }
     // só os códigos lidos ficam guardados: a classificação é refeita com o cadastro atual
     var codigos by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -94,6 +118,20 @@ fun ConferenciaCurralScreen(
         val limpo = codigo.trim()
         if (lote == null || limpo.isEmpty()) return
         codigos = ArrayList(codigos + limpo)
+    }
+
+    fun mover(leitura: LeituraCurral) {
+        val animal = leitura.animal ?: return
+        val alvo = lote ?: return
+        if (animal.id in movendo) return
+        movendo = movendo + animal.id
+        onMoverParaLote(animal, alvo) { erro ->
+            movendo = movendo - animal.id
+            escopo.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(erro ?: "Brinco ${leitura.rotulo} movido para o lote $alvo.")
+            }
+        }
     }
 
     // Bastão: animal do lote = 1 bipe; qualquer outra coisa = 2 bipes (chama atenção)
@@ -112,6 +150,7 @@ fun ConferenciaCurralScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             CabecalhoManejo(
                 titulo = "Conferência",
@@ -132,6 +171,15 @@ fun ConferenciaCurralScreen(
         } else {
             Conferindo(
                 conferencia = conferencia,
+                movendo = movendo,
+                onMover = ::mover,
+                onCompartilhar = {
+                    compartilharNoWhatsApp(
+                        contexto,
+                        conferencia.textoWhatsAppForaDoLote(fazenda, usuario),
+                        tituloSeletor = "Enviar lista fora do lote"
+                    )
+                },
                 brincoManual = brincoManual,
                 onBrincoManual = { brincoManual = it.filterNot { c -> c.isWhitespace() } },
                 onConferirManual = {
@@ -216,6 +264,9 @@ private fun EscolherLote(
 @Composable
 private fun Conferindo(
     conferencia: ConferenciaCurral,
+    movendo: Set<Long>,
+    onMover: (LeituraCurral) -> Unit,
+    onCompartilhar: () -> Unit,
     brincoManual: String,
     onBrincoManual: (String) -> Unit,
     onConferirManual: () -> Unit,
@@ -230,7 +281,7 @@ private fun Conferindo(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // aviso/retorno da última leitura: é o que o peão olha primeiro
-        item { UltimaLeitura(conferencia) }
+        item { UltimaLeitura(conferencia, movendo, onMover) }
 
         item { Andamento(conferencia) }
 
@@ -270,13 +321,24 @@ private fun Conferindo(
                     color = DangerText
                 )
             }
+            item {
+                Button(
+                    onClick = onCompartilhar,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("  Enviar lista por WhatsApp", style = MaterialTheme.typography.labelLarge)
+                }
+            }
             items(fora, key = { "f_" + (it.animal?.id?.toString() ?: it.codigo) }) { leitura ->
-                LinhaForaDoLote(leitura)
+                LinhaForaDoLote(leitura, conferencia.lote, leitura.animal?.id in movendo, onMover)
             }
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onTrocarLote) { Text("Trocar lote", color = AccentText) }
                 if (conferencia.leituras.isNotEmpty()) {
                     TextButton(onClick = onZerar) { Text("Zerar leituras", color = TextSecondary) }
@@ -288,7 +350,7 @@ private fun Conferindo(
 
 /** Faixa grande: vermelha se o último animal lido não é do lote, verde se é. */
 @Composable
-private fun UltimaLeitura(c: ConferenciaCurral) {
+private fun UltimaLeitura(c: ConferenciaCurral, movendo: Set<Long>, onMover: (LeituraCurral) -> Unit) {
     val ultima = c.ultima
     val forma = RoundedCornerShape(20.dp)
     when {
@@ -317,7 +379,7 @@ private fun UltimaLeitura(c: ConferenciaCurral) {
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = DangerText, modifier = Modifier.size(36.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = when (ultima.resultado) {
                         ResultadoLeitura.NAO_CADASTRADO -> "ANIMAL NÃO CADASTRADO"
@@ -333,6 +395,9 @@ private fun UltimaLeitura(c: ConferenciaCurral) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = DangerText
                 )
+                if (ultima.animal != null) {
+                    BotaoMoverParaLote(c.lote, ultima.animal.id in movendo) { onMover(ultima) }
+                }
             }
         }
 
@@ -387,18 +452,22 @@ private fun Andamento(c: ConferenciaCurral) {
 }
 
 @Composable
-private fun LinhaForaDoLote(leitura: LeituraCurral) {
+private fun LinhaForaDoLote(
+    leitura: LeituraCurral,
+    loteAlvo: String,
+    movendo: Boolean,
+    onMover: (LeituraCurral) -> Unit
+) {
     val forma = RoundedCornerShape(16.dp)
     val animal = leitura.animal
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(DangerBg, forma)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column {
             Text(leitura.rotulo, style = MaterialTheme.typography.titleSmall, color = DangerText, fontWeight = FontWeight.Bold)
             Text(
                 text = when (leitura.resultado) {
@@ -410,6 +479,30 @@ private fun LinhaForaDoLote(leitura: LeituraCurral) {
                 color = DangerText
             )
         }
+        // sem cadastro não há animal para transferir
+        if (animal != null) {
+            BotaoMoverParaLote(loteAlvo, movendo) { onMover(leitura) }
+        }
+    }
+}
+
+/** Botão grande (luva) que leva o animal lido para o lote que está sendo conferido. */
+@Composable
+private fun BotaoMoverParaLote(loteAlvo: String, movendo: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = !movendo,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
+    ) {
+        Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(
+            text = if (movendo) "  Movendo…" else "  Mover para o lote $loteAlvo",
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

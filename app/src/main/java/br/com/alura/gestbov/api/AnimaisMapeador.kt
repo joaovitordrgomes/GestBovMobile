@@ -57,11 +57,21 @@ fun Response<JsonElement>.garantirSucesso(): Response<JsonElement> {
 fun Long.paraDataApi(): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(this))
 
-/** epoch millis -> "2026-12-11T14:32:05Z" (ISO-8601 em UTC, para a base ordenar e mostrar a hora). */
-fun Long.paraInstanteApi(): String =
-    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+/**
+ * epoch millis -> "2026-12-11T08:30:00-03:00": ISO-8601 sempre com o fuso do aparelho (a base
+ * exige o deslocamento). Em hora local, o dia daqui bate com o de [paraDataApi]; em UTC uma
+ * anotação das 22h sairia com a data do dia seguinte.
+ */
+fun Long.paraInstanteApi(): String {
+    val fuso = java.util.TimeZone.getDefault()
+    val minutos = fuso.getOffset(this) / 60_000
+    val sinal = if (minutos < 0) '-' else '+'
+    val absoluto = kotlin.math.abs(minutos)
+    val hora = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        .apply { timeZone = fuso }
         .format(Date(this))
+    return hora + sinal + String.format(Locale.US, "%02d:%02d", absoluto / 60, absoluto % 60)
+}
 
 /** "yyyy-MM-dd" -> epoch millis (meia-noite local). Null se não entender. */
 fun String.deDataParaMillis(): Long? = try {

@@ -49,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +73,10 @@ import br.com.alura.gestbov.api.ItemSanitario
 import br.com.alura.gestbov.api.paraDataApi
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.AnotacaoCampo
+import br.com.alura.gestbov.data.TipoAnotacao
+import br.com.alura.gestbov.data.sugereTratamento
+import br.com.alura.gestbov.data.tratadaEm
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.data.TipoEvento
@@ -79,6 +84,7 @@ import br.com.alura.gestbov.ui.theme.AccentIcon
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
+import br.com.alura.gestbov.ui.theme.DangerText
 import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.SageSurface
@@ -138,7 +144,9 @@ fun FichaScreen(
     onEnviarSemProtocolo: (() -> Unit)? = null,
     /** Botão de recarregar: ignora o cache e busca na base. null = usa [onRecarregar]. */
     onForcarRecarga: (() -> Unit)? = null,
-    eventosAnimal: List<Evento> = emptyList()
+    eventosAnimal: List<Evento> = emptyList(),
+    /** Anotações de campo deste animal (as mais recentes primeiro). */
+    anotacoes: List<AnotacaoCampo> = emptyList()
 ) {
     var editando by remember { mutableStateOf(false) }
     // campo em que a edição abre (null = topo)
@@ -240,7 +248,7 @@ fun FichaScreen(
                         color = WarningText
                     )
                     if (erroEnvio != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { corrigir() }) {
                                 Text("Corrigir", color = WarningText, fontWeight = FontWeight.Bold)
                             }
@@ -297,6 +305,18 @@ fun FichaScreen(
                 )
                 Spacer(Modifier.size(10.dp))
                 Text("Aplicar medicamento", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+
+        if (anotacoes.isNotEmpty()) {
+            item(key = "anotacoes") {
+                CardAnotacoesAnimal(
+                    anotacoes = anotacoes,
+                    eventos = eventosAnimal,
+                    // mesmo critério do botão "Aplicar medicamento" lá de cima
+                    podeAplicar = !ficha.semSincronia,
+                    onAplicarTratamento = { aplicando = true }
+                )
             }
         }
 
@@ -593,7 +613,82 @@ private enum class FiltroAtividade(val rotulo: String, val tipo: String?, val va
     TODOS("Todos", null, "Nenhuma atividade registrada."),
     PESAGEM("Pesagem", TipoEvento.PESAGEM, "Nenhuma pesagem registrada."),
     APLICACAO("Aplicação", TipoEvento.APLICACAO, "Nenhuma aplicação registrada."),
-    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA, "Nenhuma transferência registrada.")
+    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA, "Nenhuma transferência registrada."),
+    ANOTACAO("Anotação", TipoEvento.ANOTACAO, "Nenhuma anotação registrada.")
+}
+
+/** Quantas anotações aparecem de início; as outras ficam atrás de "Ver todas". */
+private const val ANOTACOES_VISIVEIS = 3
+
+/**
+ * O que o campeiro anotou sobre este animal. Em "doente" e "bicheira" há o atalho opcional
+ * "Aplicar tratamento", que abre a mesma folha do "Aplicar medicamento". Nada obriga a usá-lo
+ * (nem sempre há remédio na mão): a anotação vale sozinha. Já tratado, o atalho dá lugar à data.
+ */
+@Composable
+private fun CardAnotacoesAnimal(
+    anotacoes: List<AnotacaoCampo>,
+    eventos: List<Evento>,
+    podeAplicar: Boolean,
+    onAplicarTratamento: () -> Unit
+) {
+    var verTodas by rememberSaveable { mutableStateOf(false) }
+    val exibidas = if (verTodas) anotacoes else anotacoes.take(ANOTACOES_VISIVEIS)
+    CardFicha(titulo = "Anotações do campo") {
+        exibidas.forEachIndexed { indice, a ->
+            if (indice > 0) HorizontalDivider(color = Border)
+            LinhaAnotacaoAnimal(a, a.tratadaEm(eventos), podeAplicar, onAplicarTratamento)
+        }
+        if (anotacoes.size > ANOTACOES_VISIVEIS) {
+            TextButton(onClick = { verTodas = !verTodas }) {
+                Text(
+                    if (verTodas) "Ver menos" else "Ver todas (${anotacoes.size})",
+                    color = AccentText
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinhaAnotacaoAnimal(
+    a: AnotacaoCampo,
+    tratadaEm: Long?,
+    podeAplicar: Boolean,
+    onAplicarTratamento: () -> Unit
+) {
+    val data = remember(a.dataMillis) {
+        java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", PT_BR).format(java.util.Date(a.dataMillis))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = TipoAnotacao.rotuloDe(a.tipo) + if (a.urgente) " · URGENTE" else "",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (a.urgente) DangerText else TextPrimary
+        )
+        if (a.observacao.isNotBlank()) {
+            Text(a.observacao, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        }
+        Text(data, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        if (a.sugereTratamento) {
+            if (tratadaEm != null) {
+                val dia = java.text.SimpleDateFormat("dd/MM/yyyy", PT_BR).format(java.util.Date(tratadaEm))
+                Text("Tratado em $dia", style = MaterialTheme.typography.bodySmall, color = SuccessText)
+            } else if (podeAplicar) {
+                OutlinedButton(
+                    onClick = onAplicarTratamento,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentText)
+                ) {
+                    Icon(Icons.Outlined.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Aplicar tratamento", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
 }
 
 @Composable

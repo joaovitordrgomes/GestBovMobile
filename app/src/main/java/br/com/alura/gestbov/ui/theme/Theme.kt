@@ -90,11 +90,12 @@ fun GestBovTheme(
         )
     } else base
 
-    // tamanho da letra escolhido em "Aparência" (soma-se ao tamanho de fonte do sistema)
+    // tamanho da letra escolhido em "Aparência" (multiplica o do sistema), com teto: sem ele
+    // "Muito grande" + letra grande no celular passava de 1,6 e as telas quebravam (LetraGrande.kt)
     val densidade = LocalDensity.current
     val densidadeApp = Density(
         density = densidade.density,
-        fontScale = densidade.fontScale * Aparencia.escalaFonte
+        fontScale = escalaLetraEfetiva(densidade.fontScale, Aparencia.escalaFonte)
     )
 
     CompositionLocalProvider(LocalDensity provides densidadeApp) {

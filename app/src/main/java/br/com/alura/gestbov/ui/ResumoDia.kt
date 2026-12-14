@@ -105,7 +105,7 @@ fun ResumoDia.textoWhatsApp(fazenda: String?, usuario: String?): String {
  * Abre o WhatsApp já com o texto (o usuário escolhe o contato e envia: nada sai sozinho).
  * Sem WhatsApp: tenta o Business; sem nenhum, abre o "Compartilhar" do Android.
  */
-fun compartilharNoWhatsApp(contexto: Context, texto: String) {
+fun compartilharNoWhatsApp(contexto: Context, texto: String, tituloSeletor: String = "Enviar resumo do dia") {
     fun intent(pacote: String?) = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, texto)
@@ -121,7 +121,7 @@ fun compartilharNoWhatsApp(contexto: Context, texto: String) {
         }
     }
     contexto.startActivity(
-        Intent.createChooser(intent(null), "Enviar resumo do dia").apply {
+        Intent.createChooser(intent(null), tituloSeletor).apply {
             if (contexto !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     )

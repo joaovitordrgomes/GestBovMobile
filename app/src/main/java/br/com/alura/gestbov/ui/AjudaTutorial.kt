@@ -94,7 +94,7 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Aplicar medicamento: escolha o produto do estoque, informe a dose e a data e confirme.",
             "Se houver carência, o aviso amarelo mostra até quando o animal não pode ser vendido nem abatido.",
             "Dados do animal reúne peso, lote, pasto, origem, RFID e o resto da identificação.",
-            "No Histórico de atividades, os chips Todos, Pesagem, Aplicação e Transferência filtram o que você quer ver. Trocar lote ou pasto na edição gera um registro de transferência.",
+            "No Histórico de atividades, os chips Todos, Pesagem, Aplicação, Transferência e Anotação filtram o que você quer ver. Trocar lote ou pasto na edição gera um registro de transferência.",
             "Passou o bastão em outro brinco? A ficha dele abre. Aviso de \"não foi enviado\": toque em Corrigir para ajustar o dado recusado."
         )
     ),
@@ -130,6 +130,17 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Nada é gravado: é só conferência. Para trocar de lote ou recomeçar, use Trocar lote ou Zerar leituras."
         )
     ),
+    MOVER(
+        "Mover animais",
+        listOf(
+            "Use para levar vários animais de lote ou de pasto de uma vez, em vez de editar um por um.",
+            "Na mão: passe o bastão em cada animal (ou digite o brinco) e ele entra na lista. Se ele for de outro lote que a maioria, a faixa fica laranja, o bastão dá 2 bipes e a linha fica destacada.",
+            "Lote ou pasto inteiro: toque em Mover um lote ou pasto inteiro e escolha a origem. Todos entram na lista. Passar o bastão é opcional e serve para conferir quem está no curral (✓) e ver quem falta.",
+            "Animal de fora da origem dá aviso laranja e só entra se você tocar em Incluir. Leu por engano? O X ao lado do brinco tira da lista.",
+            "Toque em Escolher destino, escolha o lote novo, o pasto novo ou os dois e confirme uma vez só. Com a conferência pela metade, escolha se vão só os conferidos ou todos.",
+            "Cada animal ganha a transferência no histórico. Quem não pôde ser movido aparece com o motivo e o botão Tentar de novo. Precisa de internet para animais que já estão na base."
+        )
+    ),
     ANOTACOES(
         "Anotações de campo",
         listOf(
@@ -137,14 +148,15 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Anotação sobre um animal exige o animal: passe o bastão ou digite o brinco. Anotação geral não precisa de brinco, mas escreva onde e o que aconteceu.",
             "Toque no que você viu, marque Urgente se precisa de atenção hoje e escreva um detalhe se quiser. Em Outro e nas anotações gerais, o texto é obrigatório.",
             "Salvar guarda a anotação no celular na hora, mesmo sem internet. Errou? Toque no X da anotação que ainda não foi enviada. Se a base recusar uma anotação, ela fica marcada em vermelho com o motivo.",
-            "Toque em Enviar para mandar as anotações para a base: o dashboard do site passa a mostrá-las. Elas também sobem sozinhas na sincronização."
+            "Toque em Enviar para mandar as anotações para a base: o dashboard do site passa a mostrá-las. Elas também sobem sozinhas na sincronização.",
+            "Anotação de animal doente ou com bicheira tem o atalho Aplicar tratamento, que abre a ficha já na aplicação. É opcional: sem remédio na mão, só anote e aplique depois. Na ficha do animal também aparecem as anotações dele, e todas ficam no Histórico (filtro Anotação)."
         )
     ),
     HISTORICO(
         "Histórico",
         listOf(
             "Aqui fica tudo o que aconteceu na fazenda, do mais recente para o mais antigo, separado por mês.",
-            "Os chips filtram por tipo: Pesagem, Aplicação, Entrada, Saída e Transferência. Todos mostra tudo.",
+            "Os chips filtram por tipo: Pesagem, Aplicação, Entrada, Saída, Transferência e Anotação. Todos mostra tudo.",
             "Toque em um registro para ver os detalhes. Ali você também pode abrir a ficha do animal."
         )
     ),
@@ -286,7 +298,7 @@ private fun AjudaSheet(topico: TopicoAjuda, onDismiss: () -> Unit, onRever: (() 
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChipOpcao("Esta tela", selecionado = aba == 0, onClick = { aba = 0 })
                 ChipOpcao("Dicas gerais", selecionado = aba == 1, onClick = { aba = 1 })
             }
@@ -296,11 +308,9 @@ private fun AjudaSheet(topico: TopicoAjuda, onDismiss: () -> Unit, onRever: (() 
                 PassoAjuda(numero = indice + 1, texto = texto)
             }
 
-            Row(
+            LinhaQuebravel(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                horizontalArrangement = Arrangement.SpaceBetween) {
                 if (onRever != null) {
                     TextButton(onClick = onRever) {
                         Text("Rever o tour do app", color = AccentText)

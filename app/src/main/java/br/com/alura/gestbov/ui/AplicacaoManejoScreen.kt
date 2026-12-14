@@ -86,6 +86,8 @@ import br.com.alura.gestbov.data.mesmoLote
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.campo
 import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.letraGrande
+import br.com.alura.gestbov.ui.theme.spLimitado
 import br.com.alura.gestbov.ui.theme.Aparencia
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.OnBrand
@@ -852,7 +854,8 @@ fun AplicacaoManejoScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    // weight: com letra grande o aviso quebra linha em vez de esmagar o "Limpar tudo"
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = "Lidos (${leituras.size})",
                             style = MaterialTheme.typography.titleMedium,
@@ -1127,15 +1130,23 @@ fun CabecalhoManejo(
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // letra grande: título um degrau menor e em até 2 linhas (antes cortava em "Mover ani…")
+                val grande = letraGrande()
                 Text(
                     text = titulo,
-                    style = MaterialTheme.typography.displaySmall,
-                    lineHeight = 32.sp,
+                    style = if (grande) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
+                    lineHeight = if (grande) 28.sp else 32.sp,
                     color = OnBrand,
-                    maxLines = 1,
+                    maxLines = if (grande) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(text = subtitulo, style = MaterialTheme.typography.bodySmall, color = SageGreen, maxLines = 1)
+                Text(
+                    text = subtitulo,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SageGreen,
+                    maxLines = if (grande) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             // Contador de animais já aplicados
@@ -1364,7 +1375,9 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
             Text(
                 text = animal?.brinco ?: evento.codigo,
                 style = MaterialTheme.typography.displayLarge,
-                lineHeight = 50.sp,
+                // já é enorme: com letra grande cresce pouco, senão o brinco vira "BR01…"
+                fontSize = spLimitado(MaterialTheme.typography.displayLarge.fontSize),
+                lineHeight = spLimitado(50f),
                 color = textoCor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

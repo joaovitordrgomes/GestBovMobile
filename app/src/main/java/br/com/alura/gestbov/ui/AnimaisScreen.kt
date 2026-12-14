@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -86,6 +87,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -100,6 +103,7 @@ import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.AccentIcon
+import br.com.alura.gestbov.ui.theme.letraGrande
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.InfoBg
 import br.com.alura.gestbov.ui.theme.InfoText
@@ -157,6 +161,8 @@ fun AnimaisScreen(
     var agruparPorLote by rememberSaveable { mutableStateOf(false) }
     var lotesRecolhidos by remember { mutableStateOf(emptySet<String>()) }
     var busca by rememberSaveable { mutableStateOf("") }
+    // teclado numérico grande (busca pelo final do brinco)
+    var tecladoAberto by rememberSaveable { mutableStateOf(false) }
     var filtro by rememberSaveable { mutableStateOf(FiltroSexo.TODOS) }
     var filtroCategoria by rememberSaveable { mutableStateOf("") }
     var filtroPasto by rememberSaveable { mutableStateOf("") }
@@ -415,6 +421,24 @@ fun AnimaisScreen(
                             colors = gestbovFieldColors()
                         )
 
+                        // de luva no curral: teclado numérico grande só com os últimos dígitos
+                        OutlinedButton(
+                            onClick = {
+                                focoGeral.clearFocus()
+                                if (busca.any { !it.isDigit() }) busca = ""
+                                tecladoAberto = true
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Dialpad, contentDescription = null, tint = AccentIcon, modifier = Modifier.size(24.dp))
+                            Text(
+                                "  Buscar pelo final do brinco",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                        }
+
                         val qtdFiltrosAtivos = listOf(
                             filtro != FiltroSexo.TODOS, filtroCategoria.isNotEmpty(),
                             filtroPasto.isNotEmpty(), loteSelecionado.isNotEmpty(),
@@ -442,7 +466,8 @@ fun AnimaisScreen(
 
                         AnimatedVisibility(visible = filtrosAbertos) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // letra grande: um filtro por linha
+                        LinhaOuColuna(espaco = 8.dp) {
                             FiltroDropdown(
                                 texto = when (filtro) {
                                     FiltroSexo.TODOS -> "Todos os sexos"
@@ -466,7 +491,7 @@ fun AnimaisScreen(
                                         else -> FiltroSexo.TODOS
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.parte()
                             )
 
                             FiltroDropdown(
@@ -475,7 +500,7 @@ fun AnimaisScreen(
                                 opcoes = (listOf("" to "Todas as categorias") +
                                         categoriasDisponiveis.map { it to it }),
                                 onSelecionar = { filtroCategoria = it },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.parte()
                             )
                         }
 
@@ -490,10 +515,11 @@ fun AnimaisScreen(
                         }
 
                         // Atalhos de manejo: o que precisa de atenção hoje
-                        Row(
+                        // os chips descem para a linha de baixo quando não cabem (letra grande)
+                        LinhaQuebravel(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ChipLote(
                                 nome = "Em carência",
@@ -509,10 +535,11 @@ fun AnimaisScreen(
                             )
                         }
 
-                        Row(
+                        // os chips descem para a linha de baixo quando não cabem (letra grande)
+                        LinhaQuebravel(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ChipLote(
                                 nome = "Agrupar por lote",
@@ -679,6 +706,20 @@ fun AnimaisScreen(
         }
     }
 
+    if (tecladoAberto) {
+        val digitosBusca = busca.trim().takeIf { t -> t.all { it.isDigit() } }.orEmpty()
+        val resultadosTeclado = remember(filtrados, digitosBusca) {
+            filtrados.filter { brincoTerminaCom(it.brinco, digitosBusca) }
+        }
+        TecladoFinalBrinco(
+            digitos = digitosBusca,
+            onDigitos = { busca = it },
+            resultados = resultadosTeclado,
+            onAbrirFicha = onAbrirFicha,
+            onFechar = { tecladoAberto = false }
+        )
+    }
+
     rfidNaoEncontrado?.let { codigo ->
         AlertDialogPadrao(
             onDismissRequest = { rfidNaoEncontrado = null },
@@ -717,7 +758,8 @@ private fun ResumoRebanho(animais: List<Animal>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(100.dp)
+            // altura mínima (não fixa): com letra grande o conteúdo cresce em vez de ser cortado
+            .heightIn(min = 100.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .shadow(
                 elevation = 10.dp,
@@ -726,21 +768,23 @@ private fun ResumoRebanho(animais: List<Animal>) {
                 spotColor = PrimaryGreen.copy(alpha = 0.26f)
             )
             .background(PrimaryGreen, forma)
+            // círculo decorativo desenhado (e não um Box de 150 dp): com altura mínima no lugar
+            // da fixa, um filho de 150 dp esticaria o cartão
+            .drawBehind {
+                val raio = 75.dp.toPx()
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.07f),
+                    radius = raio,
+                    center = Offset(size.width - raio + 56.dp.toPx(), raio - 56.dp.toPx())
+                )
+            }
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 56.dp, y = (-56).dp)
-                .size(150.dp)
-                .background(Color.White.copy(alpha = 0.07f), CircleShape)
-        )
 
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        val pesoTexto = pesoMedio?.let {
+            String.format(Locale.forLanguageTag("pt-BR"), "%.0f kg", it)
+        } ?: "—"
+        val totalBloco: @Composable (Modifier) -> Unit = { mod ->
+            Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "Rebanho",
                     style = MaterialTheme.typography.labelSmall,
@@ -763,16 +807,31 @@ private fun ResumoRebanho(animais: List<Animal>) {
                     )
                 }
             }
-
-            Indicador("Machos", machos.toString(), Modifier.weight(1f))
-            Indicador("Fêmeas", femeas.toString(), Modifier.weight(1f))
-            Indicador(
-                "Peso médio",
-                pesoMedio?.let {
-                    String.format(Locale.forLanguageTag("pt-BR"), "%.0f kg", it)
-                } ?: "—",
-                Modifier.weight(1.2f)
-            )
+        }
+        if (letraGrande()) {
+            // letra grande: total em cima, os três indicadores embaixo (lado a lado não cabia)
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                totalBloco(Modifier)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Indicador("Machos", machos.toString(), Modifier.weight(1f))
+                    Indicador("Fêmeas", femeas.toString(), Modifier.weight(1f))
+                    Indicador("Peso médio", pesoTexto, Modifier.weight(1.2f))
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                totalBloco(Modifier.weight(1f))
+                Indicador("Machos", machos.toString(), Modifier.weight(1f))
+                Indicador("Fêmeas", femeas.toString(), Modifier.weight(1f))
+                Indicador("Peso médio", pesoTexto, Modifier.weight(1.2f))
+            }
         }
     }
 }
@@ -907,9 +966,10 @@ private fun ChipLote(
             text = nome,
             style = MaterialTheme.typography.labelMedium,
             color = if (selecionado) OnBrand else TextPrimary,
-            maxLines = 1,
+            // letra grande: até 2 linhas e mais largo (antes "Sem pesagem há…" ficava cortado)
+            maxLines = if (letraGrande()) 2 else 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 150.dp)
+            modifier = Modifier.widthIn(max = if (letraGrande()) 220.dp else 150.dp)
         )
         if (contagem != null) {
             Text(

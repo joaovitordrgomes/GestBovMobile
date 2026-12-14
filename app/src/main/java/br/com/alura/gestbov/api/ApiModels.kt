@@ -149,7 +149,7 @@ data class CriarAnotacaoCampoRequest(
     val brinco: String? = null,
     /** Dia em que o peão viu o animal (yyyy-MM-dd). */
     val data: String,
-    /** Momento exato da anotação (ISO-8601 em UTC): o dashboard ordena e mostra a hora por ele. */
+    /** Momento exato da anotação, ISO-8601 com o fuso do aparelho (ex.: 2026-12-11T08:30:00-03:00). */
     @SerializedName("registrado_em") val registradoEm: String
 )
 

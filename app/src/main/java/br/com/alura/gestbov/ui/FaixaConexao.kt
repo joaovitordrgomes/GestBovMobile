@@ -120,7 +120,7 @@ fun FaixaConexao(
             )
         }
         if (temBotoes) {
-            Row(
+            LinhaQuebravel(
                 modifier = Modifier.padding(start = 38.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {

@@ -356,7 +356,7 @@ fun EditarAnimalSheet(
             item(key = "b5") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sexo", style = MaterialTheme.typography.labelMedium,color = TextPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ChipOpcao("Macho", sexo == Sexo.MACHO, { sexo = Sexo.MACHO })
                         ChipOpcao("Fêmea", sexo == Sexo.FEMEA, { sexo = Sexo.FEMEA })
                     }
@@ -377,7 +377,7 @@ fun EditarAnimalSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = TextPrimary
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ChipOpcao("Data", !modoIdade, {
                             if (modoIdade) {
                                 // leva a idade digitada para a data, para não perder o que foi feito
@@ -469,13 +469,14 @@ fun EditarAnimalSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = TextPrimary
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // letra grande: uma opção por linha (lado a lado o texto era cortado)
+                    LinhaOuColuna(espaco = 8.dp) {
                         ORIGENS.forEach { (valor, rotuloOrigem) ->
                             ChipOpcao(
                                 texto = rotuloOrigem,
                                 selecionado = origem == valor,
                                 onClick = { origem = if (origem == valor) "" else valor },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.parte()
                             )
                         }
                     }

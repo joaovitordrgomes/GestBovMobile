@@ -88,6 +88,66 @@ enum class TipoAnotacao(val codigo: String, val rotulo: String, val escopos: Set
     }
 }
 
+/**
+ * Anotação que costuma pedir tratamento: só "doente" e "bicheira" sobre um animal.
+ * (Machucado e magro variam demais para sugerir um medicamento.) O atalho "Aplicar tratamento"
+ * é só uma facilidade: a anotação vale por si e o peão aplica agora, depois ou nunca por aqui.
+ */
+val AnotacaoCampo.sugereTratamento: Boolean
+    get() = animalId != null &&
+        (tipo == TipoAnotacao.DOENTE.codigo || tipo == TipoAnotacao.BICHEIRA.codigo)
+
+/**
+ * Identificador do registro desta anotação no histórico ([Evento.remotoId]). É o que liga os
+ * dois: apagar a anotação pendente apaga o evento, e gravar de novo não duplica (o índice
+ * único troca o registro). O prefixo "anotacao:" também protege o evento de ser apagado na
+ * renovação do histórico que vem da base, que nunca traz anotação.
+ */
+fun AnotacaoCampo.chaveNoHistorico(): String = "anotacao:" + chave.ifBlank { "l$id" }
+
+/**
+ * A anotação como registro do histórico. A tabela de anotações é limpa 14 dias depois do
+ * envio; o histórico guarda para sempre, então a linha do tempo do animal não perde nada.
+ * Anotação geral (sem animal) fica com o brinco vazio.
+ */
+fun AnotacaoCampo.comoEvento(): Evento = Evento(
+    fazendaId = fazendaId,
+    tipo = TipoEvento.ANOTACAO,
+    brinco = brinco?.trim().orEmpty(),
+    titulo = "Anotação: ${TipoAnotacao.rotuloDe(tipo)}" + if (urgente) " (urgente)" else "",
+    detalhe = observacao.trim().takeIf { it.isNotEmpty() },
+    dataHora = dataMillis,
+    comHora = true,
+    remotoId = chaveNoHistorico()
+)
+
+/** Aplicação que foi mesmo registrada (a "Aplicação NÃO registrada" do histórico não conta). */
+fun Evento.ehAplicacaoRegistrada(): Boolean =
+    tipo == TipoEvento.APLICACAO && !titulo.startsWith("Aplicação NÃO")
+
+/**
+ * Quando o animal foi tratado depois desta anotação, ou null se ainda não foi (ou se a
+ * anotação não pede tratamento). Vale a primeira aplicação registrada para o mesmo brinco a
+ * partir do momento da anotação. Aplicação lançada só com a data (sem hora) vale a partir do
+ * início daquele dia. [eventos] pode ser o histórico todo: aqui só entra o que é do brinco.
+ */
+fun AnotacaoCampo.tratadaEm(eventos: List<Evento>): Long? {
+    if (!sugereTratamento) return null
+    val alvo = brinco?.trim().orEmpty()
+    if (alvo.isEmpty()) return null
+    val inicioDoDia = java.util.Calendar.getInstance().apply {
+        timeInMillis = dataMillis
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    return eventos
+        .filter { it.ehAplicacaoRegistrada() && it.brinco.trim().equals(alvo, ignoreCase = true) }
+        .filter { it.dataHora >= if (it.comHora) dataMillis else inicioDoDia }
+        .minOfOrNull { it.dataHora }
+}
+
 /** Regras da anotação, separadas da tela para poderem ser testadas. */
 object RegrasAnotacao {
     const val MAXIMO_OBSERVACAO = 500
@@ -124,6 +184,20 @@ interface AnotacaoCampoDao {
             "ORDER BY criadoEm DESC, id DESC LIMIT :limite"
     )
     fun observarRecentes(fazendaId: String, limite: Int): Flow<List<AnotacaoCampo>>
+
+    @Query("SELECT * FROM anotacoes_campo WHERE id = :id")
+    suspend fun porId(id: Long): AnotacaoCampo?
+
+    /** Tudo o que está no aparelho (para completar o histórico com anotações antigas). */
+    @Query("SELECT * FROM anotacoes_campo WHERE fazendaId = :fazendaId")
+    suspend fun listarDaFazenda(fazendaId: String): List<AnotacaoCampo>
+
+    /** Para a ficha: as anotações deste animal, as mais recentes primeiro. */
+    @Query(
+        "SELECT * FROM anotacoes_campo WHERE fazendaId = :fazendaId AND animalId = :animalId " +
+            "ORDER BY criadoEm DESC, id DESC LIMIT :limite"
+    )
+    fun observarDoAnimal(fazendaId: String, animalId: Long, limite: Int): Flow<List<AnotacaoCampo>>
 
     /** Fila de envio: as que ainda não subiram e não foram recusadas, da mais antiga para a mais nova. */
     @Query(

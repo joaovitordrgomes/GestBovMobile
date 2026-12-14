@@ -120,6 +120,7 @@ import br.com.alura.gestbov.ui.FichaSanitaria
 import br.com.alura.gestbov.ui.FichaScreen
 import br.com.alura.gestbov.ui.CentralCampoScreen
 import br.com.alura.gestbov.ui.ConferenciaCurralScreen
+import br.com.alura.gestbov.ui.MoverVariosScreen
 import br.com.alura.gestbov.ui.AnotacoesCampoScreen
 import br.com.alura.gestbov.ui.AlertasScreen
 import br.com.alura.gestbov.ui.assinatura
@@ -148,13 +149,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, ANOTACOES, HISTORICO, CENTRAL, ALERTAS }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, MOVER, ANOTACOES, HISTORICO, CENTRAL, ALERTAS }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.MOVER, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -178,6 +179,7 @@ private fun Tela.paraAjuda(): TopicoAjuda = when (this) {
     Tela.MANEJO -> TopicoAjuda.MANEJO
     Tela.PESAGEM -> TopicoAjuda.PESAGEM
     Tela.CONFERENCIA -> TopicoAjuda.CONFERENCIA
+    Tela.MOVER -> TopicoAjuda.MOVER
     Tela.ANOTACOES -> TopicoAjuda.ANOTACOES
     Tela.HISTORICO -> TopicoAjuda.HISTORICO
     Tela.CENTRAL -> TopicoAjuda.CENTRAL
@@ -424,6 +426,7 @@ class MainActivity : ComponentActivity() {
                                                     onAbrirManejo = { tela = Tela.MANEJO },
                                                     onAbrirPesagem = { tela = Tela.PESAGEM },
                                                     onAbrirConferencia = { tela = Tela.CONFERENCIA },
+                                                    onAbrirMover = { tela = Tela.MOVER },
                                                     onAbrirAnotacoes = { tela = Tela.ANOTACOES },
                                                     onAbrirHistorico = { tela = Tela.HISTORICO },
                                                     onAbrirCentral = { tela = Tela.CENTRAL },
@@ -607,6 +610,30 @@ class MainActivity : ComponentActivity() {
                                                     animais = animais,
                                                     nomesLotes = nomesLotes,
                                                     bastao = viewModel.bastao,
+                                                    // mesma transferência da edição do animal: só troca o lote
+                                                    onMoverParaLote = { animal, lote, aoTerminar ->
+                                                        viewModel.salvarEdicao(animal.copy(lote = lote), aoTerminar)
+                                                    },
+                                                    fazenda = usuario.fazenda?.nome,
+                                                    usuario = usuario.name?.trim()?.takeIf { it.isNotEmpty() }
+                                                        ?: usuario.email,
+                                                    onVoltar = { tela = Tela.INICIAL }
+                                                )
+                                            }
+
+                                            Tela.MOVER -> {
+                                                BackHandler { tela = Tela.INICIAL }
+                                                // lotes e pastos atualizados antes de escolher o destino
+                                                LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
+                                                MoverVariosScreen(
+                                                    animais = animais,
+                                                    nomesLotes = nomesLotes,
+                                                    nomesPastos = nomesPastos,
+                                                    bastao = viewModel.bastao,
+                                                    online = online,
+                                                    onMover = { lista, destino, aoAndar, aoTerminar ->
+                                                        viewModel.moverVarios(lista, destino, aoAndar, aoTerminar)
+                                                    },
                                                     onVoltar = { tela = Tela.INICIAL }
                                                 )
                                             }
@@ -627,7 +654,15 @@ class MainActivity : ComponentActivity() {
                                                     onExcluirPendente = viewModel::excluirAnotacaoPendente,
                                                     onTentarDeNovo = viewModel::tentarAnotacaoDeNovo,
                                                     onEnviar = { aoTerminar -> viewModel.enviarAnotacoes(aoTerminar) },
-                                                    onVoltar = { tela = Tela.INICIAL }
+                                                    onVoltar = { tela = Tela.INICIAL },
+                                                    eventos = eventos,
+                                                    // atalho opcional: abre a ficha já na folha de aplicação
+                                                    onAplicarTratamento = { animalId ->
+                                                        fichaId = animalId
+                                                        origemFicha = Tela.ANOTACOES
+                                                        fichaAbrirAplicacao = true
+                                                        tela = Tela.FICHA
+                                                    }
                                                 )
                                             }
 
@@ -728,6 +763,9 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     Box(Modifier.fillMaxSize().background(Background))
                                                 } else {
+                                                    val anotacoesDoAnimal by remember(animal.id) {
+                                                        viewModel.anotacoesDoAnimal(animal.id)
+                                                    }.collectAsStateWithLifecycle(initialValue = emptyList())
                                                     FichaScreen(
                                                         animal = animal,
                                                         ficha = ficha.takeIf { it.animalId == animal.id }
@@ -758,7 +796,8 @@ class MainActivity : ComponentActivity() {
                                                         protocolosExistentes = listasCadastro.protocolos,
                                                         onEnviarSemProtocolo = { viewModel.enviarSemProtocolo(animal.id) },
                                                         eventosAnimal = eventos.filter { it.brinco.equals(animal.brinco, ignoreCase = true) }
-                                                            .sortedByDescending { it.dataHora }
+                                                            .sortedByDescending { it.dataHora },
+                                                        anotacoes = anotacoesDoAnimal
                                                     )
                                                 }
                                             }
@@ -829,7 +868,7 @@ class MainActivity : ComponentActivity() {
                                 animaisComErro = qtdComErro,
                                 onExcluirComErro = { confirmarExcluirErros = true },
                                 // cadastro e manejo têm trabalho em andamento na tela: não tira o usuário de lá
-                                onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO || tela == Tela.PESAGEM || tela == Tela.CONFERENCIA || tela == Tela.ANOTACOES) null else {
+                                onCorrigir = if (tela == Tela.CADASTRO || tela == Tela.MANEJO || tela == Tela.PESAGEM || tela == Tela.CONFERENCIA || tela == Tela.MOVER || tela == Tela.ANOTACOES) null else {
                                     {
                                         errosAnimais.keys.firstOrNull()?.let { id ->
                                             if (tela != Tela.FICHA) origemFicha = tela

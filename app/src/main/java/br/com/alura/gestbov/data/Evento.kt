@@ -16,6 +16,9 @@ object TipoEvento {
     const val ENTRADA = "entrada"
     const val SAIDA = "saida"
     const val TRANSFERENCIA = "transferencia"
+
+    /** Anotação de campo (doente, bicheira, cerca caída...). Só nasce no aparelho. */
+    const val ANOTACAO = "anotacao"
 }
 
 /**
@@ -60,7 +63,8 @@ interface EventoDao {
 
     @Query(
         "DELETE FROM eventos WHERE fazendaId = :fazendaId AND remotoId IS NOT NULL " +
-                "AND remotoId NOT LIKE 'cadastro:%' AND dataHora BETWEEN :ini AND :fim"
+                "AND remotoId NOT LIKE 'cadastro:%' AND remotoId NOT LIKE 'anotacao:%' " +
+                "AND dataHora BETWEEN :ini AND :fim"
     )
     suspend fun apagarRemotosDoPeriodo(fazendaId: String, ini: Long, fim: Long)
 
@@ -69,6 +73,10 @@ interface EventoDao {
                 "AND dataHora BETWEEN :ini AND :fim"
     )
     suspend fun locaisDoPeriodo(fazendaId: String, ini: Long, fim: Long): List<Evento>
+
+    /** Anotação apagada pelo peão: o registro dela sai do histórico também. */
+    @Query("DELETE FROM eventos WHERE fazendaId = :fazendaId AND remotoId = :remotoId")
+    suspend fun excluirPorRemotoId(fazendaId: String, remotoId: String)
 
     @Query("DELETE FROM eventos WHERE id IN (:ids)")
     suspend fun excluirPorIds(ids: List<Long>)

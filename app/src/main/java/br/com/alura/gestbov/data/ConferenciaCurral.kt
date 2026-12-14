@@ -1,5 +1,9 @@
 package br.com.alura.gestbov.data
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 /**
  * Conferência no curral: o peão escolhe o lote-alvo e passa o bastão em cada animal.
  * Serve para achar bicho que fugiu de um lote e se misturou com outro.
@@ -104,4 +108,50 @@ fun conferirCurral(animais: List<Animal>, lote: String, codigos: List<String>): 
         leituras = leituras,
         faltam = doLote.filter { it.id !in lidosDoLote }.map { it.brinco }
     )
+}
+
+/**
+ * Mensagem de WhatsApp com a lista "Fora do lote" da conferência, agrupada por onde cada
+ * animal está hoje: quem recebe sabe para qual lote ele volta. Os brincos seguem a ordem
+ * da conferência (do mais recente para o mais antigo). O *negrito* é do próprio WhatsApp.
+ * Sem nenhum animal fora do lote, devolve só o cabeçalho e o andamento.
+ */
+fun ConferenciaCurral.textoWhatsAppForaDoLote(
+    fazenda: String?,
+    usuario: String?,
+    data: Date = Date()
+): String {
+    val dia = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(data)
+    fun plural(n: Int, um: String, varios: String) = "$n ${if (n == 1) um else varios}"
+
+    val fora = foraDoLote
+    val deOutroLote = fora.filter { it.resultado == ResultadoLeitura.OUTRO_LOTE }
+        .groupBy { it.animal?.lote?.trim().orEmpty() }
+    val semLote = fora.filter { it.resultado == ResultadoLeitura.SEM_LOTE }
+    val naoCadastrados = fora.filter { it.resultado == ResultadoLeitura.NAO_CADASTRADO }
+
+    return buildString {
+        append("*GestBov · conferência do lote $lote*")
+        fazenda?.takeIf { it.isNotBlank() }?.let { append("\nFazenda $it") }
+        append("\n$dia")
+        if (fora.isEmpty()) {
+            append("\n\n✅ Nenhum animal fora do lote.")
+        } else {
+            append("\n\n⚠️ ").append(plural(fora.size, "animal fora do lote", "animais fora do lote"))
+            deOutroLote.forEach { (outro, lista) ->
+                append("\n\n*Do lote $outro* (${lista.size}): ")
+                append(lista.joinToString(", ") { it.rotulo })
+            }
+            if (semLote.isNotEmpty()) {
+                append("\n\n*Sem lote* (${semLote.size}): ")
+                append(semLote.joinToString(", ") { it.rotulo })
+            }
+            if (naoCadastrados.isNotEmpty()) {
+                append("\n\n*Não cadastrados* (${naoCadastrados.size}): ")
+                append(naoCadastrados.joinToString(", ") { it.rotulo })
+            }
+        }
+        append("\n\n📋 ${doLote.size} de $totalNoLote do lote lidos")
+        usuario?.takeIf { it.isNotBlank() }?.let { append("\n\nEnviado por $it") }
+    }
 }

@@ -21,8 +21,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.AnotacaoCampo
+import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.EscopoAnotacao
 import br.com.alura.gestbov.data.RegrasAnotacao
 import br.com.alura.gestbov.data.ResultadoEnvioAnotacoes
 import br.com.alura.gestbov.data.TipoAnotacao
+import br.com.alura.gestbov.data.sugereTratamento
+import br.com.alura.gestbov.data.tratadaEm
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
@@ -82,6 +87,10 @@ private data class AvisoAnotacao(val texto: String, val erro: Boolean)
  * 3) O que viu: um toque no tipo, "urgente" se for o caso e um texto curto.
  * 4) Salvar guarda no celular na hora (funciona sem internet). O botão de baixo, "Enviar", sobe
  *    tudo o que ainda não foi; a sincronização também sobe sozinha.
+ * 5) Na lista, anotação de animal doente ou com bicheira ganha o atalho opcional "Aplicar
+ *    tratamento" ([onAplicarTratamento]): abre a ficha do animal já na folha de aplicação.
+ *    Não é etapa do registro: sem medicamento na mão, o peão só anota e segue. Depois de
+ *    tratado (aplicação registrada no histórico, [eventos]), o atalho vira "Tratado em ...".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,7 +105,11 @@ fun AnotacoesCampoScreen(
     onTentarDeNovo: (Long) -> Unit,
     onEnviar: ((ResultadoEnvioAnotacoes?) -> Unit) -> Unit,
     onVoltar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Histórico da fazenda: serve para saber se o animal já foi tratado depois da anotação. */
+    eventos: List<Evento> = emptyList(),
+    /** Abre a aplicação para o animal da anotação (id local). null = sem o atalho. */
+    onAplicarTratamento: ((animalId: Long) -> Unit)? = null
 ) {
     var escopoCodigo by rememberSaveable { mutableStateOf(EscopoAnotacao.ANIMAL.name) }
     var animalId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -440,8 +453,18 @@ fun AnotacoesCampoScreen(
                 item {
                     Text("Anotações recentes", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 }
+                // só animal já enviado à base pode receber aplicação (igual ao botão da ficha)
+                val aplicaveis = animais.filter { it.remotoId != null }.mapTo(HashSet()) { it.id }
                 items(anotacoes, key = { it.id }) { a ->
-                    LinhaAnotacao(a, onExcluirPendente, onTentarDeNovo)
+                    val podeAplicar = onAplicarTratamento != null && a.animalId in aplicaveis
+                    LinhaAnotacao(
+                        a = a,
+                        onExcluirPendente = onExcluirPendente,
+                        onTentarDeNovo = onTentarDeNovo,
+                        mostrarAtalho = podeAplicar && a.sugereTratamento,
+                        tratadaEm = if (a.sugereTratamento) a.tratadaEm(eventos) else null,
+                        onAplicarTratamento = { a.animalId?.let { onAplicarTratamento?.invoke(it) } }
+                    )
                 }
             }
         }
@@ -471,7 +494,10 @@ private fun textoResultadoEnvio(r: ResultadoEnvioAnotacoes?): AvisoAnotacao {
 private fun LinhaAnotacao(
     a: AnotacaoCampo,
     onExcluirPendente: (Long) -> Unit,
-    onTentarDeNovo: (Long) -> Unit
+    onTentarDeNovo: (Long) -> Unit,
+    mostrarAtalho: Boolean,
+    tratadaEm: Long?,
+    onAplicarTratamento: () -> Unit
 ) {
     val forma = RoundedCornerShape(16.dp)
     val fundo = if (a.urgente || a.recusada) DangerBg else Surface
@@ -515,6 +541,21 @@ private fun LinhaAnotacao(
             if (a.recusada) {
                 TextButton(onClick = { onTentarDeNovo(a.id) }) {
                     Text("Tentar de novo", fontWeight = FontWeight.Bold)
+                }
+            }
+            if (tratadaEm != null) {
+                val dia = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(Date(tratadaEm))
+                Text("Tratado em $dia", style = MaterialTheme.typography.bodySmall, color = SuccessText)
+            } else if (mostrarAtalho) {
+                // opcional: o peão pode aplicar agora ou só deixar anotado
+                OutlinedButton(
+                    onClick = onAplicarTratamento,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentText)
+                ) {
+                    Icon(Icons.Outlined.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("  Aplicar tratamento", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Scale
@@ -75,7 +76,8 @@ private enum class FiltroHistorico(val rotulo: String, val tipo: String?) {
     APLICACAO("Aplicação", TipoEvento.APLICACAO),
     ENTRADA("Entrada", TipoEvento.ENTRADA),
     SAIDA("Saída", TipoEvento.SAIDA),
-    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA)
+    TRANSFERENCIA("Transferência", TipoEvento.TRANSFERENCIA),
+    ANOTACAO("Anotação", TipoEvento.ANOTACAO)
 }
 
 
@@ -83,7 +85,7 @@ private enum class FiltroHistorico(val rotulo: String, val tipo: String?) {
 private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
 
 /**
- * Histórico da fazenda: manejos, cadastros, pesagens, saídas e transferências,
+ * Histórico da fazenda: manejos, cadastros, pesagens, saídas, transferências e anotações de campo,
  * do mais recente para o mais antigo, separados por mês e com filtro por tipo.
  */
 @Composable
@@ -220,6 +222,7 @@ private fun visualDe(tipo: String): VisualEvento = when (tipo) {
     TipoEvento.ENTRADA -> VisualEvento(Icons.AutoMirrored.Outlined.Login, SageSurface, AccentText)
     TipoEvento.SAIDA -> VisualEvento(Icons.AutoMirrored.Outlined.Logout, DangerBg, DangerText)
     TipoEvento.TRANSFERENCIA -> VisualEvento(Icons.Outlined.SwapHoriz, WarningBg, WarningText)
+    TipoEvento.ANOTACAO -> VisualEvento(Icons.Outlined.EditNote, SageSurface, AccentText)
     else -> VisualEvento(Icons.Outlined.History, SageSurface, AccentText)
 }
 
@@ -260,7 +263,7 @@ private fun LinhaHistorico(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = listOfNotNull("Brinco ${evento.brinco}", evento.detalhe).joinToString(" · "),
+                text = listOfNotNull(evento.rotuloDoAnimal(), evento.detalhe).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 2,
@@ -291,6 +294,10 @@ private fun LinhaHistorico(
         }
     }
 }
+
+/** "Brinco 1033"; anotação geral (cerca, água, pasto) não tem animal. */
+private fun Evento.rotuloDoAnimal(): String =
+    if (tipo == TipoEvento.ANOTACAO && brinco.isBlank()) "Anotação geral" else "Brinco $brinco"
 
 @Composable
 private fun HistoricoVazio(temRegistros: Boolean) {
@@ -356,6 +363,7 @@ private fun DetalhesEventoScreen(
         TipoEvento.ENTRADA -> "Entrada / cadastro"
         TipoEvento.SAIDA -> "Saída"
         TipoEvento.TRANSFERENCIA -> "Transferência"
+        TipoEvento.ANOTACAO -> "Anotação de campo"
         else -> "Outro registro"
     }
 
@@ -407,7 +415,9 @@ private fun DetalhesEventoScreen(
         ColunaDetalhesEvento("Identificação do animal") {
             LinhaDetalheEvento(
                 "Brinco",
-                evento.brinco.ifBlank { "Não informado" }
+                evento.brinco.ifBlank {
+                    if (evento.tipo == TipoEvento.ANOTACAO) "Anotação geral (sem animal)" else "Não informado"
+                }
             )
         }
 
@@ -442,7 +452,9 @@ private fun DetalhesEventoScreen(
         ColunaDetalhesEvento("Sincronização") {
             LinhaDetalheEvento(
                 "Situação",
-                if (evento.remotoId != null)
+                if (evento.tipo == TipoEvento.ANOTACAO)
+                    "Registro do aparelho. O envio à base é feito na tela Anotações."
+                else if (evento.remotoId != null)
                     "Sincronizado com o servidor"
                 else
                     "Registro salvo no aparelho"

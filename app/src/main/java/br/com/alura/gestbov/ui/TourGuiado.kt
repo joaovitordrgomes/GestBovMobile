@@ -24,6 +24,8 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -337,7 +339,7 @@ private val PASSOS_GUIADOS = listOf(
     PassoGuiado(
         DestinoTour.HISTORICO, "historico.filtros",
         "Filtros do histórico",
-        "Filtre por pesagem, aplicação, entrada, saída ou transferência. Toque num registro para ver os detalhes."
+        "Filtre por pesagem, aplicação, entrada, saída, transferência ou anotação. Toque num registro para ver os detalhes."
     ),
     PassoGuiado(
         DestinoTour.INICIAL, "inicio.alertas",
@@ -638,6 +640,7 @@ private fun Parede(r: Rect) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BalaoTour(
     passo: PassoGuiado,
@@ -683,11 +686,9 @@ private fun BalaoTour(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ultimo) {
                 TextButton(onClick = onPular) { Text("Pular tour", color = TextSecondary) }
             }

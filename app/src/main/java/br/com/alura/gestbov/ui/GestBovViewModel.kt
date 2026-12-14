@@ -9,6 +9,8 @@ import br.com.alura.gestbov.data.ConferidorPesagem
 import br.com.alura.gestbov.data.FilaAplicacoes
 import br.com.alura.gestbov.data.FilaPesagens
 import br.com.alura.gestbov.data.AnotacaoCampo
+import br.com.alura.gestbov.data.chaveNoHistorico
+import br.com.alura.gestbov.data.comoEvento
 import br.com.alura.gestbov.data.EnviadorAnotacao
 import br.com.alura.gestbov.data.EscopoAnotacao
 import br.com.alura.gestbov.data.FilaAnotacoes
@@ -67,6 +69,11 @@ import br.com.alura.gestbov.bastao.BastaoBluetooth
 import br.com.alura.gestbov.campo.ServicoCampo
 import br.com.alura.gestbov.campo.textoServicoCampo
 import br.com.alura.gestbov.data.Animal
+import br.com.alura.gestbov.data.DestinoMover
+import br.com.alura.gestbov.data.FalhaMover
+import br.com.alura.gestbov.data.ResultadoMoverVarios
+import br.com.alura.gestbov.data.comDestino
+import br.com.alura.gestbov.data.jaEstaNoDestino
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.TipoEvento
@@ -510,6 +517,16 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Anotações de campo de um animal (a ficha mostra), sem o corte das "recentes" da fazenda. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun anotacoesDoAnimal(animalId: Long): Flow<List<AnotacaoCampo>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.anotacaoCampoDao().observarDoAnimal(fazendaId, animalId, LIMITE_ANOTACOES_POR_ANIMAL)
+        }
+
     /** Tudo que está só no aparelho esperando a base. */
     val pendentes: StateFlow<Int> =
         combine(pendentesAnimais, pendentesAplicacoes, pendentesPesagens, pendentesAnotacoes) { a, b, c, d -> a + b + c + d }
@@ -795,6 +812,29 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         if (salva != null) {
             revalidarSessao()
             sincronizar()
+        }
+    }
+
+    init {
+        // anotações feitas antes de o histórico passar a guardá-las: entram uma vez só
+        viewModelScope.launch {
+            _sessao.map { it?.fazendaId }.distinctUntilChanged().collect { fazendaId ->
+                if (fazendaId != null) completarHistoricoComAnotacoes(fazendaId)
+            }
+        }
+    }
+
+    private suspend fun completarHistoricoComAnotacoes(fazendaId: String) {
+        val chave = "anotacoes_no_historico_$fazendaId"
+        if (prefsSync.getBoolean(chave, false)) return
+        try {
+            val lista = db.anotacaoCampoDao().listarDaFazenda(fazendaId)
+            if (lista.isNotEmpty()) db.eventoDao().inserirOuSubstituir(lista.map { it.comoEvento() })
+            prefsSync.edit().putBoolean(chave, true).apply()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Histórico: não consegui incluir as anotações antigas: $e")
         }
     }
 
@@ -1495,7 +1535,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         data = a.dataMillis.paraDataApi(),
                         registradoEm = a.dataMillis.paraInstanteApi()
                     ),
-                    a.chave.ifBlank { null }
+                    // mesma chave em todo reenvio. Anotação antiga sem chave ganha uma fixa (do id),
+                    // para um timeout seguido de reenvio não gravar duas vezes
+                    a.chave.ifBlank {
+                        UUID.nameUUIDFromBytes("anotacao-${a.fazendaId}-${a.id}".toByteArray()).toString()
+                    }
                 ).garantirSucesso()
             }
         )
@@ -1537,19 +1581,20 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val agora = System.currentTimeMillis()
-                db.anotacaoCampoDao().inserir(
-                    AnotacaoCampo(
-                        fazendaId = fazendaId,
-                        animalId = animal?.id,
-                        brinco = animal?.brinco,
-                        tipo = tipo.codigo,
-                        urgente = urgente,
-                        observacao = observacao.trim(),
-                        dataMillis = agora,
-                        criadoEm = agora,
-                        chave = UUID.randomUUID().toString()
-                    )
+                val anotacao = AnotacaoCampo(
+                    fazendaId = fazendaId,
+                    animalId = animal?.id,
+                    brinco = animal?.brinco,
+                    tipo = tipo.codigo,
+                    urgente = urgente,
+                    observacao = observacao.trim(),
+                    dataMillis = agora,
+                    criadoEm = agora,
+                    chave = UUID.randomUUID().toString()
                 )
+                db.anotacaoCampoDao().inserir(anotacao)
+                // também vai para o histórico (linha do tempo da fazenda e do animal)
+                registrarEventos(listOf(anotacao.comoEvento()))
                 onResultado(null)
             } catch (e: CancellationException) {
                 throw e
@@ -1563,7 +1608,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     fun excluirAnotacaoPendente(id: Long) {
         viewModelScope.launch {
             try {
-                db.anotacaoCampoDao().excluirPendente(id)
+                val dao = db.anotacaoCampoDao()
+                val anotacao = dao.porId(id)
+                // só tira do histórico se a anotação saiu mesmo (a já enviada não pode ser apagada)
+                if (dao.excluirPendente(id) > 0 && anotacao != null) {
+                    db.eventoDao().excluirPorRemotoId(anotacao.fazendaId, anotacao.chaveNoHistorico())
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1606,91 +1656,144 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Devolve null se salvou, ou a mensagem de erro. */
     fun salvarEdicao(animal: Animal, onResultado: (String?) -> Unit) {
+        viewModelScope.launch { onResultado(gravarEdicao(animal, sincronizarDepois = true)) }
+    }
+
+    /**
+     * O que o [salvarEdicao] faz, em forma de suspend: devolve null se salvou, ou a mensagem de
+     * erro. [sincronizarDepois] = false no "mover vários" (sincroniza uma vez só no fim).
+     */
+    private suspend fun gravarEdicao(animal: Animal, sincronizarDepois: Boolean): String? {
+        val dao = db.animalDao()
+        val remotoId = animal.remotoId
+
+        // brinco e RFID não podem repetir (nem ficar sem RFID) — vale offline e online
+        val rfidEditado = animal.rfid?.trim().orEmpty()
+        if (rfidEditado.isEmpty()) {
+            return "Informe o RFID do animal."
+        }
+        val outros = dao.listar(animal.fazendaId).filter { it.id != animal.id }
+        outros.firstOrNull { it.brinco.trim().equals(animal.brinco.trim(), ignoreCase = true) }?.let {
+            return "Já existe um animal com o brinco ${animal.brinco}."
+        }
+        outros.firstOrNull { it.rfid?.trim() == rfidEditado }?.let {
+            return "O RFID $rfidEditado já é do brinco ${it.brinco}."
+        }
+
+        // animal só no aparelho (offline): mantém o comportamento de sempre
+        if (remotoId == null) {
+            try {
+                val antes = dao.porId(animal.id)
+                dao.atualizar(animal)
+                registrarEventos(eventosDaEdicao(antes, animal))
+                // corrigido: limpa o motivo antigo e tenta enviar de novo
+                _errosAnimais.update { it - animal.id }
+                if (sincronizarDepois && _online.value) sincronizar()
+                return null
+            } catch (e: SQLiteConstraintException) {
+                return "Já existe um animal com o brinco ${animal.brinco}."
+            }
+        }
+
+        val original = dao.porId(animal.id)
+        try {
+            val loteId = resolverLote(animal.lote)
+            val pastoId = resolverPasto(animal.pasto)
+            val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
+            val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
+
+            // sem garantirSucesso um 409/422 passava como sucesso: o celular mudava, a base
+            // não, e a próxima sincronização desfazia a edição sem avisar
+            api.atualizarAnimal(
+                remotoId,
+                animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId)
+            ).garantirSucesso()
+
+            // peso atual na base anda por pesagem (mesmo caminho do site)
+            val pesoNovo = animal.pesoAtual
+            if (pesoNovo != null && pesoNovo != original?.pesoAtual) {
+                api.registrarPesagem(
+                    remotoId,
+                    CriarPesagemRequest(
+                        data = System.currentTimeMillis().paraDataApi(),
+                        peso = pesoNovo
+                    )
+                ).garantirSucesso()
+            }
+
+            dao.atualizar(animal)
+            registrarEventos(eventosDaEdicao(original, animal))
+            return null
+        } catch (e: SQLiteConstraintException) {
+            return "Já existe um animal com o brinco ${animal.brinco}."
+        } catch (e: RecusaLocal) {
+            return "A alteração não foi salva: ${e.message}"
+        } catch (e: HttpException) {
+            Log.w(TAG, "PATCH /animais recusou (HTTP ${e.code()}): ${e.mensagemDaApi()}")
+            return (
+                "A base recusou a alteração: " +
+                        (e.mensagemDaApi() ?: "erro ${e.code()}. Confira os dados (brinco ou RFID repetido?).")
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Animal já enviado: a base é a fonte de verdade e a sincronização sobrescreve o
+            // celular com o que está lá. Salvar só aqui fazia a edição sumir sem aviso.
+            return (
+                "Sem conexão com a base: a alteração NÃO foi salva. " +
+                        "Este animal já está na base; edite de novo quando houver internet."
+            )
+        }
+    }
+
+    /**
+     * "Mover vários": leva todos os [animais] para o [destino] (lote e/ou pasto), um por um,
+     * pelo mesmo caminho da edição do animal (base + histórico de transferência).
+     * [aoAndar] recebe quantos já foram tentados, para a barra de progresso.
+     * Se a internet cair no meio, para de tentar (cada tentativa esperaria o tempo limite) e
+     * os que sobraram voltam como falha com o mesmo motivo: dá para tentar de novo depois.
+     */
+    fun moverVarios(
+        animais: List<Animal>,
+        destino: DestinoMover,
+        aoAndar: (feitos: Int, total: Int) -> Unit,
+        onResultado: (ResultadoMoverVarios) -> Unit
+    ) {
         viewModelScope.launch {
             val dao = db.animalDao()
-            val remotoId = animal.remotoId
-
-            // brinco e RFID não podem repetir (nem ficar sem RFID) — vale offline e online
-            val rfidEditado = animal.rfid?.trim().orEmpty()
-            if (rfidEditado.isEmpty()) {
-                onResultado("Informe o RFID do animal.")
-                return@launch
-            }
-            val outros = dao.listar(animal.fazendaId).filter { it.id != animal.id }
-            outros.firstOrNull { it.brinco.trim().equals(animal.brinco.trim(), ignoreCase = true) }?.let {
-                onResultado("Já existe um animal com o brinco ${animal.brinco}.")
-                return@launch
-            }
-            outros.firstOrNull { it.rfid?.trim() == rfidEditado }?.let {
-                onResultado("O RFID $rfidEditado já é do brinco ${it.brinco}.")
-                return@launch
-            }
-
-            // animal só no aparelho (offline): mantém o comportamento de sempre
-            if (remotoId == null) {
-                try {
-                    val antes = dao.porId(animal.id)
-                    dao.atualizar(animal)
-                    registrarEventos(eventosDaEdicao(antes, animal))
-                    // corrigido: limpa o motivo antigo e tenta enviar de novo
-                    _errosAnimais.update { it - animal.id }
-                    onResultado(null)
-                    if (_online.value) sincronizar()
-                } catch (e: SQLiteConstraintException) {
-                    onResultado("Já existe um animal com o brinco ${animal.brinco}.")
+            val movidos = mutableListOf<Animal>()
+            val jaEstavam = mutableListOf<Animal>()
+            val falhas = mutableListOf<FalhaMover>()
+            var semConexao: String? = null
+            var algumSoNoAparelho = false
+            animais.forEachIndexed { i, lido ->
+                // cadastro atual (a sincronização pode ter mudado o animal desde a leitura)
+                val atual = dao.porId(lido.id)
+                when {
+                    atual == null -> falhas += FalhaMover(lido, "O animal não está mais no aparelho.")
+                    semConexao != null -> falhas += FalhaMover(atual, semConexao!!)
+                    atual.jaEstaNoDestino(destino) -> jaEstavam += atual
+                    else -> {
+                        val novo = atual.comDestino(destino)
+                        val erro = gravarEdicao(novo, sincronizarDepois = false)
+                        when {
+                            erro == null -> {
+                                movidos += novo
+                                if (novo.remotoId == null) algumSoNoAparelho = true
+                            }
+                            else -> {
+                                falhas += FalhaMover(atual, erro)
+                                if (erro.startsWith("Sem conexão")) {
+                                    semConexao = "Sem conexão com a base: não foi movido. Tente de novo quando houver internet."
+                                }
+                            }
+                        }
+                    }
                 }
-                return@launch
+                aoAndar(i + 1, animais.size)
             }
-
-            val original = dao.porId(animal.id)
-            try {
-                val loteId = resolverLote(animal.lote)
-                val pastoId = resolverPasto(animal.pasto)
-                val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
-                val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
-
-                // sem garantirSucesso um 409/422 passava como sucesso: o celular mudava, a base
-                // não, e a próxima sincronização desfazia a edição sem avisar
-                api.atualizarAnimal(
-                    remotoId,
-                    animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId)
-                ).garantirSucesso()
-
-                // peso atual na base anda por pesagem (mesmo caminho do site)
-                val pesoNovo = animal.pesoAtual
-                if (pesoNovo != null && pesoNovo != original?.pesoAtual) {
-                    api.registrarPesagem(
-                        remotoId,
-                        CriarPesagemRequest(
-                            data = System.currentTimeMillis().paraDataApi(),
-                            peso = pesoNovo
-                        )
-                    ).garantirSucesso()
-                }
-
-                dao.atualizar(animal)
-                registrarEventos(eventosDaEdicao(original, animal))
-                onResultado(null)
-            } catch (e: SQLiteConstraintException) {
-                onResultado("Já existe um animal com o brinco ${animal.brinco}.")
-            } catch (e: RecusaLocal) {
-                onResultado("A alteração não foi salva: ${e.message}")
-            } catch (e: HttpException) {
-                Log.w(TAG, "PATCH /animais recusou (HTTP ${e.code()}): ${e.mensagemDaApi()}")
-                onResultado(
-                    "A base recusou a alteração: " +
-                            (e.mensagemDaApi() ?: "erro ${e.code()}. Confira os dados (brinco ou RFID repetido?).")
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Animal já enviado: a base é a fonte de verdade e a sincronização sobrescreve o
-                // celular com o que está lá. Salvar só aqui fazia a edição sumir sem aviso.
-                onResultado(
-                    "Sem conexão com a base: a alteração NÃO foi salva. " +
-                            "Este animal já está na base; edite de novo quando houver internet."
-                )
-            }
+            if (algumSoNoAparelho && _online.value) sincronizar()
+            onResultado(ResultadoMoverVarios(movidos, jaEstavam, falhas))
         }
     }
 
@@ -2687,6 +2790,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "GestBovViewModel"
         private const val LIMITE_ANOTACOES_NA_TELA = 40
+        private const val LIMITE_ANOTACOES_POR_ANIMAL = 30
         private const val DIAS_GUARDAR_ANOTACOES_ENVIADAS = 14
 
         /** Só os testes trocam, para não mexer nas preferências reais do aparelho. */

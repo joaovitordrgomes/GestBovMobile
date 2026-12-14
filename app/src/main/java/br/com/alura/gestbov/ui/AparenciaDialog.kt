@@ -164,11 +164,9 @@ fun AparenciaDialog(
             }
         },
         confirmButton = {
-            Row(
+            LinhaQuebravel(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                horizontalArrangement = Arrangement.SpaceBetween) {
                 if (onSair != null) {
                     TextButton(
                         onClick = onSair,

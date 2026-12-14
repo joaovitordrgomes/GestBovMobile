@@ -981,7 +981,7 @@ fun CadastroAnimaisScreen(
                                     color = TextPrimary
                                 )
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ChipOpcao(
                                         "Macho",
                                         sexo == Sexo.MACHO,
@@ -1046,7 +1046,7 @@ fun CadastroAnimaisScreen(
                                     color = TextPrimary
                                 )
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ChipOpcao(
                                         "Data",
                                         !modoIdade,
@@ -1131,16 +1131,17 @@ fun CadastroAnimaisScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimary
                                 )
-                                Row(
+                                // letra grande: uma opção por linha (lado a lado o texto era cortado)
+                                LinhaOuColuna(
                                     modifier = Modifier.focusRequester(focoOrigem).focusable(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    espaco = 8.dp
                                 ) {
                                     ORIGENS.forEach { (valor, rotuloOrigem) ->
                                         ChipOpcao(
                                             texto = rotuloOrigem,
                                             selecionado = origem == valor,
                                             onClick = { origem = valor },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.parte()
                                         )
                                     }
                                 }
@@ -1511,15 +1512,13 @@ private fun BarraAcoesCadastro(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            // letra grande: os dois botões um embaixo do outro, cada um com a largura toda
+            LinhaOuColuna(espaco = 10.dp) {
                 OutlinedButton(
                     onClick = onCancelar,
                     enabled = !salvando,
                     modifier = Modifier
-                        .weight(1f)
+                        .parte()
                         .heightIn(min = 56.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, Border)
@@ -1531,7 +1530,7 @@ private fun BarraAcoesCadastro(
                     onClick = onCadastrar,
                     enabled = podeSalvar,
                     modifier = Modifier
-                        .weight(1f)
+                        .parte()
                         .heightIn(min = 56.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = DarkGreen)

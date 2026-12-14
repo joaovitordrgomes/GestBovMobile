@@ -29,6 +29,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import br.com.alura.gestbov.ui.LinhaOuColuna
+import br.com.alura.gestbov.ui.theme.letraGrande
+import br.com.alura.gestbov.ui.theme.spLimitado
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AppRegistration
 import androidx.compose.material.icons.outlined.CloudDone
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -60,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -118,6 +124,7 @@ fun TelaInicialScreen(
     onAbrirPesagem: () -> Unit,
     onAbrirHistorico: () -> Unit,
     onAbrirConferencia: () -> Unit = {},
+    onAbrirMover: () -> Unit = {},
     onAbrirAnotacoes: () -> Unit = {},
     onAbrirCentral: () -> Unit = {},
     onAbrirAlertas: () -> Unit = {},
@@ -177,6 +184,7 @@ fun TelaInicialScreen(
             onAbrirPesagem = onAbrirPesagem,
             onAbrirHistorico = onAbrirHistorico,
             onAbrirConferencia = onAbrirConferencia,
+            onAbrirMover = onAbrirMover,
             onAbrirAnotacoes = onAbrirAnotacoes,
             onAbrirCentral = onAbrirCentral,
             pendentes = pendentes,
@@ -312,6 +320,7 @@ fun Conteudo(
     onAbrirPesagem: () -> Unit = {},
     onAbrirHistorico: () -> Unit = {},
     onAbrirConferencia: () -> Unit = {},
+    onAbrirMover: () -> Unit = {},
     onAbrirAnotacoes: () -> Unit = {},
     onAbrirCentral: () -> Unit = {},
     pendentes: Int = 0,
@@ -414,6 +423,7 @@ fun Conteudo(
                 onAbrirAnimais = onAbrirAnimais,
                 onAbrirHistorico = onAbrirHistorico,
                 onAbrirConferencia = onAbrirConferencia,
+                onAbrirMover = onAbrirMover,
                 onAbrirAnotacoes = onAbrirAnotacoes
             )
         }
@@ -549,14 +559,13 @@ private fun GradeAtalhos(
     onAbrirAnimais: () -> Unit,
     onAbrirHistorico: () -> Unit,
     onAbrirConferencia: () -> Unit,
+    onAbrirMover: () -> Unit,
     onAbrirAnotacoes: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // as duas tarefas de curral em cima
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
+        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
             CardAtalho(
                 titulo = "Manejo sanitário",
                 descricao = "Vacinas, vermífugos e tratamentos",
@@ -567,7 +576,7 @@ private fun GradeAtalhos(
                 corDescricao = LightGreen,
                 fundoIcone = Color.White.copy(alpha = 0.16f),
                 onClick = onAbrirManejo,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.manejo")
+                modifier = Modifier.parte().alvoTour("inicio.card.manejo")
             )
             CardAtalho(
                 titulo = "Pesagem",
@@ -579,13 +588,11 @@ private fun GradeAtalhos(
                 corDescricao = LightGreen,
                 fundoIcone = DarkGreen,
                 onClick = onAbrirPesagem,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.pesagem")
+                modifier = Modifier.parte().alvoTour("inicio.card.pesagem")
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
+        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
             CardAtalho(
                 titulo = "Animais",
                 descricao = "Ver a lista e cadastrar",
@@ -596,26 +603,26 @@ private fun GradeAtalhos(
                 fundoIcone = DarkGreen,
                 borda = Border,
                 onClick = onAbrirAnimais,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.animais")
+                modifier = Modifier.parte().alvoTour("inicio.card.animais")
             )
+
             CardAtalho(
-                titulo = "Histórico",
-                descricao = "Manejos e pesagens por mês",
-                icone = Icons.Outlined.History,
+                titulo = "Mover animais",
+                descricao = "Passe o bastão e troque o lote ou pasto de vários de uma vez",
+                icone = Icons.Outlined.SwapHoriz,
                 fundo = Surface,
                 borda = Border,
                 corTitulo = TextPrimary,
                 corDescricao = TextSecondary,
                 fundoIcone = SageSurface,
                 corIcone = AccentText,
-                onClick = onAbrirHistorico,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.historico")
+                onClick = onAbrirMover,
+                modifier = Modifier.parte().alvoTour("inicio.card.mover")
             )
+
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
+        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
             CardAtalho(
                 titulo = "Anotações de campo",
                 descricao = "Animal doente, bicheira e outras observações",
@@ -626,7 +633,7 @@ private fun GradeAtalhos(
                 corDescricao = LightGreen,
                 fundoIcone = SageSurface,
                 corIcone = AccentText,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.anotacoes"),
+                modifier = Modifier.parte().alvoTour("inicio.card.anotacoes"),
                 onClick = onAbrirAnotacoes
             )
             CardAtalho(
@@ -640,9 +647,17 @@ private fun GradeAtalhos(
                 corDescricao = LightGreen,
                 fundoIcone = SageSurface,
                 corIcone = AccentText,
-                modifier = Modifier.weight(1f).fillMaxHeight().alvoTour("inicio.card.conferencia"),
+                modifier = Modifier.parte().alvoTour("inicio.card.conferencia"),
             )
         }
+
+        CardAtalhoLargo(
+            titulo = "Histórico",
+            descricao = "Manejos e pesagens por mês",
+            icone = Icons.Outlined.History,
+            onClick = onAbrirHistorico
+        )
+
     }
 }
 
@@ -684,6 +699,8 @@ private fun CardAtalhoLargo(
                 Text(
                     descricao,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = spLimitado(13f, maximo = 1.25f),
+                    lineHeight = spLimitado(17f, maximo = 1.25f),
                     color = TextSecondary
                 )
             }
@@ -708,40 +725,52 @@ private fun CardAtalho(
     borda: Color? = null
 ) {
     val forma = RoundedCornerShape(24.dp)
+    // O ícone virou marca d'água: grande, esverdeado e meio transparente no canto de baixo,
+    // atrás do texto. Não ocupa mais espaço no layout, então o texto sobe para o topo e o
+    // cartão fica mais baixo. Verde claro nos cartões escuros, verde da marca nos claros.
+    val grande = letraGrande()
+    val cartaoEscuro = fundo.luminance() < 0.4f
+    val corMarca = if (cartaoEscuro) LightGreen.copy(alpha = 0.22f) else PrimaryGreen.copy(alpha = 0.14f)
     Card(
         onClick = onClick,
         modifier = modifier
-            .heightIn(min = 140.dp)
+            .heightIn(min = 104.dp)
             .then(if (borda != null) Modifier.border(1.dp, borda, forma) else Modifier),
-        shape = forma,
+        shape = forma, // o Card recorta: a marca d'água pode passar da borda
         colors = CardDefaults.cardColors(containerColor = fundo)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(
-                modifier = Modifier.size(44.dp).background(fundoIcone, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
+        Box(modifier = Modifier.fillMaxSize()) {
+            Icon(
+                imageVector = icone,
+                contentDescription = null,
+                tint = corMarca,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 14.dp, y = 14.dp)
+                    .size(84.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(if (grande) 12.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = icone,
-                    contentDescription = null,
-                    tint = corIcone,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // com letra grande o título e a descrição crescem só até 1,25:
+                // "Conferência" cabe na meia largura sem quebrar no meio da palavra
                 Text(
                     text = titulo,
                     style = MaterialTheme.typography.titleMedium,
+                    fontSize = spLimitado(16f, maximo = 1.25f),
+                    lineHeight = spLimitado(20f, maximo = 1.25f),
                     color = corTitulo,
-                    maxLines = 2,
+                    maxLines = if (grande) 3 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = descricao,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = spLimitado(13f, maximo = 1.25f),
+                    lineHeight = spLimitado(17f, maximo = 1.25f),
                     color = corDescricao,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis

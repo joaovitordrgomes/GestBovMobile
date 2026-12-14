@@ -1,7 +1,7 @@
 # Anotações de campo: contrato da API para o site
 
-O app GestBov já envia as anotações. **A rota abaixo ainda precisa ser criada no backend.**
-Enquanto ela responder 404/405/501, o app NÃO descarta nada: as anotações ficam no celular e
+O app GestBov envia as anotações para a rota abaixo, que já está no ar.
+Se ela responder 404/405/501 (rota fora do ar), o app NÃO descarta nada: as anotações ficam no celular e
 são reenviadas depois.
 
 ## Dois jeitos de anotação
@@ -29,7 +29,7 @@ Exemplo, anotação sobre um animal:
   "animal_id": "c3f1…",
   "brinco": "1033",
   "data": "2026-12-11",
-  "registrado_em": "2026-12-11T14:32:05Z"
+  "registrado_em": "2026-12-11T14:32:05-03:00"
 }
 ```
 
@@ -41,7 +41,7 @@ Exemplo, anotação geral:
   "urgente": false,
   "observacao": "Cerca do pasto 3 caída perto da porteira",
   "data": "2026-12-11",
-  "registrado_em": "2026-12-11T11:05:40Z"
+  "registrado_em": "2026-12-11T11:05:40-03:00"
 }
 ```
 
@@ -53,7 +53,7 @@ Exemplo, anotação geral:
 | `animal_id` | não | id do animal na base |
 | `brinco` | não | brinco na hora da anotação. Sempre vem nas anotações sobre animal |
 | `data` | sim | dia em que o peão viu (yyyy-MM-dd) |
-| `registrado_em` | sim | momento exato, ISO-8601 com fuso. O app manda em UTC (`...Z`); `-03:00` também serve |
+| `registrado_em` | sim | momento exato, ISO-8601 sempre com o fuso do aparelho (ex.: `2026-12-11T08:30:00-03:00`). O dia daqui é o mesmo de `data` |
 
 ## Respostas e o que o app faz
 
