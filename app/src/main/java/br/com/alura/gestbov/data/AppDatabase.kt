@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         Animal::class, Lote::class, Evento::class, Fornecedor::class,
         AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class,
-        AnotacaoCampo::class
+        AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class
     ],
-    version = 15,
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +25,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pesagemPendenteDao(): PesagemPendenteDao
     abstract fun sessaoPesagemDao(): SessaoPesagemDao
     abstract fun anotacaoCampoDao(): AnotacaoCampoDao
+    abstract fun transferenciaPendenteDao(): TransferenciaPendenteDao
+    abstract fun edicaoPendenteDao(): EdicaoPendenteDao
 
     companion object {
         @Volatile
@@ -269,12 +271,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v15 -> v16: fila de transferências de lote/pasto feitas sem internet (mover vários). */
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `transferencias_pendentes` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`fazendaId` TEXT NOT NULL, `animalId` INTEGER NOT NULL, " +
+                            "`brinco` TEXT NOT NULL, `lote` TEXT, `pasto` TEXT, " +
+                            "`criadoEm` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transferencias_pendentes_fazendaId` " +
+                            "ON `transferencias_pendentes` (`fazendaId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_transferencias_pendentes_animalId` " +
+                            "ON `transferencias_pendentes` (`animalId`)"
+                )
+            }
+        }
+
+        /** v16 -> v17: fila de edições feitas pela ficha sem internet. */
+        internal val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `edicoes_pendentes` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`fazendaId` TEXT NOT NULL, `animalId` INTEGER NOT NULL, " +
+                            "`brinco` TEXT NOT NULL, `criadoEm` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_edicoes_pendentes_fazendaId` " +
+                            "ON `edicoes_pendentes` (`fazendaId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_edicoes_pendentes_animalId` " +
+                            "ON `edicoes_pendentes` (`animalId`)"
+                )
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
                 MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
+                MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+                MIGRATION_15_16, MIGRATION_16_17
             )
         }
 

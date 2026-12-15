@@ -53,6 +53,7 @@ import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /** Folha inferior para ver/editar um animal já cadastrado. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -289,6 +290,7 @@ fun EditarAnimalSheet(
         sheetState = sheetState,
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         // LazyColumn (e não Column com scroll): só os campos visíveis são montados.
         // Antes os ~25 campos eram todos criados antes da folha aparecer, e por isso abrir a
         // edição a partir da ficha demorava.
@@ -703,5 +705,6 @@ fun EditarAnimalSheet(
                 }
             }
         }
+            }
     }
 }

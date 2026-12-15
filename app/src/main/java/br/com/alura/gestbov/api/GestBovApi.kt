@@ -20,6 +20,13 @@ interface GestBovApi {
     @GET("users/me")
     suspend fun me(): UsuarioDto
 
+    /**
+     * Renova o login: devolve um token novo, de novo com 30 dias. Assim o usuário só sai da
+     * conta se ficar 30 dias sem abrir o app. Formato lido com folga em [tokenDaRenovacao].
+     */
+    @POST("auth/renovar")
+    suspend fun renovarToken(): Response<JsonElement>
+
     // ------------------------------------------------------------------ rebanho
     // A base devolve só os animais da fazenda dona do token.
 

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
@@ -50,7 +51,9 @@ fun AparenciaDialog(
     onFechar: () -> Unit,
     /** Abre o seletor de arquivo para trazer de volta um backup de pendentes. null = sem o botão. */
     onRestaurarBackup: (() -> Unit)? = null,
-    onSair: (() -> Unit)? = null
+    onSair: (() -> Unit)? = null,
+    /** Até quando vale o login (30 dias, renovado a cada uso). null = não mostra. */
+    loginValidoAte: Long? = null
 ) {
     // O tamanho da letra só vale ao fechar: mudar a escala com a janela aberta refaz o
     // app inteiro por baixo e o diálogo "pisca". Aqui só o texto de exemplo muda.
@@ -121,6 +124,42 @@ fun AparenciaDialog(
                     onMudar = Aparencia::definirFalarPesagem
                 )
 
+                LinhaSwitch(
+                    titulo = "Botão de ajuda (?)",
+                    descricao = "O botão \"?\" que flutua nas telas. Para tirar, arraste ele até a lixeira " +
+                            "que aparece embaixo; aqui ele volta.",
+                    marcado = Aparencia.botaoAjuda,
+                    onMudar = Aparencia::definirBotaoAjuda
+                )
+                val contexto = LocalContext.current
+                // avisos do Android (bastão/balança conectados): bloqueados = oferece ativar
+                if (!PermissaoNotificacoes.ativas(contexto)) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        Text("Avisos do app desligados", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(
+                            "O Android está escondendo o aviso de bastão e balança conectados.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        TextButton(
+                            onClick = { PermissaoNotificacoes.abrirConfiguracoes(contexto) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("Ativar avisos", color = AccentText) }
+                    }
+                }
+                LinhaSwitch(
+                    titulo = "Enviar com o app fechado",
+                    descricao = "Quando a internet voltar, o que ficou no celular (pesagens, aplicações, " +
+                            "anotações, trocas de lote e cadastros) sobe sozinho, mesmo com o app fechado. " +
+                            "Precisa ter entrado com \"Manter conectado\".",
+                    marcado = Aparencia.envioSegundoPlano,
+                    onMudar = { ligado ->
+                        Aparencia.definirEnvioSegundoPlano(ligado)
+                        // desligou: cancela o que estava agendado (ligar agenda ao sair do app)
+                        if (!ligado) EnvioSegundoPlano.cancelar(contexto)
+                    }
+                )
+
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 8.dp),
                     color = Border
@@ -138,6 +177,17 @@ fun AparenciaDialog(
                 )
                 Aparencia.OPCOES_SEGUNDOS_DESFAZER.forEach { s ->
                     OpcaoSegundos(s, Aparencia.segundosDesfazer) { Aparencia.definirSegundosDesfazer(it) }
+                }
+
+                if (loginValidoAte != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+                    Text("Conta", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = "Conectado até " + java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.forLanguageTag("pt-BR"))
+                            .format(java.util.Date(loginValidoAte)) + ". Cada vez que você usa o app, conta mais 30 dias.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
 
                 if (onRestaurarBackup != null) {

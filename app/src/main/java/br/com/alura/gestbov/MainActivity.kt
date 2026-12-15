@@ -190,9 +190,30 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: GestBovViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        br.com.alura.gestbov.ui.EstadoApp.emPrimeiroPlano = true
+        // voltou para o app: renova o login de 30 dias (no máximo a cada 6 h)
+        viewModel.renovarLoginSeNecessario()
+    }
+
+    /**
+     * Saiu do app (fechou, trocou de app ou bloqueou a tela) com algo ainda no celular: agenda
+     * o envio em segundo plano, que roda quando houver internet (Configurações > Enviar com o
+     * app fechado).
+     */
+    override fun onStop() {
+        super.onStop()
+        br.com.alura.gestbov.ui.EstadoApp.emPrimeiroPlano = false
+        if (br.com.alura.gestbov.ui.theme.Aparencia.envioSegundoPlano && viewModel.pendentes.value > 0) {
+            br.com.alura.gestbov.ui.EnvioSegundoPlano.agendar(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         br.com.alura.gestbov.ui.theme.Aparencia.iniciar(this)
+        br.com.alura.gestbov.ui.UltimosUsados.iniciar(this)
         enableEdgeToEdge()
         setContent {
             GestBovTheme {
@@ -306,6 +327,8 @@ class MainActivity : ComponentActivity() {
                 val pendentesAnimais by viewModel.pendentesAnimais.collectAsStateWithLifecycle()
                 val pendentesAplicacoes by viewModel.pendentesAplicacoes.collectAsStateWithLifecycle()
                 val pendentesPesagens by viewModel.pendentesPesagens.collectAsStateWithLifecycle()
+                val pendentesTransferencias by viewModel.pendentesTransferencias.collectAsStateWithLifecycle()
+                val pendentesEdicoes by viewModel.pendentesEdicoes.collectAsStateWithLifecycle()
                 val enviando by viewModel.enviando.collectAsStateWithLifecycle()
                 val erroEnvio by viewModel.erroEnvio.collectAsStateWithLifecycle()
                 // selo do sino: alertas que pedem ação (a tela Alertas monta a mesma lista)
@@ -358,7 +381,7 @@ class MainActivity : ComponentActivity() {
                 // O usuário pode fechar o aviso. Ele só volta se algo mudar (conexão, contagem
                 // ou o motivo do erro); um erro que não some não fica na tela para sempre.
                 var faixaFechada by rememberSaveable { mutableStateOf<String?>(null) }
-                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$pendentesPesagens|$erroEnvio"
+                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$pendentesPesagens|$pendentesTransferencias|$pendentesEdicoes|$erroEnvio"
                 val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
                         (!online || pendentes > 0) && !tecladoAberto && faixaFechada != chaveFaixa && !tourAberto
 
@@ -417,6 +440,8 @@ class MainActivity : ComponentActivity() {
                                             Tela.INICIAL -> {
                                                 // voltar aqui fecha o app: com coisa só no celular, avisa antes
                                                 BackHandler(enabled = pendentes > 0) { confirmarFecharApp = true }
+                                                // avisos (bastão/balança) bloqueados no Android: pergunta uma vez
+                                                if (!tourAberto) br.com.alura.gestbov.ui.PedirNotificacoes()
                                                 TelaInicialScreen(
                                                     nomeUsuario = (usuario.name?.trim()?.takeIf { it.isNotEmpty() }
                                                         ?: usuario.email.substringBefore('@'))
@@ -465,6 +490,7 @@ class MainActivity : ComponentActivity() {
                                                 if (aparenciaAberta) {
                                                     AparenciaDialog(
                                                         onFechar = { aparenciaAberta = false },
+                                                        loginValidoAte = sessao?.let { br.com.alura.gestbov.data.validadeDoLogin(it) },
                                                         onRestaurarBackup = {
                                                             aparenciaAberta = false
                                                             escolherBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
@@ -610,9 +636,13 @@ class MainActivity : ComponentActivity() {
                                                     animais = animais,
                                                     nomesLotes = nomesLotes,
                                                     bastao = viewModel.bastao,
-                                                    // mesma transferência da edição do animal: só troca o lote
+                                                    // mesma transferência do "Mover animais": funciona sem internet (fila)
                                                     onMoverParaLote = { animal, lote, aoTerminar ->
-                                                        viewModel.salvarEdicao(animal.copy(lote = lote), aoTerminar)
+                                                        viewModel.moverVarios(
+                                                            listOf(animal),
+                                                            br.com.alura.gestbov.data.DestinoMover(lote = lote, pasto = null),
+                                                            { _, _ -> }
+                                                        ) { r -> aoTerminar(r.falhas.firstOrNull()?.motivo) }
                                                     },
                                                     fazenda = usuario.fazenda?.nome,
                                                     usuario = usuario.name?.trim()?.takeIf { it.isNotEmpty() }
@@ -633,6 +663,9 @@ class MainActivity : ComponentActivity() {
                                                     online = online,
                                                     onMover = { lista, destino, aoAndar, aoTerminar ->
                                                         viewModel.moverVarios(lista, destino, aoAndar, aoTerminar)
+                                                    },
+                                                    onDesfazer = { anteriores, aoAndar, aoTerminar ->
+                                                        viewModel.desfazerTransferencia(anteriores, aoAndar, aoTerminar)
                                                     },
                                                     onVoltar = { tela = Tela.INICIAL }
                                                 )
@@ -832,11 +865,16 @@ class MainActivity : ComponentActivity() {
                                         } } } // when, CompositionLocalProvider, AnimatedContent
                             }
                             // Botão "?" em todas as telas (só depois do login, fora do teclado)
-                            if (usuario != null && pronto && splashMinimoConcluido) {
+                            // (dá para tirar arrastando até a lixeira; Configurações traz de volta. No tour ele
+                            // sempre aparece, porque um passo do tour aponta para ele)
+                            if (usuario != null && pronto && splashMinimoConcluido &&
+                                (br.com.alura.gestbov.ui.theme.Aparencia.botaoAjuda || tourAberto)
+                            ) {
                                 BotaoAjuda(
                                     topico = tela.paraAjuda(),
                                     visivel = !tecladoAberto,
-                                    onRever = { tourAberto = true }
+                                    onRever = { tourAberto = true },
+                                    podeRemover = !tourAberto
                                 )
                             }
                             // Tour guiado de primeiro uso (uma vez por usuário; dá para rever pelo "?").
@@ -861,6 +899,8 @@ class MainActivity : ComponentActivity() {
                                 pendentesAnimais = pendentesAnimais,
                                 pendentesAplicacoes = pendentesAplicacoes,
                                 pendentesPesagens = pendentesPesagens,
+                                pendentesTransferencias = pendentesTransferencias,
+                                pendentesEdicoes = pendentesEdicoes,
                                 onEnviarAgora = viewModel::sincronizar,
                                 erro = erroEnvio,
                                 enviando = enviando,
@@ -967,16 +1007,6 @@ private fun SplashGestBovScreen() {
                 contentScale = ContentScale.Fit
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "GESTÃO BOVINA",
-                modifier = Modifier.graphicsLayer { alpha = textoAlpha },
-                color = AccentText,
-                style = MaterialTheme.typography.labelMedium,
-                letterSpacing = 4.sp
-            )
-
             Spacer(modifier = Modifier.height(34.dp))
 
             CircularProgressIndicator(
@@ -1049,7 +1079,8 @@ fun CardLogin(
     // remember (e não rememberSaveable): a senha não deve ir para o estado salvo da Activity
     var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var keepSignedIn by rememberSaveable { mutableStateOf(false) }
+    // login vale 30 dias: já vem marcado (desmarcar = sai da conta ao fechar o app)
+    var keepSignedIn by rememberSaveable { mutableStateOf(true) }
     // a última edição da senha passou do limite da API e foi recusada
     var senhaLongaDemais by remember { mutableStateOf(false) }
 

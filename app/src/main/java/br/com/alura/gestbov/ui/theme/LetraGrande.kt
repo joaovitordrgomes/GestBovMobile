@@ -1,7 +1,9 @@
 package br.com.alura.gestbov.ui.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -50,3 +52,18 @@ fun spLimitado(valor: Float, maximo: Float = ESCALA_MAXIMA_NUMEROS): TextUnit {
 @ReadOnlyComposable
 fun spLimitado(valor: TextUnit, maximo: Float = ESCALA_MAXIMA_NUMEROS): TextUnit =
     spLimitado(valor.value, maximo)
+
+/**
+ * Diálogos e folhas inferiores abrem numa janela própria do Android, que volta para a letra
+ * do SISTEMA e perde a escolhida em "Aparência" (no Samsung o texto do "Desfazer" ficava bem
+ * menor que o resto do app). Envolver o conteúdo da janela com isto devolve a letra do app.
+ * Só usar DENTRO de diálogo/folha: fora deles a letra do app já está aplicada.
+ */
+@Composable
+fun LetraDoAppEmJanela(conteudo: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(d.density, escalaLetraEfetiva(d.fontScale, Aparencia.escalaFonte)),
+        content = conteudo
+    )
+}

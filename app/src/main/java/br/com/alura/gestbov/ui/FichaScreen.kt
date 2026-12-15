@@ -97,6 +97,7 @@ import br.com.alura.gestbov.ui.theme.WarningBg
 import br.com.alura.gestbov.ui.theme.WarningText
 import java.util.Calendar
 import java.util.Locale
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /** Na pecuária, 1 arroba = 30 kg de peso vivo. */
 private const val KG_ARROBA = 30.0
@@ -890,6 +891,7 @@ private fun AplicarMedicamentoSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1044,6 +1046,7 @@ private fun AplicarMedicamentoSheet(
                 }
             }
         }
+            }
     }
 }
 

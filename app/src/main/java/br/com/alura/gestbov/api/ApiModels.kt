@@ -5,7 +5,9 @@ import com.google.gson.annotations.SerializedName
 
 data class LoginRequest(
     val email: String,
-    val password: String
+    val password: String,
+    /** true = login de 30 dias que se renova (POST /auth/renovar); false = sessão curta. */
+    @SerializedName("manter_conectado") val manterConectado: Boolean = false
 ) {
     /** Nunca imprime a senha (o toString gerado do data class mostraria "password=..."). */
     override fun toString(): String = "LoginRequest(email=$email, password=***)"

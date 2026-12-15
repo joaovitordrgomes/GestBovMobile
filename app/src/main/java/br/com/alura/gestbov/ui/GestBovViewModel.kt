@@ -58,6 +58,7 @@ import br.com.alura.gestbov.api.origemParaApi
 import br.com.alura.gestbov.api.PastoDto
 import br.com.alura.gestbov.api.UsuarioDto
 import br.com.alura.gestbov.api.garantirSucesso
+import br.com.alura.gestbov.api.renovarLogin
 import br.com.alura.gestbov.api.mensagemDaApi
 import br.com.alura.gestbov.api.mensagemDeLogin
 import br.com.alura.gestbov.api.paraAnimalLocal
@@ -70,6 +71,7 @@ import br.com.alura.gestbov.campo.ServicoCampo
 import br.com.alura.gestbov.campo.textoServicoCampo
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.DestinoMover
+import br.com.alura.gestbov.data.EdicaoPendente
 import br.com.alura.gestbov.data.FalhaMover
 import br.com.alura.gestbov.data.ResultadoMoverVarios
 import br.com.alura.gestbov.data.comDestino
@@ -102,6 +104,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
 import java.util.Calendar
@@ -112,109 +115,6 @@ import br.com.alura.gestbov.api.deDataParaMillis
 import br.com.alura.gestbov.balanca.BalancaBluetooth
 import java.time.OffsetDateTime
 import kotlinx.coroutines.flow.first
-
-/** Nomes já cadastrados na base, para os campos do cadastro de animal. */
-data class ListasCadastro(
-    val fazendaId: String? = null,
-    val lotes: List<String> = emptyList(),
-    val pastos: List<String> = emptyList(),
-    val protocolos: List<String> = emptyList(),
-    /** Por que a lista de protocolos da base não veio (null = veio, ou ainda não tentou). */
-    val erroProtocolos: String? = null
-)
-
-/** Animal em que a aplicação em lote não deu certo, com o motivo para mostrar na tela. */
-data class FalhaAplicacao(val animalId: Long, val brinco: String, val motivo: String)
-
-/** Andamento da aplicação em lote (manejo no curral). Vive no ViewModel: sobrevive à rotação. */
-data class EstadoLoteAplicacao(
-    val aplicando: Boolean = false,
-    val concluido: Boolean = false,
-    val total: Int = 0,
-    val feitos: Int = 0,
-    val falhas: List<FalhaAplicacao> = emptyList(),
-    /** Aplicações guardadas no aparelho (sem internet) que sobem na sincronização. */
-    val salvos: Int = 0
-)
-
-/** Dados repetidos em todos os animais de um cadastro em lote. */
-data class DadosComuns(
-    val raca: String,
-    val sexo: String,
-    val categoria: String,
-    val lote: String,
-    val origem: String?,
-    val pasto: String = "",
-    val protocoloEntrada: String = "",
-    /** Fornecedor (local) escolhido quando a origem é compra. */
-    val fornecedorId: Long? = null,
-    /** Data de entrada (meia-noite local, em ms). null = agora. */
-    val dataEntrada: Long? = null
-)
-
-data class ItemBrinco(
-    val brinco: String,
-    val peso: Double?,
-    val rfid: String? = null,
-    val sisbov: String? = null,
-    val pai: String? = null,
-    val matriz: String? = null,
-    val nome: String? = null,
-    val dataNascimento: Long? = null,
-    val observacoes: String? = null
-)
-
-data class ResultadoCadastro(
-    val cadastrados: Int,
-    val duplicados: List<String>,
-    /** Motivo da recusa da base (não é duplicado); o animal fica no aparelho. */
-    val erro: String? = null,
-    /** Animais gravados só no aparelho, esperando internet para subir. */
-    val pendentes: Int = 0
-)
-
-/** Estado da ficha: o que vem da base na hora (o resto já está no Room). */
-data class FichaSanitaria(
-    val animalId: Long? = null,
-    val carregando: Boolean = false,
-    /** Animal só no aparelho (cadastrado offline): ainda não tem histórico na base. */
-    val semSincronia: Boolean = false,
-    val detalhe: DetalheAnimal? = null,
-    val aplicacoes: List<AplicacaoSanitaria> = emptyList(),
-    val erro: String? = null
-) {
-    /**
-     * Fim da carência: o que a base calculou ou, se ela não mandou, a maior
-     * carencia_ate das aplicações que ainda não venceu (yyyy-MM-dd compara como texto).
-     */
-    val carenciaAte: String?
-        get() {
-            val hoje = System.currentTimeMillis().paraDataApi()
-            detalhe?.carenciaAte?.let { return it.takeIf { it >= hoje } }
-            if (detalhe?.emCarencia == false) return null
-            return aplicacoes.mapNotNull { it.carenciaAte }.filter { it >= hoje }.maxOrNull()
-        }
-}
-
-/** Conjuntos prontos para o cadastro conferir brinco, RFID, pai e matriz sem varrer a lista. */
-data class IndiceRebanho(
-    val brincos: Set<String> = emptySet(),
-    val femeas: Set<String> = emptySet(),
-    val machos: Set<String> = emptySet(),
-    /** RFID -> brinco do dono. */
-    val rfids: Map<String, String> = emptyMap()
-) {
-    companion object {
-        fun de(animais: List<Animal>) = IndiceRebanho(
-            brincos = animais.map { it.brinco }.toSet(),
-            femeas = animais.filter { it.sexo == br.com.alura.gestbov.data.Sexo.FEMEA }.map { it.brinco }.toSet(),
-            machos = animais.filter { it.sexo == br.com.alura.gestbov.data.Sexo.MACHO }.map { it.brinco }.toSet(),
-            rfids = animais.mapNotNull { a ->
-                a.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { it to a.brinco }
-            }.toMap()
-        )
-    }
-}
 
 class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -288,11 +188,35 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Motivo da recusa por animal ainda não enviado (id local -> motivo). */
     val errosAnimais: StateFlow<Map<Long, String>> = _errosAnimais.asStateFlow()
-    private var cacheLotes: List<LoteDto>? = null
-    private var cachePastos: List<PastoDto>? = null
-    private var cacheParceiros: List<ParceiroRemoto>? = null
+    // nomes -> ids na base (lotes, pastos, fornecedores, protocolos): ResolvedorBase.kt
+    private val resolvedor = ResolvedorBase(api)
+    private var cacheLotes: List<LoteDto>? by resolvedor::lotes
+    private var cachePastos: List<PastoDto>? by resolvedor::pastos
+    private var cacheParceiros: List<ParceiroRemoto>? by resolvedor::parceiros
     /** Protocolos da base (id + nome): o cadastro do animal envia o id. */
-    private var cacheProtocolos: List<ProtocoloRemoto>? = null
+    private var cacheProtocolos: List<ProtocoloRemoto>? by resolvedor::protocolos
+
+    private val sincronizadorRebanho = SincronizadorRebanho(
+        db = db,
+        api = api,
+        resolvedor = resolvedor,
+        aoAtualizarListas = { atualizarListasCadastro(forcar = true) },
+        evento = { tipo, brinco, titulo, detalhe -> evento(tipo, brinco, titulo, detalhe) },
+        registrarEventos = { registrarEventos(it) },
+        registrarCarencia = { id, em, ate -> registrarCarencia(id, em, ate) },
+        manterCarencias = { ids -> _carencias.update { it.filterKeys { id -> id in ids } } },
+        eventosDeProtocolo = { eventosDeProtocolo(it) }
+    )
+
+    /** As filas de envio, também usadas pelo envio em segundo plano (EnvioSegundoPlano.kt). */
+    private val envio = EnvioPendentes(db, api, resolvedor)
+
+    private val transferencias = TransferenciasEmLote(
+        db = db,
+        fila = envio.transferencias,
+        eventosDaEdicao = { antes, depois -> eventosDaEdicao(antes, depois) },
+        registrarEventos = { registrarEventos(it) }
+    )
 
     // ------------------------------------------- listas do cadastro (lotes, pastos, protocolos)
 
@@ -495,6 +419,28 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
+    /** Trocas de lote/pasto (mover vários) feitas sem internet, na fila para subir. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendentesTransferencias: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.transferenciaPendenteDao().contar(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Edições pela ficha feitas sem internet, na fila para subir. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendentesEdicoes: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.edicaoPendenteDao().contar(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     /** Anotações de campo (doente, bicheira...) que ainda não subiram para a base. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val pendentesAnotacoes: StateFlow<Int> = _sessao
@@ -529,7 +475,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tudo que está só no aparelho esperando a base. */
     val pendentes: StateFlow<Int> =
-        combine(pendentesAnimais, pendentesAplicacoes, pendentesPesagens, pendentesAnotacoes) { a, b, c, d -> a + b + c + d }
+        combine(
+            listOf(
+                pendentesAnimais, pendentesAplicacoes, pendentesPesagens, pendentesAnotacoes,
+                pendentesTransferencias, pendentesEdicoes
+            )
+        ) { it.sum() }
             .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     // ------------------------------------------------------- backup dos pendentes
@@ -780,7 +731,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val aviso = try {
-                resolverParceiro(alvo)
+                resolvedor.parceiro(alvo)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -805,13 +756,17 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         observarBackup()
-        val salva = store.carregar()
-        _sessao.value = salva
-        persistir = salva != null
-        _pronto.value = true
-        if (salva != null) {
-            revalidarSessao()
-            sincronizar()
+        // ler a sessão decifra com o Keystore (dezenas de ms): fora da thread da tela, para a
+        // abertura não travar. A tela de abertura espera o "pronto".
+        viewModelScope.launch {
+            val salva = withContext(Dispatchers.IO) { store.carregar() }
+            _sessao.value = salva
+            persistir = salva != null
+            _pronto.value = true
+            if (salva != null) {
+                revalidarSessao()
+                sincronizar()
+            }
         }
     }
 
@@ -846,11 +801,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             _carregando.value = true
             _erroLogin.value = null
             try {
-                val resposta = api.login(LoginRequest(email.trim(), senha))
+                val resposta = api.login(LoginRequest(email.trim(), senha, manterConectado))
                 val sessao = Sessao(resposta.accessToken, resposta.usuario)
                 persistir = manterConectado
                 if (manterConectado) store.salvar(sessao) else store.limpar()
                 _sessao.value = sessao
+                // o login acabou de dar 30 dias: a próxima renovação só daqui a algumas horas
+                prefsSync.edit().putLong("login_renovado_em", System.currentTimeMillis()).apply()
                 sincronizar()
             } catch (e: CancellationException) {
                 throw e
@@ -908,6 +865,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     db.loteDao().apagarDaFazenda(fazendaId)
                     db.aplicacaoPendenteDao().apagarDaFazenda(fazendaId)
                     db.pesagemPendenteDao().apagarDaFazenda(fazendaId)
+                    db.transferenciaPendenteDao().apagarDaFazenda(fazendaId)
+                    db.edicaoPendenteDao().apagarDaFazenda(fazendaId)
                     db.anotacaoCampoDao().apagarDaFazenda(fazendaId)
                 }
             } catch (e: CancellationException) {
@@ -940,7 +899,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Chamado pelo interceptor quando a API responde 401: o token de 8h venceu. */
+    /** Chamado pelo interceptor quando a API responde 401: o login (30 dias sem abrir o app) venceu. */
     private fun sessaoExpirada() {
         persistir = false
         store.limpar()
@@ -959,6 +918,26 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 // sem rede / servidor acordando: segue com os dados salvos.
                 // Se foi 401, o interceptor já encerrou a sessão.
             }
+            renovarLoginSeNecessario(forcar = true)
+        }
+    }
+
+    /**
+     * Login de 30 dias: pede um token novo (que vale mais 30 dias a partir de agora). Chamado ao
+     * abrir o app e quando ele volta para a tela; no máximo a cada [RENOVAR_LOGIN_A_CADA_MS]
+     * (sem [forcar]). Sem rede, segue com o token atual: tenta na próxima vez.
+     */
+    fun renovarLoginSeNecessario(forcar: Boolean = false) {
+        if (_sessao.value == null) return
+        val agora = System.currentTimeMillis()
+        val ultima = prefsSync.getLong("login_renovado_em", 0L)
+        if (!forcar && agora - ultima < RENOVAR_LOGIN_A_CADA_MS) return
+        viewModelScope.launch {
+            val r = api.renovarLogin() ?: return@launch
+            _sessao.update { s -> s?.copy(token = r.token ?: s.token, expiraEm = r.expiraEm ?: s.expiraEm) }
+            if (persistir) _sessao.value?.let { store.salvar(it) }
+            prefsSync.edit().putLong("login_renovado_em", System.currentTimeMillis()).apply()
+            Log.i(TAG, "Sessão de 30 dias confirmada pela base")
         }
     }
 
@@ -1046,6 +1025,12 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------- histórico vindo da base
 
+    private val historicoDaBase = HistoricoDaBase(
+        db = db,
+        api = api,
+        prefs = prefsSync,
+        buscarTodosAnimais = { status -> buscarTodosAnimais(status) }
+    )
     private val sincronizandoHistorico = java.util.concurrent.atomic.AtomicBoolean(false)
     private var jobHistorico: Job? = null
 
@@ -1065,27 +1050,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         jobHistorico = viewModelScope.launch {
             _carregandoHistorico.value = true
             try {
-                val chave = "historico_completo_$fazendaId"
-                val completo = prefsSync.getBoolean(chave, false)
-                val diasPorJanela = if (completo) 60 else 364
-                val maxJanelas = if (completo) 1 else 15
-
-                var ate = Calendar.getInstance()
-                var vazias = 0
-                for (i in 0 until maxJanelas) {
-                    val de = (ate.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -diasPorJanela) }
-                    val deTxt = de.timeInMillis.paraDataApi()
-                    val ateTxt = ate.timeInMillis.paraDataApi()
-
-                    val itens = buscarMovimentacoes(deTxt, ateTxt)
-                    gravarJanelaHistorico(fazendaId, deTxt, ateTxt, itens)
-
-                    vazias = if (itens.isEmpty()) vazias + 1 else 0
-                    if (vazias >= 2) break
-                    ate = (de.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-                }
-                if (animaisAtivos != null) gravarCadastrosNoHistorico(fazendaId, animaisAtivos)
-                if (!completo) prefsSync.edit().putBoolean(chave, true).apply()
+                historicoDaBase.sincronizar(fazendaId, animaisAtivos)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1095,142 +1060,6 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 _carregandoHistorico.value = false
             }
         }
-    }
-
-    private suspend fun gravarCadastrosNoHistorico(fazendaId: String, ativos: List<AnimalDto>) {
-        val outros = listOf("vendido", "morto").flatMap { status ->
-            runCatching { buscarTodosAnimais(status) }.getOrDefault(emptyList())
-        }
-        val dao = db.eventoDao()
-        val comEntrada = dao.brincosComEntradaRemota(fazendaId).map { it.lowercase() }.toSet()
-
-        val eventos = (ativos + outros).mapNotNull { a ->
-            val id = a.id ?: return@mapNotNull null
-            val brinco = a.brinco?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            if (brinco.lowercase() in comEntrada) return@mapNotNull null
-
-            val hora = a.criadoEm?.let {
-                runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
-            }
-            val (quando, comHora) = when {
-                hora != null -> hora to true
-                else -> (a.criadoEm ?: a.dataEntrada)?.take(10)?.deDataParaMillis()
-                    ?.let { it to false } ?: return@mapNotNull null
-            }
-            Evento(
-                fazendaId = fazendaId,
-                tipo = TipoEvento.ENTRADA,
-                brinco = brinco,
-                titulo = "Animal cadastrado",
-                detalhe = listOfNotNull(
-                    a.raca?.takeIf { it.isNotBlank() },
-                    a.categoria?.takeIf { it.isNotBlank() },
-                    a.loteNome?.takeIf { it.isNotBlank() }?.let { "Lote $it" },
-                    a.pesoEntrada?.let { "${it.pesoTexto()} kg" }
-                ).joinToString(" · ").takeIf { it.isNotBlank() },
-                dataHora = quando,
-                comHora = comHora,
-                remotoId = "cadastro:$id"
-            )
-        }
-
-        val brincos = eventos.map { it.brinco.lowercase() }.toSet()
-        db.withTransaction {
-            // o "Animal cadastrado" local sai quando a base já tem o animal
-            val locais = dao.cadastrosLocais(fazendaId)
-                .filter { it.brinco.lowercase() in brincos }
-                .map { it.id }
-            if (locais.isNotEmpty()) dao.excluirPorIds(locais)
-            dao.inserirOuSubstituir(eventos)
-        }
-    }
-
-    private suspend fun buscarMovimentacoes(de: String, ate: String): List<MovimentacaoDto> {
-        val todas = mutableListOf<MovimentacaoDto>()
-        var cursor: String? = null
-        do {
-            val pagina = api.listarMovimentacoes(de = de, ate = ate, cursor = cursor)
-            todas += pagina.items
-            cursor = pagina.proximoCursor
-        } while (cursor != null && todas.size < 20_000)
-        return todas
-    }
-
-    private fun chaveDoEvento(e: Evento) =
-        "${e.tipo}|${e.brinco.lowercase()}|${e.dataHora.paraDataApi()}"
-
-    private suspend fun gravarJanelaHistorico(
-        fazendaId: String, de: String, ate: String, itens: List<MovimentacaoDto>
-    ) {
-        val ini = de.deDataParaMillis() ?: return
-        val fim = (ate.deDataParaMillis() ?: return) + 86_400_000L - 1
-        val remotos = itens.mapNotNull { it.paraEvento(fazendaId) }
-        val cobertos = remotos.map { chaveDoEvento(it) }.toSet()
-        db.withTransaction {
-            val dao = db.eventoDao()
-            dao.apagarRemotosDoPeriodo(fazendaId, ini, fim)   // o que foi excluído na base some
-            val locaisRepetidos = dao.locaisDoPeriodo(fazendaId, ini, fim)
-                .filter { chaveDoEvento(it) in cobertos }
-                .map { it.id }
-            if (locaisRepetidos.isNotEmpty()) dao.excluirPorIds(locaisRepetidos)
-            // Também substitui eventos locais que tenham o mesmo remotoId (mesmo com datas divergentes)
-            val remotosIds = remotos.mapNotNull { it.remotoId }.toSet()
-            if (remotosIds.isNotEmpty()) {
-                val locaisMesmoRemoto = dao.locaisDoPeriodo(fazendaId, ini, fim)
-                    .filter { it.remotoId != null && it.remotoId in remotosIds }
-                    .map { it.id }
-                if (locaisMesmoRemoto.isNotEmpty()) dao.excluirPorIds(locaisMesmoRemoto)
-            }
-            dao.inserirOuSubstituir(remotos)
-        }
-    }
-
-    private fun MovimentacaoDto.paraEvento(fazendaId: String): Evento? {
-        val tipo = tipo ?: return null
-        val id = id ?: return null
-        val diaTxt = data ?: return null
-        val brinco = animal?.brinco?.takeIf { it.isNotBlank() } ?: return null
-        val r = resumo
-
-        // aconteceu hoje/no dia do registro: usa a hora; data diferente: só o dia
-        val criado = criadoEm?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-        val (quando, comHora) = when {
-            criado != null && criado.paraDataApi() == diaTxt -> criado to true
-            else -> (diaTxt.deDataParaMillis() ?: return null) to false
-        }
-
-        val (titulo, base) = when (tipo) {
-            TipoEvento.PESAGEM ->
-                "Pesagem registrada" to listOfNotNull(r?.peso?.let { "${it.pesoTexto()} kg" })
-            TipoEvento.APLICACAO ->
-                "Aplicação de ${r?.itemNome ?: "medicamento"}" to listOfNotNull(
-                    r?.dose?.let { "${it.pesoTexto()} ${r?.unidade.orEmpty()}".trim() }
-                )
-            TipoEvento.ENTRADA ->
-                "Entrada no rebanho" to listOfNotNull(
-                    r?.loteDestino?.nome?.let { "Lote $it" },
-                    r?.parceiro?.nome,
-                    r?.valor?.let { "R$ ${it.pesoTexto()}" }
-                )
-            TipoEvento.SAIDA ->
-                "Saída do rebanho" to listOfNotNull(
-                    r?.parceiro?.nome,
-                    r?.valor?.let { "R$ ${it.pesoTexto()}" }
-                )
-            TipoEvento.TRANSFERENCIA ->
-                "Transferência de lote" to listOf(
-                    "${r?.loteOrigem?.nome ?: "sem lote"} → ${r?.loteDestino?.nome ?: "sem lote"}"
-                )
-            else -> return null
-        }
-        val detalhe = (base + listOfNotNull(registradoPorNome?.let { "por $it" }))
-            .joinToString(" · ").takeIf { it.isNotBlank() }
-
-        return Evento(
-            fazendaId = fazendaId, tipo = tipo, brinco = brinco, titulo = titulo,
-            detalhe = detalhe, dataHora = quando, comHora = comHora,
-            remotoId = "$tipo:$id"
-        )
     }
 
     // -------------------------------------------------------------- animais
@@ -1456,94 +1285,15 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Fila de pesagens (envio, recusa, reenvio). A lógica está em [FilaPesagens], que tem testes;
-     * aqui só ligamos ela à base, ao Room e ao histórico. Lazy: [api] é criado depois deste ponto.
-     */
-    private val filaPesagens by lazy {
-        FilaPesagens(
-            dao = db.pesagemPendenteDao(),
-            buscarAnimal = { db.animalDao().porId(it) },
-            enviador = { remotoId, dataMillis, peso, chave ->
-                api.registrarPesagem(
-                    remotoId,
-                    CriarPesagemRequest(data = dataMillis.paraDataApi(), peso = peso),
-                    chave
-                ).garantirSucesso()
-            },
-            conferidor = ConferidorPesagem { remotoId, p -> pesagemJaNaBase(remotoId, p) },
-            aoRecusar = { p, motivo ->
-                // a base recusar (animal excluído, dado inválido...) é definitivo: o motivo vai para o histórico
-                registrarEventos(
-                    listOfNotNull(
-                        evento(
-                            TipoEvento.PESAGEM, p.brinco,
-                            "Pesagem NÃO registrada: ${p.peso.pesoTexto()} kg",
-                            "A base recusou o envio ($motivo)."
-                        )
-                    )
-                )
-            }
-        )
-    }
-
-    /**
-     * A base já tem esta pesagem? Não existe GET de pesagens, então olha a linha do tempo do dia
-     * (só do tipo pesagem): mesmo animal, mesma data e mesmo peso. Lança exceção se a base não
-     * respondeu, e quem chama deixa a pesagem esperando em vez de arriscar duplicar.
-     */
-    private suspend fun pesagemJaNaBase(remotoId: String, p: PesagemPendente): Boolean {
-        val dia = p.dataMillis.paraDataApi()
-        var cursor: String? = null
-        var paginas = 0
-        do {
-            val pagina = api.listarMovimentacoes(
-                de = dia, ate = dia, tipos = TipoEvento.PESAGEM, cursor = cursor
-            )
-            val achou = pagina.items.any { m ->
-                m.tipo == TipoEvento.PESAGEM && m.animal?.id == remotoId && m.data == dia &&
-                        m.resumo?.peso?.let { kotlin.math.abs(it - p.peso) < 0.05 } == true
-            }
-            if (achou) return true
-            cursor = pagina.proximoCursor
-            paginas++
-        } while (cursor != null && paginas < MAX_PAGINAS_CONFERENCIA)
-        return false
-    }
+    // filas de envio (pesagem, aplicação, anotação, transferência): EnvioPendentes.kt
+    private val filaPesagens get() = envio.pesagens
 
     /** Sobe as pesagens da fila (da mais antiga para a mais nova, com a data original). */
     private suspend fun enviarPesagensPendentes(fazendaId: String) = filaPesagens.enviar(fazendaId)
 
     // ------------------------------------------------------- anotações de campo
 
-    /**
-     * Fila das anotações de campo (envio, espera, recusa). A lógica está em [FilaAnotacoes];
-     * aqui só ligamos ela à base e ao Room. Lazy: [api] é criado depois deste ponto.
-     */
-    private val filaAnotacoes by lazy {
-        FilaAnotacoes(
-            dao = db.anotacaoCampoDao(),
-            buscarAnimal = { db.animalDao().porId(it) },
-            enviador = EnviadorAnotacao { a, remotoId ->
-                api.criarAnotacaoCampo(
-                    CriarAnotacaoCampoRequest(
-                        tipo = a.tipo,
-                        urgente = a.urgente,
-                        observacao = a.observacao.trim().ifBlank { null },
-                        animalId = remotoId,
-                        brinco = a.brinco?.takeIf { it.isNotBlank() },
-                        data = a.dataMillis.paraDataApi(),
-                        registradoEm = a.dataMillis.paraInstanteApi()
-                    ),
-                    // mesma chave em todo reenvio. Anotação antiga sem chave ganha uma fixa (do id),
-                    // para um timeout seguido de reenvio não gravar duas vezes
-                    a.chave.ifBlank {
-                        UUID.nameUUIDFromBytes("anotacao-${a.fazendaId}-${a.id}".toByteArray()).toString()
-                    }
-                ).garantirSucesso()
-            }
-        )
-    }
+    private val filaAnotacoes get() = envio.anotacoes
 
     private suspend fun enviarAnotacoesPendentes(fazendaId: String): ResultadoEnvioAnotacoes {
         val resultado = filaAnotacoes.enviar(fazendaId)
@@ -1696,11 +1446,14 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val original = dao.porId(animal.id)
+        // sem internet: grava no celular e põe na fila (sobe sozinha quando o sinal voltar)
+        if (!_online.value) return guardarEdicaoOffline(original, animal, patchFeito = false)
+        var patchFeito = false
         try {
-            val loteId = resolverLote(animal.lote)
-            val pastoId = resolverPasto(animal.pasto)
-            val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
-            val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
+            val loteId = resolvedor.lote(animal.lote)
+            val pastoId = resolvedor.pasto(animal.pasto)
+            val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { resolvedor.idPorCodigo(it) }
+            val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { resolvedor.idPorCodigo(it) }
 
             // sem garantirSucesso um 409/422 passava como sucesso: o celular mudava, a base
             // não, e a próxima sincronização desfazia a edição sem avisar
@@ -1708,6 +1461,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 remotoId,
                 animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId)
             ).garantirSucesso()
+            patchFeito = true
 
             // peso atual na base anda por pesagem (mesmo caminho do site)
             val pesoNovo = animal.pesoAtual
@@ -1722,6 +1476,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             dao.atualizar(animal)
+            // o PATCH completo já levou lote e pasto: uma troca antiga na fila desfaria a edição
+            db.transferenciaPendenteDao().excluirDoAnimal(animal.id)
+            db.edicaoPendenteDao().excluirDoAnimal(animal.id)
             registrarEventos(eventosDaEdicao(original, animal))
             return null
         } catch (e: SQLiteConstraintException) {
@@ -1737,21 +1494,59 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Animal já enviado: a base é a fonte de verdade e a sincronização sobrescreve o
-            // celular com o que está lá. Salvar só aqui fazia a edição sumir sem aviso.
-            return (
-                "Sem conexão com a base: a alteração NÃO foi salva. " +
-                        "Este animal já está na base; edite de novo quando houver internet."
-            )
+            // Sem rede no meio do envio: antes avisava "NÃO foi salva". Agora fica no celular e
+            // na fila de edições (a sincronização não sobrescreve animal com edição na fila).
+            return guardarEdicaoOffline(original, animal, patchFeito)
         }
     }
 
     /**
-     * "Mover vários": leva todos os [animais] para o [destino] (lote e/ou pasto), um por um,
-     * pelo mesmo caminho da edição do animal (base + histórico de transferência).
-     * [aoAndar] recebe quantos já foram tentados, para a barra de progresso.
-     * Se a internet cair no meio, para de tentar (cada tentativa esperaria o tempo limite) e
-     * os que sobraram voltam como falha com o mesmo motivo: dá para tentar de novo depois.
+     * Edição sem internet de animal que já está na base: grava no celular, põe o animal na fila de
+     * edições e, se o peso mudou, a pesagem na fila de pesagens (é assim que o peso anda na base).
+     * [patchFeito] = o PATCH chegou e o que caiu foi a pesagem: ela pode ter sido gravada, então
+     * vai marcada para conferir antes de reenviar (não duplica).
+     */
+    private suspend fun guardarEdicaoOffline(original: Animal?, animal: Animal, patchFeito: Boolean): String? {
+        return try {
+            db.withTransaction {
+                db.animalDao().atualizar(animal)
+                db.edicaoPendenteDao().guardar(
+                    EdicaoPendente(fazendaId = animal.fazendaId, animalId = animal.id, brinco = animal.brinco)
+                )
+                // a edição leva o lote e o pasto atuais: uma troca antiga na fila desfaria isso
+                db.transferenciaPendenteDao().excluirDoAnimal(animal.id)
+                val peso = animal.pesoAtual
+                if (peso != null && peso != original?.pesoAtual) {
+                    db.pesagemPendenteDao().inserir(
+                        PesagemPendente(
+                            fazendaId = animal.fazendaId,
+                            animalId = animal.id,
+                            brinco = animal.brinco,
+                            peso = peso,
+                            dataMillis = System.currentTimeMillis(),
+                            chave = novaChaveAplicacao(),
+                            talvezEnviada = patchFeito
+                        )
+                    )
+                }
+            }
+            registrarEventos(eventosDaEdicao(original, animal))
+            null
+        } catch (e: SQLiteConstraintException) {
+            "Já existe um animal com o brinco ${animal.brinco}."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "Não consegui gravar no celular (${e.message ?: e.javaClass.simpleName})."
+        }
+    }
+
+    // ------------------------------------------- mover vários (TransferenciasEmLote.kt)
+
+    /**
+     * "Mover vários": leva os [animais] para o [destino] (lote e/ou pasto). Funciona sem
+     * internet: grava no celular e a troca sobe pela fila. Com internet, já tenta enviar antes
+     * de devolver o resultado ([ResultadoMoverVarios.aguardandoEnvio] = o que ficou na fila).
      */
     fun moverVarios(
         animais: List<Animal>,
@@ -1760,40 +1555,40 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         onResultado: (ResultadoMoverVarios) -> Unit
     ) {
         viewModelScope.launch {
-            val dao = db.animalDao()
-            val movidos = mutableListOf<Animal>()
-            val jaEstavam = mutableListOf<Animal>()
-            val falhas = mutableListOf<FalhaMover>()
-            var semConexao: String? = null
-            var algumSoNoAparelho = false
-            animais.forEachIndexed { i, lido ->
-                // cadastro atual (a sincronização pode ter mudado o animal desde a leitura)
-                val atual = dao.porId(lido.id)
-                when {
-                    atual == null -> falhas += FalhaMover(lido, "O animal não está mais no aparelho.")
-                    semConexao != null -> falhas += FalhaMover(atual, semConexao!!)
-                    atual.jaEstaNoDestino(destino) -> jaEstavam += atual
-                    else -> {
-                        val novo = atual.comDestino(destino)
-                        val erro = gravarEdicao(novo, sincronizarDepois = false)
-                        when {
-                            erro == null -> {
-                                movidos += novo
-                                if (novo.remotoId == null) algumSoNoAparelho = true
-                            }
-                            else -> {
-                                falhas += FalhaMover(atual, erro)
-                                if (erro.startsWith("Sem conexão")) {
-                                    semConexao = "Sem conexão com a base: não foi movido. Tente de novo quando houver internet."
-                                }
-                            }
-                        }
-                    }
-                }
-                aoAndar(i + 1, animais.size)
-            }
-            if (algumSoNoAparelho && _online.value) sincronizar()
-            onResultado(ResultadoMoverVarios(movidos, jaEstavam, falhas))
+            onResultado(depoisDeTransferir(transferencias.mover(animais, destino, aoAndar)))
+        }
+    }
+
+    /** "Desfazer" do resultado: devolve cada animal para o lote/pasto de [anteriores]. */
+    fun desfazerTransferencia(
+        anteriores: List<Animal>,
+        aoAndar: (feitos: Int, total: Int) -> Unit,
+        onResultado: (ResultadoMoverVarios) -> Unit
+    ) {
+        viewModelScope.launch {
+            onResultado(depoisDeTransferir(transferencias.desfazer(anteriores, aoAndar)))
+        }
+    }
+
+    private suspend fun depoisDeTransferir(r: ResultadoMoverVarios): ResultadoMoverVarios {
+        val fazendaId = _sessao.value?.fazendaId ?: return r
+        if (_online.value && r.movidos.isNotEmpty()) {
+            enviarTransferenciasPendentes(fazendaId)
+            // animal só do celular: o cadastro sobe (já com o lote novo) na sincronização
+            if (r.movidos.any { it.remotoId == null }) sincronizar()
+        }
+        val naFila = db.transferenciaPendenteDao().listar(fazendaId).map { it.animalId }.toSet()
+        return r.copy(aguardandoEnvio = r.movidos.count { it.id in naFila })
+    }
+
+    /** Sobe as transferências da fila; falha de rede só deixa tudo na fila. */
+    private suspend fun enviarTransferenciasPendentes(fazendaId: String) {
+        try {
+            transferencias.fila.enviar(fazendaId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Transferências: envio falhou: $e")
         }
     }
 
@@ -1843,6 +1638,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             // (antes falhavam no envio e apareciam como "NÃO registrada" no histórico)
             db.aplicacaoPendenteDao().excluirDoAnimal(animal.id)
             db.pesagemPendenteDao().excluirDoAnimal(animal.id)
+            db.transferenciaPendenteDao().excluirDoAnimal(animal.id)
+            db.edicaoPendenteDao().excluirDoAnimal(animal.id)
             _errosAnimais.update { it - animal.id }
             registrarEventos(
                 listOfNotNull(
@@ -2293,53 +2090,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun enviarAplicacoesPendentes(fazendaId: String) = filaAplicacoes.enviar(fazendaId)
 
-    /**
-     * Fila de aplicações (envio, conferência, recusa). A lógica está em [FilaAplicacoes]; aqui só
-     * ligamos ela à base, ao Room e ao histórico. Lazy: [api] é criado depois deste ponto.
-     */
-    private val filaAplicacoes by lazy {
-        FilaAplicacoes(
-            dao = db.aplicacaoPendenteDao(),
-            buscarAnimal = { db.animalDao().porId(it) },
-            enviador = { remotoId, p ->
-                api.criarAplicacao(
-                    remotoId,
-                    CriarAplicacaoRequest(
-                        p.itemId, p.dose, p.dataMillis.paraDataApi(),
-                        if (p.chave.isBlank()) p.observacao.ifBlank { null }
-                        else observacaoComChave(p.observacao, p.chave)
-                    ),
-                    p.chave.ifBlank { null }
-                ).garantirSucesso()
-            },
-            conferidor = { remotoId, chave ->
-                api.listarAplicacoes(remotoId).paraAplicacoes()
-                    .any { it.observacao?.contains(marcaDaChave(chave)) == true }
-            },
-            aoRecusar = { p, motivo -> registrarRecusaAplicacao(p, motivo) }
-        )
-    }
+    private val filaAplicacoes get() = envio.aplicacoes
 
     private fun novaChaveAplicacao(): String = UUID.randomUUID().toString().take(8)
-
-    private fun marcaDaChave(chave: String) = "ref:$chave"
-
-    /** Acrescenta a marca à observação (a base guarda e devolve esse campo). */
-    private fun observacaoComChave(observacao: String?, chave: String): String =
-        listOfNotNull(observacao?.takeIf { it.isNotBlank() }, marcaDaChave(chave))
-            .joinToString(" · ")
-
-    private suspend fun registrarRecusaAplicacao(p: AplicacaoPendente, motivo: String) {
-        registrarEventos(
-            listOfNotNull(
-                evento(
-                    TipoEvento.APLICACAO, p.brinco,
-                    "Aplicação NÃO registrada: ${p.itemNome}",
-                    "A base recusou o envio ($motivo)."
-                )
-            )
-        )
-    }
 
     // ------------------------------------------------------- rotinas internas
 
@@ -2366,167 +2119,36 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         jobSync = viewModelScope.launch {
             _enviando.value = true
             _erroEnvio.value = null
+            // uma sincronização por vez no aparelho (o envio em segundo plano usa a mesma trava)
+            TravaSincronizacao.mutex.lock()
             try {
-                val dao = db.animalDao()
-
-                // 1) rebanho da fazenda lá na base (só os ativos)
-                val remotos = buscarTodosAnimais()
-
-                // lotes e pastos da base, para resolver nome -> id nos cadastros
-                cacheLotes = runCatching { api.listarLotes() }.getOrNull()
-                cachePastos = runCatching { api.listarPastos() }.getOrNull()
-                sincronizarFornecedores(fazendaId)
-                atualizarListasCadastro(forcar = true)
-
-                // 2) grava no aparelho (mesclando com o que já existe)
-                // Desempenho: antes cada animal era gravado sozinho, e cada gravação fazia a
-                // lista da tela ser relida e redesenhada (500 animais = 500 redesenhos, travando
-                // a troca de tela). Agora: mapas para achar o par em O(1), só grava o que mudou
-                // e tudo numa transação (a tela é avisada uma vez só, no fim).
-                val locais = dao.listar(fazendaId)
-                val porRemoto = locais.filter { it.remotoId != null }.associateBy { it.remotoId }
-                val porBrinco = locais.associateBy { it.brinco.trim().lowercase() }
-                // pesagem offline ainda não enviada: a base não sabe desse peso, então puxar o rebanho
-                // não pode devolver o peso antigo (a mais recente da fila vence)
-                val pesoNaFila = db.pesagemPendenteDao().listar(fazendaId).associate { it.animalId to it.peso }
-                db.withTransaction {
-                    val novos = mutableListOf<Animal>()
-                    for (dto in remotos) {
-                        val base = dto.id?.let { porRemoto[it] }
-                            ?: dto.brinco?.trim()?.lowercase()?.let { porBrinco[it] }
-                        // Cadastro offline (sem remotoId) com o mesmo brinco de OUTRO animal que subiu
-                        // pelo site: não sobrescreve. Os dados do celular ficam intactos e o conflito
-                        // é avisado no passo 4 (antes, os dados do site apagavam os do celular).
-                        if (base != null && base.remotoId == null && !mesmoCadastro(base, dto)) continue
-                        val local = dto.paraAnimalLocal(fazendaId, base).let { l ->
-                            val naFila = base?.let { pesoNaFila[it.id] }
-                            if (naFila != null) l.copy(pesoAtual = naFila) else l
-                        }
-                        if (base == null) novos += local
-                        else if (local != base) dao.atualizar(local)
-                    }
-                    if (novos.isNotEmpty()) dao.inserirIgnorandoDuplicados(novos)
-                }
-
-                // 3) o que sumiu da base (vendido/excluído lá) sai do aparelho
-                val idsRemotos = remotos.mapNotNull { it.id }.toSet()
-                _carencias.update { it.filterKeys { id -> id in idsRemotos } }
-                for (dto in remotos) {
-                    val id = dto.id ?: continue
-                    // só mexe quando a base informou (lista sem esses campos não apaga o que já se sabe)
-                    if (dto.emCarencia != null || dto.carenciaAte != null) {
-                        registrarCarencia(id, dto.emCarencia, dto.carenciaAte)
-                    }
-                }
-                val saidas = mutableListOf<Evento>()
-                // Proteção: lista vazia ou cortada (página vazia, limite de páginas) NÃO prova que o
-                // rebanho saiu da base. Nesses casos não apaga nada; e nunca apaga animal que ainda
-                // tem aplicação ou pesagem esperando envio.
-                val listaSuspeita = listagemAnimaisTruncada ||
-                        (remotos.isEmpty() && locais.any { it.remotoId != null })
-                val comPendencia: Set<Long> =
-                    db.aplicacaoPendenteDao().listar(fazendaId).map { it.animalId }.toSet() +
-                            db.pesagemPendenteDao().listar(fazendaId).map { it.animalId }.toSet()
-                val sairam = if (listaSuspeita) emptyList() else locais.filter {
-                    it.remotoId != null && it.remotoId !in idsRemotos && it.id !in comPendencia
-                }
-                if (sairam.isNotEmpty()) {
-                    db.withTransaction { sairam.forEach { dao.excluir(it) } }
-                    sairam.forEach { l ->
-                        evento(
-                            TipoEvento.SAIDA, l.brinco, "Saída do rebanho",
-                            "Vendido, morto ou excluído na base"
-                        )?.let { saidas += it }
-                    }
-                }
-                registrarEventos(saidas)
-
-                // 4) cadastros feitos offline: sobem agora
-                var erroEnvio: String? = null
-                val errosPorAnimal = mutableMapOf<Long, String>()
-                for (pendente in dao.listar(fazendaId).filter { it.remotoId == null }) {
-                    try {
-                        val criado = criarNoBanco(pendente)
-                        if (criado?.id != null) {
-                            // relê do banco: o usuário pode ter editado o animal durante o envio
-                            val atual = dao.porId(pendente.id) ?: pendente
-                            dao.atualizar(atual.copy(remotoId = criado.id))
-                            if (pendente.protocoloEntrada.isNotBlank()) {
-                                registrarEventos(eventosDeProtocolo(listOf(pendente)))
-                            }
-                        } else {
-                            val motivo = "a base criou o animal mas não devolveu o cadastro."
-                            errosPorAnimal[pendente.id] = motivo
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: RecusaLocal) {
-                        val motivo = e.message ?: "protocolo de entrada inválido."
-                        errosPorAnimal[pendente.id] = motivo
-                        erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                    } catch (e: HttpException) {
-                        val msgBase = e.mensagemDaApi()
-                        if (pendente.protocoloEntrada.isNotBlank() && msgBase?.ehRecusaDeEstoque() == true) {
-                            val motivo = motivoSemEstoque(pendente.protocoloEntrada, msgBase)
-                            errosPorAnimal[pendente.id] = motivo
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                            continue
-                        }
-                        // 409 = o brinco já existe na base: só vincula o id em vez de ficar preso na fila
-                        val existente = if (e.code() == 409) {
-                            runCatching { api.buscarPorCodigo(pendente.brinco).firstOrNull() }.getOrNull()
-                        } else null
-                        // 409 sem animal com esse brinco: o conflito pode ser o RFID
-                        val donoRfid = if (e.code() == 409 && existente == null) {
-                            pendente.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { r ->
-                                runCatching { api.buscarPorCodigo(r).firstOrNull() }.getOrNull()
-                            }
-                        } else null
-                        if (existente?.id != null && mesmoCadastro(pendente, existente)) {
-                            // reenvio de algo que já tinha subido: só vincula
-                            dao.atualizar(pendente.copy(remotoId = existente.id))
-                        } else if (existente?.id != null) {
-                            val motivo = "já existe outro animal com esse brinco na base (cadastrado no site). " +
-                                    "Os dados do celular foram mantidos: edite o brinco para enviar."
-                            errosPorAnimal[pendente.id] = motivo
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                        } else if (donoRfid != null) {
-                            val motivo = "o RFID ${pendente.rfid} já é do brinco ${donoRfid.brinco} na base. " +
-                                    "Os dados do celular foram mantidos: corrija o RFID para enviar."
-                            errosPorAnimal[pendente.id] = motivo
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                        } else {
-                            Log.w(TAG, "Envio de ${pendente.brinco} recusado (HTTP ${e.code()}): ${e.mensagemDaApi()}")
-                            val motivo = if (e.code() == 409) {
-                                "já existe na base (talvez vendido ou inativo) e não deu para vincular."
-                            } else {
-                                e.mensagemDaApi() ?: "a base recusou o cadastro (erro ${e.code()})."
-                            }
-                            errosPorAnimal[pendente.id] = motivo
-                            erroEnvio = erroEnvio ?: "Brinco ${pendente.brinco}: $motivo"
-                        }
-                    } catch (_: IOException) {
-                        // Sem rede (ou servidor sem resposta): os próximos também falhariam, cada um
-                        // esperando até o timeout. Para o laço e tenta de novo na próxima sincronização.
-                        break
-                    } catch (_: Exception) {
-                        // erro só deste animal: continua local e segue para o próximo
-                    }
-                }
-                _erroEnvio.value = erroEnvio
-                _errosAnimais.value = errosPorAnimal
+                // passos 1 a 4 (baixar, mesclar, saídas, cadastros offline): SincronizadorRebanho.kt
+                val rebanho = sincronizadorRebanho.sincronizar(fazendaId)
+                val remotos = rebanho.remotos
+                _erroEnvio.value = rebanho.erroEnvio
+                _errosAnimais.value = rebanho.errosPorAnimal
                 enviarAplicacoesPendentes(fazendaId)
                 enviarPesagensPendentes(fazendaId)
+                runCatching { envio.edicoes.enviar(fazendaId) }
+                    .onFailure { if (it is CancellationException) throw it }
+                enviarTransferenciasPendentes(fazendaId)
                 runCatching { enviarAnotacoesPendentes(fazendaId) }
                     .onFailure { if (it is CancellationException) throw it }
                 sincronizarHistorico(remotos)
                 val pesagensAguardando =
                     db.pesagemPendenteDao().contar(fazendaId).first()
+                val transferenciasAguardando =
+                    db.transferenciaPendenteDao().contar(fazendaId).first()
 
-                if (pesagensAguardando > 0) {
+                if (pesagensAguardando > 0 || transferenciasAguardando > 0) {
+                    val partes = listOfNotNull(
+                        pesagensAguardando.takeIf { it > 0 }
+                            ?.let { "$it ${if (it == 1) "pesagem" else "pesagens"}" },
+                        transferenciasAguardando.takeIf { it > 0 }
+                            ?.let { "$it ${if (it == 1) "troca de lote/pasto" else "trocas de lote/pasto"}" }
+                    ).joinToString(" e ")
                     _erroEnvio.value =
-                        "Não consegui enviar $pesagensAguardando ${if (pesagensAguardando == 1) "pesagem" else "pesagens"}. Os registros continuam salvos no aparelho; vou tentar novamente mais tarde."
+                        "Não consegui enviar $partes. Os registros continuam salvos no aparelho; vou tentar novamente mais tarde."
                 } else {
                     // Só marca como concluída quando a fila de pesagens também foi enviada.
                     val agora = System.currentTimeMillis()
@@ -2541,89 +2163,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w(TAG, "Falha ao sincronizar a fazenda $fazendaId", e)
                 _erroEnvio.value = "Não consegui sincronizar. Os dados pendentes continuam salvos no aparelho; vou tentar novamente mais tarde."
             } finally {
+                TravaSincronizacao.mutex.unlock()
                 sincronizando.set(false)
                 _enviando.value = false
             }
         }
-    }
-
-    /**
-     * true se o animal do aparelho e o da base são o mesmo cadastro (caso de um envio que
-     * subiu mas a resposta se perdeu). Brinco igual com dados diferentes é outro animal.
-     */
-    private fun mesmoCadastro(local: Animal, dto: AnimalDto): Boolean {
-        fun n(t: String?) = t?.trim()?.lowercase().orEmpty()
-        return sexoLocalDe(dto.sexo).let { it == null || it == local.sexo } &&
-                n(dto.raca) == n(local.raca) &&
-                n(dto.rfid) == n(local.rfid) &&
-                n(dto.sisbov) == n(local.sisbov) &&
-                n(dto.nome) == n(local.nome)
-    }
-
-    /** true se a última busca do rebanho parou pelo limite de páginas (lista incompleta). */
-    @Volatile
-    private var listagemAnimaisTruncada = false
-
-    private suspend fun buscarTodosAnimais(status: String = "ativo"): List<AnimalDto> {
-        val todos = mutableListOf<AnimalDto>()
-        listagemAnimaisTruncada = false
-        var pagina = 1
-        var totalConhecido: Int? = null
-        while (true) {
-            val resposta = api.listarAnimais(status = status, page = pagina, pageSize = 200)
-            val itens = resposta.items
-            todos += itens
-            // Se a base informou o total, usamos para parar quando alcançarmos.
-            // Se não informou, paramos quando uma página vier vazia.
-            totalConhecido = resposta.total ?: totalConhecido
-            if (itens.isEmpty()) break
-            if (totalConhecido != null && todos.size >= totalConhecido) break
-            // trava de segurança: se a API ignorar `page` e não mandar `total`,
-            // a mesma página viria para sempre (loop infinito e memória crescendo)
-            if (pagina >= MAX_PAGINAS_ANIMAIS) {
-                Log.w(TAG, "Paginação de animais parou em $pagina páginas (${todos.size} itens)")
-                listagemAnimaisTruncada = true
-                break
-            }
-            pagina++
-        }
-        // páginas repetidas não duplicam o rebanho (sem id: compara o registro inteiro)
-        return todos.distinctBy { it.id ?: it }
-    }
-
-    /** Nome do lote -> id na base. Se não existir, cria (mesmo caminho do site). */
-    private suspend fun resolverLote(nome: String): String? {
-        val alvo = nome.trim()
-        if (alvo.isEmpty()) return null
-        val lotes = cacheLotes ?: api.listarLotes().also { cacheLotes = it }
-        lotes.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id?.let { return it }
-        try {
-            api.criarLote(LoteCriarRequest(alvo)).garantirSucesso()
-        } catch (e: HttpException) {
-            // 409 = alguém criou o mesmo lote agora há pouco (site/outro celular): segue e busca o id
-            if (e.code() != 409) throw e
-        }
-        cacheLotes = api.listarLotes()
-        // antes: não achou -> null, e o animal subia SEM lote, sem ninguém saber
-        return cacheLotes?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
-            ?: throw RecusaLocal("o lote \"$alvo\" não pôde ser criado na base. Confira o nome do lote e tente de novo.")
-    }
-
-    /**
-     * Nome do protocolo -> id na base. Diferente de lote e pasto, NÃO cria: protocolo
-     * precisa dos produtos e doses. Não achou nem depois de buscar de novo -> [RecusaLocal].
-     */
-    private suspend fun resolverProtocolo(nome: String): String? {
-        val alvo = nome.trim()
-        if (alvo.isEmpty()) return null
-        fun achar(lista: List<ProtocoloRemoto>?) =
-            lista?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
-        achar(cacheProtocolos)?.let { return it }
-        val lista = api.listarProtocolos().paraProtocolos().also { cacheProtocolos = it }
-        return achar(lista) ?: throw RecusaLocal(
-            "o protocolo \"$alvo\" não existe mais na base (desativado ou excluído). " +
-                    "Escolha outro ou envie sem protocolo."
-        )
     }
 
     /** Histórico local de "protocolo aplicado"; some quando as aplicações reais chegam da base. */
@@ -2657,77 +2201,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Nome do pasto -> id na base. Se não existir, cria (mesmo caminho do site). */
-    private suspend fun resolverPasto(nome: String): String? {
-        val alvo = nome.trim()
-        if (alvo.isEmpty()) return null
-        val pastos = cachePastos ?: api.listarPastos().also { cachePastos = it }
-        pastos.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id?.let { return it }
-        try {
-            api.criarPasto(PastoCriarRequest(alvo)).garantirSucesso()
-        } catch (e: HttpException) {
-            if (e.code() != 409) throw e
-        }
-        cachePastos = api.listarPastos()
-        return cachePastos?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
-            ?: throw RecusaLocal("o pasto \"$alvo\" não pôde ser criado na base. Confira o nome do pasto e tente de novo.")
-    }
-
-    /** Nome do fornecedor -> id na base. Se não existir, cria (mesmo caminho do site). */
-    private suspend fun resolverParceiro(nome: String): String? {
-        val alvo = nome.trim()
-        if (alvo.isEmpty()) return null
-        val lista = cacheParceiros ?: api.listarParceiros().paraParceiros().also { cacheParceiros = it }
-        lista.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id?.let { return it }
-        api.criarParceiro(ParceiroCriarRequest(alvo)).garantirSucesso()
-        cacheParceiros = api.listarParceiros().paraParceiros()
-        return cacheParceiros?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
-    }
-
-    /** Traz os fornecedores do site e sobe os que só existem no aparelho. */
-    private suspend fun sincronizarFornecedores(fazendaId: String) {
-        try {
-            val remotos = api.listarParceiros().paraParceiros().also { cacheParceiros = it }
-            val dao = db.fornecedorDao()
-            for (r in remotos) {
-                if (dao.buscarPorNome(fazendaId, r.nome) == null) {
-                    dao.inserir(Fornecedor(fazendaId = fazendaId, nome = r.nome))
-                }
-            }
-            for (local in dao.listar(fazendaId)) {
-                if (remotos.none { it.nome.equals(local.nome, ignoreCase = true) }) {
-                    resolverParceiro(local.nome)
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Fornecedores: não consegui sincronizar: $e")
-        }
-    }
-
-    /** Brinco/RFID/SISBOV -> id na base (para apontar pai e mãe). Null se não achar. */
-    private suspend fun idPorCodigo(codigo: String): String? =
-        api.buscarPorCodigo(codigo.trim()).firstOrNull()?.id
-
-    /**
-     * POST /animais + confirmação buscando pelo brinco (a resposta do POST pode
-     * vir em formato inesperado; a busca devolve o animal com o id).
-     */
-    private suspend fun criarNoBanco(animal: Animal): AnimalDto? {
-        // primeiro o protocolo: se ele não existe mais, nada é criado na base (nem lote/pasto)
-        val protocoloId = resolverProtocolo(animal.protocoloEntrada)
-        val loteId = resolverLote(animal.lote)
-        val pastoId = resolverPasto(animal.pasto)
-        val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
-        val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { idPorCodigo(it) }
-        // O animal não tem coluna de fornecedor na base (fica no registro de compra);
-        // por isso o vínculo animal-fornecedor ainda não é enviado.
-        // sem garantirSucesso um 409/422 passava como sucesso: o duplicado era vinculado
-        // em silêncio e o erro de validação nunca chegava ao usuário
-        api.criarAnimal(animal.paraCriarRequest(loteId, pastoId, paiId, maeId, protocoloId)).garantirSucesso()
-        return api.buscarPorCodigo(animal.brinco).firstOrNull()
-    }
+    // sincronização do rebanho e cadastro na base: SincronizadorRebanho.kt
+    private suspend fun buscarTodosAnimais(status: String = "ativo") = sincronizadorRebanho.buscarTodosAnimais(status)
+    private fun mesmoCadastro(local: Animal, dto: AnimalDto) = sincronizadorRebanho.mesmoCadastro(local, dto)
+    private suspend fun criarNoBanco(animal: Animal) = sincronizadorRebanho.criarNoBanco(animal)
 
     // ------------------------------------------------------------ cache das telas
     // Antes cada tela calculava isto com remember() ao abrir. Só que o remember morre quando
@@ -2789,6 +2266,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "GestBovViewModel"
+        /** Renovar o login no máximo a cada 6 h (cada renovação dá mais 30 dias). */
+        private const val RENOVAR_LOGIN_A_CADA_MS = 6 * 60 * 60 * 1000L
         private const val LIMITE_ANOTACOES_NA_TELA = 40
         private const val LIMITE_ANOTACOES_POR_ANIMAL = 30
         private const val DIAS_GUARDAR_ANOTACOES_ENVIADAS = 14
@@ -2803,7 +2282,6 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         private const val LISTAS_FRESCAS_MS = 2 * 60_000L
 
         /** 500 páginas x 200 = 100 mil animais: bem acima de qualquer fazenda. */
-        private const val MAX_PAGINAS_ANIMAIS = 500
 
         /** Conferir uma pesagem na linha do tempo do dia: 50 páginas x 200 = 10 mil registros. */
         private const val MAX_PAGINAS_CONFERENCIA = 50

@@ -15,7 +15,12 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class Sessao(
     val token: String,
-    val usuario: UsuarioDto
+    val usuario: UsuarioDto,
+    /**
+     * Até quando a base disse que o login vale (millis), na última renovação. A base renova o
+     * MESMO token: o "exp" escrito dentro dele não muda, então vale o que ela informou aqui.
+     */
+    val expiraEm: Long? = null
 ) {
     /** Identifica a fazenda dona dos dados locais. */
     val fazendaId: String get() = usuario.fazenda?.id ?: usuario.id
@@ -25,7 +30,7 @@ data class Sessao(
 }
 
 /** O que vai (cifrado) para o disco. */
-private data class SessaoSalva(val token: String, val usuario: UsuarioDto) {
+private data class SessaoSalva(val token: String, val usuario: UsuarioDto, val expiraEm: Long? = null) {
     override fun toString(): String = "SessaoSalva(token=***)"
 }
 
@@ -46,7 +51,7 @@ class SessionStore(context: Context) {
     fun salvar(sessao: Sessao) {
         // minimização: telefone e foto não são usados pelo app, então não ficam no aparelho
         val usuario = sessao.usuario.copy(telefone = null, avatarUrl = null)
-        val cifrado = CofreDaSessao.cifrar(gson.toJson(SessaoSalva(sessao.token, usuario)))
+        val cifrado = CofreDaSessao.cifrar(gson.toJson(SessaoSalva(sessao.token, usuario, sessao.expiraEm)))
         if (cifrado == null) {
             // sem Keystore utilizável: melhor não guardar do que guardar em texto puro
             Log.w(TAG, "Keystore indisponível: a sessão não será lembrada")
@@ -62,11 +67,13 @@ class SessionStore(context: Context) {
             if (prefs.all.isNotEmpty()) limpar() // restos ilegíveis
             return null
         }
-        if (tokenExpirado(salva.token)) {
+        // renovado pela base (expiraEm no futuro) vale mesmo se o "exp" do token já passou
+        val renovadoValido = salva.expiraEm?.let { it > System.currentTimeMillis() } == true
+        if (!renovadoValido && tokenExpirado(salva.token)) {
             limpar()
             return null
         }
-        return Sessao(salva.token, salva.usuario)
+        return Sessao(salva.token, salva.usuario, salva.expiraEm)
     }
 
     fun limpar() {
@@ -148,9 +155,18 @@ private object CofreDaSessao {
  * houver `exp`, considera expirado (o servidor sempre manda a validade).
  */
 private fun tokenExpirado(token: String): Boolean {
+    val exp = expiracaoDoToken(token) ?: return true
+    return exp <= System.currentTimeMillis()
+}
+
+/** Até quando vale o login, para mostrar ao usuário: o que a base informou ou o "exp" do token. */
+fun validadeDoLogin(sessao: Sessao): Long? = sessao.expiraEm ?: expiracaoDoToken(sessao.token)
+
+/** O "exp" do JWT em millis, ou null se não deu para ler. */
+private fun expiracaoDoToken(token: String): Long? {
     // O JWT deve ter 3 partes separadas por ponto: header.payload.signature
     val partes = token.split(".")
-    if (partes.size != 3) return true
+    if (partes.size != 3) return null
 
     return try {
         val payload = partes[1]
@@ -160,10 +176,8 @@ private fun tokenExpirado(token: String): Boolean {
             Base64.decode(payloadComPadding, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
             Charsets.UTF_8
         )
-        val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong()
-            ?: return true
-        exp * 1000 <= System.currentTimeMillis()
+        Regex("\"exp\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong()?.let { it * 1000 }
     } catch (_: Exception) {
-        true
+        null
     }
 }

@@ -48,6 +48,7 @@ import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.spLimitado
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /** Quantos resultados aparecem dentro do teclado (o resto fica na lista). */
 private const val MAXIMO_NO_TECLADO = 3
@@ -91,6 +92,7 @@ fun TecladoFinalBrinco(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -163,6 +165,7 @@ fun TecladoFinalBrinco(
                 )
             }
         }
+            }
     }
 }
 

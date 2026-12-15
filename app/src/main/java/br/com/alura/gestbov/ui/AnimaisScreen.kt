@@ -199,7 +199,8 @@ fun AnimaisScreen(
     }
 
     val subtitulo = nomeFazenda?.trim()?.takeIf { it.isNotEmpty() }
-        ?.let { "Controle do Rebanho da Fazenda $it" }
+        // nome que já começa com "Fazenda" não repete a palavra ("da Fazenda Fazenda Fulltime")
+        ?.let { if (it.startsWith("fazenda", ignoreCase = true)) "Controle do Rebanho da $it" else "Controle do Rebanho da Fazenda $it" }
         ?: "Controle do rebanho"
 
     val lotesComContagem = remember(animais) {
@@ -364,7 +365,7 @@ fun AnimaisScreen(
                 modifier = Modifier.padding(start = 70.dp, end = 16.dp, bottom = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
-                maxLines = 1,
+                maxLines = if (letraGrande()) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -386,41 +387,6 @@ fun AnimaisScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedTextField(
-                            value = busca,
-                            onValueChange = { busca = it },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                            // com letra grande o texto quebra em duas linhas em vez de ser cortado
-                            placeholder = { Text("Brinco (ou só o final), nome, RFID ou lote", style = MaterialTheme.typography.bodyMedium, maxLines = 2) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = AccentIcon
-                                )
-                            },
-                            trailingIcon = {
-                                if (busca.isNotEmpty()) {
-                                    IconButton(onClick = { busca = "" }) {
-                                        Icon(
-                                            Icons.Outlined.Close,
-                                            contentDescription = "Limpar busca",
-                                            tint = TextSecondary
-                                        )
-                                    }
-                                }
-                            },
-                            singleLine = false,
-                            maxLines = 2,
-                            shape = RoundedCornerShape(10.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            // "buscar" no teclado com um resultado só: já abre a ficha
-                            keyboardActions = KeyboardActions(onSearch = {
-                                filtrados.singleOrNull()?.let(onAbrirFicha)
-                            }),
-                            colors = gestbovFieldColors()
-                        )
-
                         // de luva no curral: teclado numérico grande só com os últimos dígitos
                         OutlinedButton(
                             onClick = {
@@ -1009,7 +975,7 @@ private fun CabecalhoTabela() {
                 color = TextSecondary
             )
             Box(
-                modifier = Modifier.width(76.dp),
+                modifier = Modifier.width(if (letraGrande()) 96.dp else 76.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1028,7 +994,8 @@ private fun CabecalhoTabela() {
                 color = TextSecondary,
                 textAlign = TextAlign.End
             )
-            Spacer(Modifier.width(44.dp))
+            // mesma coluna do lápis da linha (que some com letra grande)
+            if (!letraGrande()) Spacer(Modifier.width(44.dp))
         }
         HorizontalDivider(color = Border, thickness = 1.dp)
     }
@@ -1057,6 +1024,7 @@ private fun LinhaTabela(
         animal.origem.rotuloOrigem()
     ).filter { it.isNotEmpty() }.joinToString(" · ")
 
+    val grande = letraGrande()
     val idadeTexto = formatarIdade(idadeEmMeses(animal.dataNascimento))
     // o que o campeiro procura de relance, colado no brinco: idade (ou, sem ela, a categoria)
     val destaque = idadeTexto ?: animal.categoria.trim().takeIf { it.isNotEmpty() }
@@ -1080,18 +1048,9 @@ private fun LinhaTabela(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = animal.brinco,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AccentText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            // letra grande: a idade desce para baixo do brinco. Lado a lado, o selo "3 anos"
+            // espremia o brinco até sumir (visto no Samsung com "Muito grande")
+            val selo: @Composable () -> Unit = {
                 if (destaque != null) {
                     Text(
                         text = destaque,
@@ -1102,6 +1061,31 @@ private fun LinhaTabela(
                         color = AccentText,
                         maxLines = 1
                     )
+                }
+            }
+            if (grande) {
+                Text(
+                    text = animal.brinco,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AccentText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                selo()
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = animal.brinco,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AccentText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    selo()
                 }
             }
             Text(
@@ -1131,8 +1115,9 @@ private fun LinhaTabela(
             }
         }
 
+        // letra grande: coluna mais larga, senão "Carência" vira "Carên"
         Box(
-            modifier = Modifier.width(76.dp),
+            modifier = Modifier.width(if (grande) 96.dp else 76.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -1173,7 +1158,8 @@ private fun LinhaTabela(
             )
         }
 
-        IconButton(
+        // letra grande: sem o lápis (a linha inteira já abre a ficha) e sobra espaço para o brinco
+        if (!grande) IconButton(
             onClick = onClick,
             modifier = Modifier.size(48.dp)
         ) {

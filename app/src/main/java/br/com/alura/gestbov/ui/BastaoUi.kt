@@ -92,6 +92,7 @@ import android.net.Uri
 import android.content.ContextWrapper
 import android.content.Context
 import android.app.Activity
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /**
  * Recebe cada brinco lido enquanto esta tela estiver na composição.
@@ -348,6 +349,7 @@ private fun ConexaoBastaoSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -486,6 +488,7 @@ private fun ConexaoBastaoSheet(
                 }
             }
         }
+            }
     }
 }
 

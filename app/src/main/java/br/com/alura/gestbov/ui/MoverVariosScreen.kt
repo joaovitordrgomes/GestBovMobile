@@ -2,6 +2,8 @@ package br.com.alura.gestbov.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,11 +23,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,12 +74,15 @@ import br.com.alura.gestbov.data.acharAnimalPorCodigo
 import br.com.alura.gestbov.data.classificarLeituraMover
 import br.com.alura.gestbov.data.jaEstaNoDestino
 import br.com.alura.gestbov.data.montarSelecaoMover
+import br.com.alura.gestbov.data.lotePredominante
 import br.com.alura.gestbov.data.removerDaSelecao
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DangerBg
 import br.com.alura.gestbov.ui.theme.DangerText
+import br.com.alura.gestbov.ui.theme.InfoBg
+import br.com.alura.gestbov.ui.theme.InfoText
 import br.com.alura.gestbov.ui.theme.OnBrand
 import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.SageSurface
@@ -83,6 +93,7 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.WarningBg
 import br.com.alura.gestbov.ui.theme.WarningText
+import br.com.alura.gestbov.ui.theme.letraGrande
 import kotlinx.coroutines.launch
 
 private enum class EtapaMover { LEITURA, ORIGEM, DESTINO, MOVENDO, RESULTADO }
@@ -119,9 +130,19 @@ fun MoverVariosScreen(
         aoTerminar: (ResultadoMoverVarios) -> Unit
     ) -> Unit,
     onVoltar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** "Desfazer" do resultado: devolve os animais para onde estavam ([ResultadoMoverVarios.anteriores]). */
+    onDesfazer: (
+        anteriores: List<Animal>,
+        aoAndar: (Int, Int) -> Unit,
+        aoTerminar: (ResultadoMoverVarios) -> Unit
+    ) -> Unit = { _, _, _ -> }
 ) {
     val snackbar = remember { SnackbarHostState() }
+    // o resultado na tela é de um "Desfazer" (muda os textos e esconde o Desfazer/Tentar de novo)
+    var desfeito by remember { mutableStateOf(false) }
+    var desfazendo by remember { mutableStateOf(false) }
+    var confirmarDesfazer by remember { mutableStateOf(false) }
     val escopo = rememberCoroutineScope()
     var etapa by rememberSaveable { mutableStateOf(EtapaMover.LEITURA) }
     // só os códigos lidos ficam guardados: a lista é refeita com o cadastro atual
@@ -148,6 +169,11 @@ fun MoverVariosScreen(
     val selecao = remember(animais, codigos, origem, removidos, incluidos) {
         montarSelecaoMover(animais, codigos, origem, removidos.toSet(), incluidos.toSet())
     }
+    // As funções abaixo chegam às linhas da lista por referência (::alternarConferido...). O
+    // Compose pode reaproveitar a referência antiga, que enxergaria a seleção antiga: tocar de
+    // novo num conferido conferia outra vez em vez de desmarcar (visto no Samsung). Por isso
+    // elas leem sempre a seleção atual.
+    val selecaoAtual by rememberUpdatedState(selecao)
     val destino = DestinoMover(lote, pasto)
 
     fun avisar(texto: String) {
@@ -162,7 +188,7 @@ fun MoverVariosScreen(
         if (limpo.isEmpty()) return
         if (etapa != EtapaMover.LEITURA && etapa != EtapaMover.DESTINO) return
         // classifica contra a lista ANTES da leitura entrar
-        val leitura = classificarLeituraMover(animais, selecao, limpo, removidos.toSet())
+        val leitura = classificarLeituraMover(animais, selecaoAtual, limpo, removidos.toSet())
         ultima = leitura
         codigos = ArrayList(codigos + limpo)
         if (etapa == EtapaMover.DESTINO) {
@@ -177,6 +203,16 @@ fun MoverVariosScreen(
                 TipoLeituraMover.NAO_CADASTRADO -> avisar("Código $limpo não está cadastrado.")
                 TipoLeituraMover.REPETIDO -> Unit
             }
+        }
+    }
+
+    /** Conferir sem bastão: tocar no animal da lista marca (ou desmarca) como conferido. */
+    fun alternarConferido(animal: Animal) {
+        if (animal.id in selecaoAtual.conferidos) {
+            codigos = removerDaSelecao(animais, codigos, animal)
+            if (ultima?.animal?.id == animal.id) ultima = null
+        } else {
+            registrarLeitura(animal.brinco)
         }
     }
 
@@ -207,6 +243,11 @@ fun MoverVariosScreen(
 
     fun executar(lista: List<Animal>) {
         if (lista.isEmpty() || destino.vazio) return
+        // o lote/pasto do dia sobe para o topo das listas da próxima vez
+        UltimosUsados.usouLote(destino.lote)
+        UltimosUsados.usouPasto(destino.pasto)
+        desfeito = false
+        desfazendo = false
         etapa = EtapaMover.MOVENDO
         progresso = 0 to lista.size
         onMover(
@@ -217,7 +258,29 @@ fun MoverVariosScreen(
         )
     }
 
+    fun desfazer() {
+        val r = resultado ?: return
+        if (r.anteriores.isEmpty()) return
+        desfazendo = true
+        etapa = EtapaMover.MOVENDO
+        progresso = 0 to r.anteriores.size
+        onDesfazer(
+            r.anteriores,
+            { feitos, total -> progresso = feitos to total },
+            { r2 ->
+                resultado = r2; desfeito = true; desfazendo = false; etapa = EtapaMover.RESULTADO
+                // desfez: o "último usado" não pode continuar apontando para o lote que foi desfeito
+                // (ficava um lote vazio no topo, que a pesagem nem mostra)
+                UltimosUsados.usouLote(lotePredominante(r2.movidos))
+                r2.movidos.groupingBy { it.pasto.trim() }.eachCount()
+                    .filterKeys { it.isNotEmpty() }.maxByOrNull { it.value }?.key
+                    ?.let { UltimosUsados.usouPasto(it) }
+            }
+        )
+    }
+
     fun recomecar() {
+        desfeito = false
         escolherOrigem(null)
         brincoManual = ""; lote = null; pasto = null; resultado = null
     }
@@ -255,9 +318,14 @@ fun MoverVariosScreen(
                     EtapaMover.MOVENDO -> "Movendo…"
                     EtapaMover.RESULTADO -> "Pronto"
                 },
-                aplicados = selecao.animais.size,
+                // no resultado o contador mostra o que foi feito, não quantos sobraram na origem
+                aplicados = if (etapa == EtapaMover.RESULTADO) resultado?.movidos?.size ?: 0 else selecao.animais.size,
                 onVoltar = { if (etapa != EtapaMover.MOVENDO) onVoltar() },
-                rotuloContador = "animais"
+                rotuloContador = when {
+                    etapa != EtapaMover.RESULTADO -> "animais"
+                    desfeito -> "devolvidos"
+                    else -> "movidos"
+                }
             )
         }
     ) { padding ->
@@ -274,6 +342,7 @@ fun MoverVariosScreen(
                 },
                 onTirar = ::tirar,
                 onIncluir = ::incluir,
+                onAlternarConferido = ::alternarConferido,
                 onLimparNaoCadastrados = {
                     codigos = codigos.filter { acharAnimalPorCodigo(animais, it) != null }
                 },
@@ -310,19 +379,53 @@ fun MoverVariosScreen(
                 modifier = mod
             )
 
-            EtapaMover.MOVENDO -> Movendo(progresso.first, progresso.second, destino, mod)
+            EtapaMover.MOVENDO -> Movendo(progresso.first, progresso.second, destino, desfazendo, online, mod)
 
             EtapaMover.RESULTADO -> resultado?.let { r ->
                 Resultado(
                     resultado = r,
                     destino = destino,
-                    onTentarDeNovo = { executar(r.falhas.map { it.animal }) },
+                    desfeito = desfeito,
+                    // tentar de novo os que falharam só faz sentido no "mover" (no desfazer, o
+                    // motivo é algo que o app não resolve sozinho)
+                    onTentarDeNovo = if (desfeito) null else ({ executar(r.falhas.map { it.animal }) }),
+                    onDesfazer = if (!desfeito && r.anteriores.isNotEmpty()) ({ confirmarDesfazer = true }) else null,
                     onNovaLeitura = ::recomecar,
                     onConcluir = onVoltar,
                     modifier = mod
                 )
             }
         }
+    }
+
+    if (confirmarDesfazer) {
+        val n = resultado?.anteriores?.size ?: 0
+        AlertDialogPadrao(
+            onDismissRequest = { confirmarDesfazer = false },
+            title = { Text("Desfazer a transferência?") },
+            text = {
+                Text(
+                    "${qtdTexto(n)} ${if (n == 1) "volta" else "voltam"} para o lote e o pasto em que " +
+                            "${if (n == 1) "estava" else "estavam"} antes. Fica registrado no histórico."
+                )
+            },
+            // botões grandes (de luva): Desfazer em cima, Cancelar embaixo, na largura toda
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { confirmarDesfazer = false; desfazer() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
+                    ) { Text("Desfazer", style = MaterialTheme.typography.titleSmall) }
+                    OutlinedButton(
+                        onClick = { confirmarDesfazer = false },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Cancelar", style = MaterialTheme.typography.titleSmall, color = TextPrimary) }
+                }
+            }
+        )
     }
 }
 
@@ -337,6 +440,7 @@ private fun Lendo(
     onAdicionarManual: () -> Unit,
     onTirar: (Animal) -> Unit,
     onIncluir: (Animal) -> Unit,
+    onAlternarConferido: (Animal) -> Unit,
     onLimparNaoCadastrados: () -> Unit,
     onZerar: () -> Unit,
     onEscolherOrigem: () -> Unit,
@@ -346,7 +450,8 @@ private fun Lendo(
 ) {
     val origem = selecao.origem
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        // imePadding: com o teclado aberto a lista encolhe e o campo "Brinco" sobe junto
+        modifier = modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -438,6 +543,8 @@ private fun Lendo(
                 },
                 conferido = if (origem == null) null else animal.id in selecao.conferidos,
                 onTirar = { onTirar(animal) },
+                // lote/pasto inteiro: um toque na linha confere o animal (sem bastão)
+                onTocar = if (origem != null) ({ onAlternarConferido(animal) }) else null,
                 // conferido sobe para o topo deslizando (dá para ver o movimento)
                 modifier = Modifier.animateItem()
             )
@@ -631,7 +738,7 @@ private fun ContadorOrigem(selecao: SelecaoMover, origem: OrigemMover, onMontarN
         Text(
             text = when {
                 total == 0 -> "Nenhum animal neste ${if (origem.tipo == TipoOrigem.LOTE) "lote" else "pasto"}."
-                conferidos == 0 -> "Conferência opcional: passe o bastão nos animais do curral para marcar quem está aqui."
+                conferidos == 0 -> "Conferência opcional: passe o bastão (ou toque no animal da lista) para marcar quem está aqui."
                 completo -> "✓ Todos os $total conferidos."
                 else -> "Conferidos $conferidos de $total · faltam: ${textoFaltantes(faltam.map { it.brinco })}"
             },
@@ -659,12 +766,15 @@ private fun LinhaAnimal(
     destaque: String?,
     conferido: Boolean?,
     onTirar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTocar: (() -> Unit)? = null
 ) {
     val forma = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clip(forma)
+            .then(if (onTocar != null) Modifier.clickable(onClick = onTocar) else Modifier)
             .background(if (destaque != null) WarningBg else Surface, forma)
             .border(if (destaque != null) 2.dp else 1.dp, if (destaque != null) WarningText else Border, forma)
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -730,8 +840,9 @@ private fun EscolherOrigem(
         if (nomesLotes.isEmpty()) {
             item { Text("Nenhum lote cadastrado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
         }
-        items(nomesLotes, key = { "ol_" + it.lowercase() }) { nome ->
-            OpcaoDestino(nome, qtdTexto(porLote[nome.trim().lowercase()] ?: 0), false) {
+        items(nomesLotes.comUltimoNoTopo(UltimosUsados.lote), key = { "ol_" + it.lowercase() }) { nome ->
+            OpcaoDestino(nome, detalheComUltimo(porLote[nome.trim().lowercase()] ?: 0, ehUltimoUsado(nome, UltimosUsados.lote)), false) {
+                UltimosUsados.usouLote(nome)
                 onEscolher(OrigemMover(TipoOrigem.LOTE, nome))
             }
         }
@@ -739,8 +850,9 @@ private fun EscolherOrigem(
         if (nomesPastos.isEmpty()) {
             item { Text("Nenhum pasto cadastrado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
         }
-        items(nomesPastos, key = { "op_" + it.lowercase() }) { nome ->
-            OpcaoDestino(nome, qtdTexto(porPasto[nome.trim().lowercase()] ?: 0), false) {
+        items(nomesPastos.comUltimoNoTopo(UltimosUsados.pasto), key = { "op_" + it.lowercase() }) { nome ->
+            OpcaoDestino(nome, detalheComUltimo(porPasto[nome.trim().lowercase()] ?: 0, ehUltimoUsado(nome, UltimosUsados.pasto)), false) {
+                UltimosUsados.usouPasto(nome)
                 onEscolher(OrigemMover(TipoOrigem.PASTO, nome))
             }
         }
@@ -783,7 +895,12 @@ private fun EscolherDestino(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (!online) {
-            item { AvisoLaranja("Sem internet: animais que já estão na base não podem ser movidos agora.") }
+            item {
+                AvisoTranquilo(
+                    "Sem internet, pode mover normalmente. Fica salvo no celular e vai para a base " +
+                            "sozinho quando o sinal voltar."
+                )
+            }
         }
 
         // conferência pela metade: quem vai?
@@ -818,14 +935,22 @@ private fun EscolherDestino(
 
         item { TituloSecao("Lote de destino", Modifier.padding(top = 4.dp)) }
         item { OpcaoDestino("Não mudar o lote", null, lote == null) { onLote(null) } }
-        items(nomesLotes, key = { "l_" + it.lowercase() }) { nome ->
-            OpcaoDestino(nome, qtdTexto(porLote[nome.trim().lowercase()] ?: 0), lote.equals(nome, true)) { onLote(nome) }
+        items(nomesLotes.comUltimoNoTopo(UltimosUsados.lote), key = { "l_" + it.lowercase() }) { nome ->
+            OpcaoDestino(
+                nome,
+                detalheComUltimo(porLote[nome.trim().lowercase()] ?: 0, ehUltimoUsado(nome, UltimosUsados.lote)),
+                lote.equals(nome, true)
+            ) { onLote(nome) }
         }
 
         item { TituloSecao("Pasto de destino", Modifier.padding(top = 12.dp)) }
         item { OpcaoDestino("Não mudar o pasto", null, pasto == null) { onPasto(null) } }
-        items(nomesPastos, key = { "p_" + it.lowercase() }) { nome ->
-            OpcaoDestino(nome, qtdTexto(porPasto[nome.trim().lowercase()] ?: 0), pasto.equals(nome, true)) { onPasto(nome) }
+        items(nomesPastos.comUltimoNoTopo(UltimosUsados.pasto), key = { "p_" + it.lowercase() }) { nome ->
+            OpcaoDestino(
+                nome,
+                detalheComUltimo(porPasto[nome.trim().lowercase()] ?: 0, ehUltimoUsado(nome, UltimosUsados.pasto)),
+                pasto.equals(nome, true)
+            ) { onPasto(nome) }
         }
         if (nomesPastos.isEmpty()) {
             item { Text("Nenhum pasto cadastrado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
@@ -879,6 +1004,25 @@ private fun EscolherDestino(
     }
 }
 
+/**
+ * Aviso de que está tudo bem (sem internet não é erro): azul, com o ícone da nuvem.
+ * Antes era laranja e o peão lia como "deu errado".
+ */
+@Composable
+private fun AvisoTranquilo(texto: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(InfoBg, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = InfoText, modifier = Modifier.size(24.dp))
+        Text(texto, style = MaterialTheme.typography.bodyMedium, color = InfoText)
+    }
+}
+
 @Composable
 private fun AvisoLaranja(texto: String) {
     Text(
@@ -910,38 +1054,74 @@ private fun OpcaoDestino(texto: String, detalhe: String?, selecionado: Boolean, 
             Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = SuccessText, modifier = Modifier.size(20.dp))
             Text(" ")
         }
-        Text(
-            text = texto,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall,
-            color = if (selecionado) SuccessText else TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (detalhe != null) {
-            Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        // letra grande: o detalhe ("último usado · 11 animais") desce para baixo do nome;
+        // lado a lado ele cortava o nome do lote ("TESTE …")
+        if (letraGrande() && detalhe != null) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = texto,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selecionado) SuccessText else TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        } else {
+            Text(
+                text = texto,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selecionado) SuccessText else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (detalhe != null) {
+                Text(detalhe, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
         }
     }
 }
 
 private fun qtdTexto(n: Int) = if (n == 1) "1 animal" else "$n animais"
 
+/** "12 animais" ou "último usado · 12 animais". */
+private fun detalheComUltimo(qtd: Int, ultimo: Boolean) =
+    if (ultimo) "último usado · ${qtdTexto(qtd)}" else qtdTexto(qtd)
+
 // ============================================================ 3. movendo / resultado
 
 @Composable
-private fun Movendo(feitos: Int, total: Int, destino: DestinoMover, modifier: Modifier = Modifier) {
+private fun Movendo(
+    feitos: Int,
+    total: Int,
+    destino: DestinoMover,
+    desfazendo: Boolean,
+    online: Boolean,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Movendo $feitos de $total…", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+        // gravar no celular é instantâneo; com internet, o fim é o envio para a base
+        Text(
+            text = when {
+                feitos >= total && online -> "Enviando para a base…"
+                desfazendo -> "Desfazendo $feitos de $total…"
+                else -> "Movendo $feitos de $total…"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary
+        )
         LinearProgressIndicator(
             progress = { if (total == 0) 0f else feitos.toFloat() / total },
             modifier = Modifier.fillMaxWidth().heightIn(min = 10.dp),
             color = PrimaryGreen
         )
         Text(
-            "Para ${destino.descricao()}. Não feche o app até terminar.",
+            if (desfazendo) "Voltando para o lote e o pasto de antes. Não feche o app até terminar."
+            else "Para ${destino.descricao()}. Não feche o app até terminar.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -952,7 +1132,9 @@ private fun Movendo(feitos: Int, total: Int, destino: DestinoMover, modifier: Mo
 private fun Resultado(
     resultado: ResultadoMoverVarios,
     destino: DestinoMover,
-    onTentarDeNovo: () -> Unit,
+    desfeito: Boolean,
+    onTentarDeNovo: (() -> Unit)?,
+    onDesfazer: (() -> Unit)?,
     onNovaLeitura: () -> Unit,
     onConcluir: () -> Unit,
     modifier: Modifier = Modifier
@@ -980,13 +1162,20 @@ private fun Resultado(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val cor = if (resultado.tudoCerto) SuccessText else WarningText
+                    val n = resultado.movidos.size
                     Text(
-                        "${qtdTexto(resultado.movidos.size)} movido${if (resultado.movidos.size == 1) "" else "s"}",
+                        if (desfeito) "${qtdTexto(n)} devolvido${if (n == 1) "" else "s"}"
+                        else "${qtdTexto(n)} movido${if (n == 1) "" else "s"}",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = cor
                     )
-                    Text("Para ${destino.descricao()}.", style = MaterialTheme.typography.bodyMedium, color = cor)
+                    Text(
+                        if (desfeito) "Voltaram para o lote e o pasto de antes."
+                        else "Para ${destino.descricao()}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cor
+                    )
                     if (resultado.jaEstavam.isNotEmpty()) {
                         Text(
                             "${qtdTexto(resultado.jaEstavam.size)} já estava${if (resultado.jaEstavam.size == 1) "" else "m"} lá.",
@@ -998,9 +1187,32 @@ private fun Resultado(
             }
         }
 
+        // sem internet: já valeu no celular, falta subir
+        if (resultado.aguardandoEnvio > 0) {
+            item {
+                AvisoTranquilo(
+                    "Salvo no celular. Vai para a base sozinho quando o sinal voltar, " +
+                            "não precisa fazer nada."
+                )
+            }
+        }
+
+        if (onDesfazer != null) {
+            item {
+                OutlinedButton(
+                    onClick = onDesfazer,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, tint = AccentText, modifier = Modifier.size(20.dp))
+                    Text("  Desfazer: voltar todos para onde estavam", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                }
+            }
+        }
+
         if (resultado.falhas.isNotEmpty()) {
             item {
-                Text("Não foram movidos (${resultado.falhas.size})", style = MaterialTheme.typography.titleMedium, color = DangerText)
+                Text((if (desfeito) "Não voltaram" else "Não foram movidos") + " (${resultado.falhas.size})", style = MaterialTheme.typography.titleMedium, color = DangerText)
             }
             items(resultado.falhas, key = { "x_" + it.animal.id }) { f ->
                 Column(
@@ -1013,7 +1225,7 @@ private fun Resultado(
                     Text(f.motivo, style = MaterialTheme.typography.bodySmall, color = DangerText)
                 }
             }
-            item {
+            if (onTentarDeNovo != null) item {
                 Button(
                     onClick = onTentarDeNovo,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),

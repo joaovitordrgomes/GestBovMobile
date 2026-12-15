@@ -20,6 +20,10 @@ object Aparencia {
     private const val ARQUIVO = "gestbov_aparencia"
     private var prefs: SharedPreferences? = null
 
+    /** "?" começa embaixo à esquerda: no meio da direita ficava em cima dos botões "Adicionar"/X. */
+    const val AJUDA_X_PADRAO = 0f
+    const val AJUDA_Y_PADRAO = 0.84f
+
     const val FONTE_NORMAL = 1f
     const val FONTE_GRANDE = 1.15f
     const val FONTE_MUITO_GRANDE = 1.3f
@@ -38,6 +42,17 @@ object Aparencia {
         private set
     var segundosDesfazer by mutableStateOf(SEGUNDOS_DESFAZER_PADRAO)
         private set
+    /** Mandar o que ficou no celular quando a internet voltar, mesmo com o app fechado. */
+    var envioSegundoPlano by mutableStateOf(true)
+        private set
+    /** Botão "?" flutuante de ajuda. Arrastar até a lixeira desliga; Configurações religa. */
+    var botaoAjuda by mutableStateOf(true)
+        private set
+    /** Onde o "?" foi deixado (fração da tela: 0 = esquerda/topo, 1 = direita/baixo). */
+    var ajudaX by mutableStateOf(AJUDA_X_PADRAO)
+        private set
+    var ajudaY by mutableStateOf(AJUDA_Y_PADRAO)
+        private set
 
     /** Chamar no onCreate de cada Activity, antes do setContent. */
     fun iniciar(contexto: Context) {
@@ -48,6 +63,10 @@ object Aparencia {
         altoContraste = p.getBoolean("alto_contraste", false)
         salvarAoLerBastao = p.getBoolean("salvar_ao_ler_bastao", false)
         falarPesagem = p.getBoolean("falar_pesagem", false)
+        envioSegundoPlano = p.getBoolean("envio_segundo_plano", true)
+        botaoAjuda = p.getBoolean("botao_ajuda", true)
+        ajudaX = p.getFloat("ajuda_x", AJUDA_X_PADRAO).coerceIn(0f, 1f)
+        ajudaY = p.getFloat("ajuda_y", AJUDA_Y_PADRAO).coerceIn(0f, 1f)
         segundosDesfazer = p.getInt("segundos_desfazer", SEGUNDOS_DESFAZER_PADRAO)
             .coerceIn(OPCOES_SEGUNDOS_DESFAZER.first(), OPCOES_SEGUNDOS_DESFAZER.last())
     }
@@ -71,6 +90,23 @@ object Aparencia {
         val v = valor.coerceIn(OPCOES_SEGUNDOS_DESFAZER.first(), OPCOES_SEGUNDOS_DESFAZER.last())
         segundosDesfazer = v
         prefs?.edit()?.putInt("segundos_desfazer", v)?.apply()
+    }
+
+    fun definirEnvioSegundoPlano(valor: Boolean) {
+        envioSegundoPlano = valor
+        prefs?.edit()?.putBoolean("envio_segundo_plano", valor)?.apply()
+    }
+
+    fun definirBotaoAjuda(valor: Boolean) {
+        botaoAjuda = valor
+        prefs?.edit()?.putBoolean("botao_ajuda", valor)?.apply()
+    }
+
+    /** Guarda onde o "?" foi solto (vale também depois de fechar o app). */
+    fun definirPosicaoAjuda(x: Float, y: Float) {
+        ajudaX = x.coerceIn(0f, 1f)
+        ajudaY = y.coerceIn(0f, 1f)
+        prefs?.edit()?.putFloat("ajuda_x", ajudaX)?.putFloat("ajuda_y", ajudaY)?.apply()
     }
 
     fun definirFalarPesagem(valor: Boolean) {

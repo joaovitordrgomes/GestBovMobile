@@ -599,7 +599,8 @@ private fun GradeAtalhos(
                 icone = Icons.Outlined.AppRegistration,
                 fundo = SageSurface,
                 corTitulo = TextPrimary,
-                corDescricao = TextLightSecondary,
+                // TextSecondary segue o tema (o cinza fixo sumia no fundo escuro e no sol)
+                corDescricao = TextSecondary,
                 fundoIcone = DarkGreen,
                 borda = Border,
                 onClick = onAbrirAnimais,
@@ -811,8 +812,11 @@ private fun StatusEnvio(
             fundo = SuccessBg, cor = SuccessText, icone = Icons.Outlined.CloudDone
         )
     }
-    val quando = ultimaSincronizacao?.let { "Última sincronização: ${textoQuando(it)}" }
-        ?: "Ainda não sincronizou neste celular"
+    // letra grande: frase curta e botão só com o ícone (a frase quebrava em ": hoje às")
+    val grande = letraGrande()
+    val quando = ultimaSincronizacao?.let {
+        if (grande) "Sincronizado ${textoQuando(it)}" else "Última sincronização: ${textoQuando(it)}"
+    } ?: "Ainda não sincronizou neste celular"
 
     Row(
         modifier = Modifier
@@ -852,7 +856,16 @@ private fun StatusEnvio(
                 color = situacao.cor
             )
         } else {
-            TextButton(onClick = onSincronizar, enabled = online) {
+            if (grande) {
+                IconButton(onClick = onSincronizar, enabled = online, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = "Sincronizar",
+                        tint = if (online) situacao.cor else situacao.cor.copy(alpha = 0.4f),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            } else TextButton(onClick = onSincronizar, enabled = online) {
                 Icon(
                     imageVector = Icons.Outlined.Sync,
                     contentDescription = null,

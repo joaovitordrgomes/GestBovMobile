@@ -249,7 +249,11 @@ data class FalhaMover(val animal: Animal, val motivo: String)
 data class ResultadoMoverVarios(
     val movidos: List<Animal>,
     val jaEstavam: List<Animal>,
-    val falhas: List<FalhaMover>
+    val falhas: List<FalhaMover>,
+    /** Como os movidos estavam antes (mesma ordem): é o que o "Desfazer" devolve. */
+    val anteriores: List<Animal> = emptyList(),
+    /** Movidos que já estão na base mas ainda esperam internet para subir (fila). */
+    val aguardandoEnvio: Int = 0
 ) {
     val tudoCerto: Boolean get() = falhas.isEmpty()
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -165,7 +166,7 @@ fun ConferenciaCurralScreen(
             EscolherLote(
                 animais = animais,
                 nomesLotes = nomesLotes,
-                onEscolher = { lote = it; codigos = emptyList() },
+                onEscolher = { lote = it; codigos = emptyList(); UltimosUsados.usouLote(it) },
                 modifier = Modifier.padding(padding)
             )
         } else {
@@ -187,6 +188,7 @@ fun ConferenciaCurralScreen(
                     brincoManual = ""
                 },
                 onZerar = { codigos = emptyList() },
+                onConferirBrinco = { registrarLeitura(it) },
                 onTrocarLote = { lote = null; codigos = emptyList(); brincoManual = "" },
                 modifier = Modifier.padding(padding)
             )
@@ -232,8 +234,10 @@ private fun EscolherLote(
                 )
             }
         }
-        items(nomesLotes, key = { it.lowercase() }) { nome ->
+        // o lote usado por último (pesagem, conferência, mover) vem primeiro, marcado
+        items(nomesLotes.comUltimoNoTopo(UltimosUsados.lote), key = { it.lowercase() }) { nome ->
             val qtd = quantidades[nome.trim().lowercase()] ?: 0
+            val ultimo = ehUltimoUsado(nome, UltimosUsados.lote)
             OutlinedButton(
                 onClick = { onEscolher(nome) },
                 modifier = Modifier
@@ -250,9 +254,9 @@ private fun EscolherLote(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (qtd == 1) "1 animal" else "$qtd animais",
+                    text = (if (ultimo) "último usado · " else "") + if (qtd == 1) "1 animal" else "$qtd animais",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = if (ultimo) AccentText else TextSecondary
                 )
             }
         }
@@ -271,19 +275,22 @@ private fun Conferindo(
     onBrincoManual: (String) -> Unit,
     onConferirManual: () -> Unit,
     onZerar: () -> Unit,
+    /** Conferir sem bastão: tocar num brinco que falta conta como lido. */
+    onConferirBrinco: (String) -> Unit,
     onTrocarLote: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fora = conferencia.foraDoLote
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        // imePadding: com o teclado aberto a lista encolhe e o campo "Brinco" sobe junto
+        modifier = modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // aviso/retorno da última leitura: é o que o peão olha primeiro
         item { UltimaLeitura(conferencia, movendo, onMover) }
 
-        item { Andamento(conferencia) }
+        item { Andamento(conferencia, onConferirBrinco) }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -420,7 +427,7 @@ private fun UltimaLeitura(c: ConferenciaCurral, movendo: Set<Long>, onMover: (Le
 
 /** "12 de 48 do lote lidos" + quem ainda não passou pelo bastão. */
 @Composable
-private fun Andamento(c: ConferenciaCurral) {
+private fun Andamento(c: ConferenciaCurral, onConferirBrinco: (String) -> Unit) {
     val lidos = c.doLote.size
     val forma = RoundedCornerShape(20.dp)
     Column(
@@ -448,8 +455,34 @@ private fun Andamento(c: ConferenciaCurral) {
             style = MaterialTheme.typography.bodyMedium,
             color = if (c.loteCompleto) SuccessText else WarningText
         )
+        // sem bastão: tocar no brinco que falta conta como lido (botões grandes, para luva)
+        if (c.faltam.isNotEmpty() && c.totalNoLote > 0) {
+            Text("Sem bastão? Toque no brinco que está no curral:", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            LinhaQuebravel(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                c.faltam.take(MAXIMO_BOTOES_FALTANTES).forEach { brinco ->
+                    OutlinedButton(
+                        onClick = { onConferirBrinco(brinco) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text(brinco, style = MaterialTheme.typography.titleSmall, color = TextPrimary) }
+                }
+            }
+            if (c.faltam.size > MAXIMO_BOTOES_FALTANTES) {
+                Text(
+                    "e mais ${c.faltam.size - MAXIMO_BOTOES_FALTANTES}: use o bastão ou digite o brinco.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
     }
 }
+
+/** Quantos brincos que faltam viram botão (o resto: bastão ou digitar). */
+private const val MAXIMO_BOTOES_FALTANTES = 40
 
 @Composable
 private fun LinhaForaDoLote(

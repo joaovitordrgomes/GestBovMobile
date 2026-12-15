@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /**
  * AlertDialog centralizado para manter a identidade visual do GestBov.
@@ -32,9 +33,10 @@ fun AlertDialogPadrao(
         titleContentColor = TextPrimary,
         textContentColor = TextSecondary,
         iconContentColor = MaterialTheme.colorScheme.primary,
-        confirmButton = confirmButton,
-        dismissButton = dismissButton,
-        title = title,
-        text = text
+        // a janela do diálogo volta para a letra do sistema: cada parte recebe a letra do app
+        confirmButton = { LetraDoAppEmJanela(confirmButton) },
+        dismissButton = { LetraDoAppEmJanela(dismissButton) },
+        title = title?.let { t -> { LetraDoAppEmJanela(t) } },
+        text = text?.let { t -> { LetraDoAppEmJanela(t) } }
     )
 }

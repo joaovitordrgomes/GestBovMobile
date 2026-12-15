@@ -92,6 +92,7 @@ import br.com.alura.gestbov.ui.theme.WarningBg
 import br.com.alura.gestbov.ui.theme.WarningText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /*
  * Botão e folha de conexão da BALANÇA (KM3-Plus, Bluetooth Clássico SPP).
@@ -298,6 +299,7 @@ private fun ConexaoBalancaSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -436,6 +438,7 @@ private fun ConexaoBalancaSheet(
                 }
             }
         }
+            }
     }
 }
 

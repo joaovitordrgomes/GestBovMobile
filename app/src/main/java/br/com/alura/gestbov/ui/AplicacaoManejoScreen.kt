@@ -61,6 +61,9 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1091,21 +1094,18 @@ fun CabecalhoManejo(
                 spotColor = PrimaryGreen.copy(alpha = 0.30f)
             )
             .background(PrimaryGreen, forma)
+            // círculos decorativos desenhados, e não Boxes de 210/110 dp: um filho de 210 dp
+            // deixava o cabeçalho com no mínimo 210 dp de altura (a faixa verde vazia embaixo
+            // do título, vista no Samsung)
+            .clip(forma)
+            .drawBehind {
+                val cor = Color.White.copy(alpha = 0.07f)
+                val r1 = 105.dp.toPx()
+                drawCircle(cor, r1, Offset(size.width - r1 + 70.dp.toPx(), r1 - 70.dp.toPx()))
+                val r2 = 55.dp.toPx()
+                drawCircle(cor, r2, Offset(size.width - r2 + 20.dp.toPx(), r2 - 20.dp.toPx()))
+            }
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 70.dp, y = (-70).dp)
-                .size(210.dp)
-                .background(Color.White.copy(alpha = 0.07f), CircleShape)
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 20.dp, y = (-20).dp)
-                .size(110.dp)
-                .background(Color.White.copy(alpha = 0.07f), CircleShape)
-        )
 
         Row(
             modifier = Modifier

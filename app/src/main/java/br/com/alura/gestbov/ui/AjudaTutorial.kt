@@ -1,6 +1,16 @@
 package br.com.alura.gestbov.ui
 
 import androidx.compose.foundation.background
+import br.com.alura.gestbov.ui.theme.DangerText
+import br.com.alura.gestbov.ui.theme.DangerBg
+import br.com.alura.gestbov.ui.theme.Aparencia
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.shape.RoundedCornerShape
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +60,7 @@ import br.com.alura.gestbov.ui.theme.Surface
 import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 
 /**
  * Assunto da ajuda: uma entrada por tela do app, com o passo a passo de uso.
@@ -138,7 +149,8 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Lote ou pasto inteiro: toque em Mover um lote ou pasto inteiro e escolha a origem. Todos entram na lista. Passar o bastão é opcional e serve para conferir quem está no curral (✓) e ver quem falta.",
             "Animal de fora da origem dá aviso laranja e só entra se você tocar em Incluir. Leu por engano? O X ao lado do brinco tira da lista.",
             "Toque em Escolher destino, escolha o lote novo, o pasto novo ou os dois e confirme uma vez só. Com a conferência pela metade, escolha se vão só os conferidos ou todos.",
-            "Cada animal ganha a transferência no histórico. Quem não pôde ser movido aparece com o motivo e o botão Tentar de novo. Precisa de internet para animais que já estão na base."
+            "Cada animal ganha a transferência no histórico. Funciona sem internet: o animal muda no celular na hora e a troca sobe sozinha quando o sinal voltar.",
+            "Moveu errado? No resultado, toque em Desfazer: todos voltam para o lote e o pasto de antes. O último lote e pasto usados aparecem no topo das listas."
         )
     ),
     ANOTACOES(
@@ -185,13 +197,14 @@ private val DICAS_GERAIS = listOf(
     "A faixa de conexão (embaixo) mostra quantos registros aguardam envio. Toque em Enviar agora para sincronizar na hora, ou no X para esconder o aviso.",
     "Bastão que não lê? Confira se o Bluetooth está ligado, se ele está conectado em Dispositivos e se o brinco está perto da antena.",
     "O botão de voltar do celular leva para a tela anterior. Na tela inicial, ele fecha o app (avisando antes se houver coisa só no celular).",
-    "Este botão \"?\" pode ser arrastado: se ele estiver na frente de algo, segure e mova para outro canto."
+    "Este botão \"?\" pode ser arrastado: se ele estiver na frente de algo, segure e mova para outro canto. Para tirar de vez, arraste até a lixeira que aparece embaixo; em Configurações dá para trazer de volta."
 )
 
 /**
  * Botão "?" flutuante, disponível em qualquer tela: abre o tutorial da tela atual
- * (e as dicas gerais). Dá para arrastar para onde não atrapalhe; a posição fica
- * guardada enquanto o app está aberto.
+ * (e as dicas gerais). Dá para arrastar para onde não atrapalhe; a posição fica guardada
+ * no celular. Enquanto arrasta, aparece uma lixeira embaixo: soltar o "?" nela tira o botão
+ * de todas as telas (Configurações > "Botão de ajuda (?)" traz de volta).
  *
  * Deve ser colocado dentro de um Box que ocupa a área toda da tela.
  */
@@ -203,13 +216,19 @@ fun BotaoAjuda(
     /** false = esconde o botão (ex.: teclado aberto). */
     visivel: Boolean = true,
     /** Se informado, a ajuda mostra o botão "Rever o tour do app". */
-    onRever: (() -> Unit)? = null
+    onRever: (() -> Unit)? = null,
+    /** false = sem a lixeira (no tour o botão precisa ficar). */
+    podeRemover: Boolean = true
 ) {
+    val contexto = LocalContext.current
     var aberto by rememberSaveable { mutableStateOf(false) }
-    // posição em fração do espaço livre (0 = esquerda/topo, 1 = direita/baixo)
-    var fracaoX by rememberSaveable { mutableStateOf(1f) }
-    var fracaoY by rememberSaveable { mutableStateOf(0.62f) }
+    // posição em fração do espaço livre (0 = esquerda/topo, 1 = direita/baixo); começa onde foi deixado
+    var fracaoX by remember { mutableStateOf(Aparencia.ajudaX) }
+    var fracaoY by remember { mutableStateOf(Aparencia.ajudaY) }
+    var arrastando by remember { mutableStateOf(false) }
+    var sobreLixeira by remember { mutableStateOf(false) }
     val tamanho = 44.dp
+    val tamanhoLixeira = 64.dp
 
     if (visivel) {
         BoxWithConstraints(
@@ -220,8 +239,57 @@ fun BotaoAjuda(
         ) {
             val densidade = LocalDensity.current
             val tamanhoPx = with(densidade) { tamanho.toPx() }
-            val folgaX = with(densidade) { maxWidth.toPx() } - tamanhoPx
-            val folgaY = with(densidade) { maxHeight.toPx() } - tamanhoPx
+            val larguraPx = with(densidade) { maxWidth.toPx() }
+            val alturaPx = with(densidade) { maxHeight.toPx() }
+            val folgaX = larguraPx - tamanhoPx
+            val folgaY = alturaPx - tamanhoPx
+            // centro da lixeira: embaixo, no meio
+            val lixeiraX = larguraPx / 2f
+            val lixeiraY = alturaPx - with(densidade) { (24.dp + tamanhoLixeira / 2).toPx() }
+            val raioAlvo = with(densidade) { 56.dp.toPx() }
+
+            fun pertoDaLixeira(): Boolean {
+                val cx = fracaoX * folgaX + tamanhoPx / 2f
+                val cy = fracaoY * folgaY + tamanhoPx / 2f
+                val dx = cx - lixeiraX
+                val dy = cy - lixeiraY
+                return dx * dx + dy * dy <= raioAlvo * raioAlvo
+            }
+
+            if (arrastando && podeRemover) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        if (sobreLixeira) "Solte para tirar o botão" else "Arraste até aqui para tirar",
+                        modifier = Modifier
+                            .background(Surface, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(if (sobreLixeira) tamanhoLixeira + 12.dp else tamanhoLixeira)
+                            .background(
+                                if (sobreLixeira) DangerText else DangerBg,
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = if (sobreLixeira) OnBrand else DangerText,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+            }
 
             Box(
                 modifier = Modifier
@@ -230,12 +298,40 @@ fun BotaoAjuda(
                     .alvoTour("ajuda.botao")
                     .shadow(4.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(PrimaryGreen.copy(alpha = 0.92f), CircleShape)
-                    .pointerInput(folgaX, folgaY) {
-                        detectDragGestures { change, arrasto ->
+                    .background(
+                        if (sobreLixeira) DangerText else PrimaryGreen.copy(alpha = 0.92f),
+                        CircleShape
+                    )
+                    .pointerInput(folgaX, folgaY, podeRemover) {
+                        detectDragGestures(
+                            onDragStart = { arrastando = true },
+                            onDragEnd = {
+                                val tirar = podeRemover && pertoDaLixeira()
+                                arrastando = false
+                                sobreLixeira = false
+                                if (tirar) {
+                                    // volta para o lugar padrão, para quando for religado
+                                    Aparencia.definirPosicaoAjuda(Aparencia.AJUDA_X_PADRAO, Aparencia.AJUDA_Y_PADRAO)
+                                    Aparencia.definirBotaoAjuda(false)
+                                    Toast.makeText(
+                                        contexto,
+                                        "Botão de ajuda tirado. Para trazer de volta: Configurações > Botão de ajuda (?).",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Aparencia.definirPosicaoAjuda(fracaoX, fracaoY)
+                                }
+                            },
+                            onDragCancel = {
+                                arrastando = false
+                                sobreLixeira = false
+                                Aparencia.definirPosicaoAjuda(fracaoX, fracaoY)
+                            }
+                        ) { change, arrasto ->
                             change.consume()
                             if (folgaX > 0f) fracaoX = (fracaoX + arrasto.x / folgaX).coerceIn(0f, 1f)
                             if (folgaY > 0f) fracaoY = (fracaoY + arrasto.y / folgaY).coerceIn(0f, 1f)
+                            sobreLixeira = podeRemover && pertoDaLixeira()
                         }
                     }
                     .clickable { aberto = true }
@@ -276,6 +372,7 @@ private fun AjudaSheet(topico: TopicoAjuda, onDismiss: () -> Unit, onRever: (() 
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Surface
     ) {
+        LetraDoAppEmJanela {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -323,6 +420,7 @@ private fun AjudaSheet(topico: TopicoAjuda, onDismiss: () -> Unit, onRever: (() 
                 }
             }
         }
+            }
     }
 }
 

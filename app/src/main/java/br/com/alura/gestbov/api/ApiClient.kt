@@ -31,7 +31,7 @@ object ApiClient {
     /**
      * @param tokenProvider devolve o token atual (ou null se não há sessão).
      * @param aoNaoAutorizado chamado quando a API responde 401 com um token enviado:
-     *        sessão expirada (o token vale 8h e não tem refresh) -> mandar para o login.
+     *        sessão expirada (o token vale 30 dias e é renovado em POST /auth/renovar) -> mandar para o login.
      */
     fun criar(
         tokenProvider: () -> String?,

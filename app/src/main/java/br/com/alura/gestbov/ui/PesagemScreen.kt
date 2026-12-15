@@ -54,6 +54,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import br.com.alura.gestbov.ui.theme.letraGrande
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -401,7 +403,11 @@ fun PesagemScreen(
     val jaPesado = animal != null && pesagens.any { it.animalId == animal.id }
 
     // ---- conferência do lote: quem já foi pesado nesta sessão e quem falta
-    val lotes = remember(animais) { lotesParaPesagem(animais) }
+    // o lote usado por último (pesagem, conferência, mover) vem primeiro, marcado
+    val lotes = remember(animais, UltimosUsados.lote) {
+        lotesParaPesagem(animais).comUltimoNoTopo(UltimosUsados.lote) { it.nome }
+    }
+    LaunchedEffect(lote) { UltimosUsados.usouLote(lote) }
     // Como terminou a última pesagem salva do lote (sobrevive ao app fechar).
     val ultima = remember(animais, lote, eventos) {
         lote?.let { ultimaPesagemDoLote(animais, it, eventos) }
@@ -666,7 +672,9 @@ fun PesagemScreen(
                                     if (totalParaSalvar == 1) "pesagem" else "pesagens"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        // letra grande: quebra em 2 linhas em vez de cortar ("Pese um animal para começ…")
+                        maxLines = if (letraGrande()) 2 else 1,
+                        textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -733,10 +741,12 @@ fun PesagemScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val ultimo = ehUltimoUsado(l.nome, UltimosUsados.lote)
                                 Text(
-                                    text = if (l.quantidade == 1) "1 animal" else "${l.quantidade} animais",
+                                    text = (if (ultimo) "último usado · " else "") +
+                                            if (l.quantidade == 1) "1 animal" else "${l.quantidade} animais",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
+                                    color = if (ultimo) AccentText else TextSecondary
                                 )
                             }
                         }
@@ -997,7 +1007,7 @@ fun PesagemScreen(
     }
 
     if (confirmarSaida && (temNaoSalvas || conferencia != null)) {
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { confirmarSaida = false },
             title = { Text(if (temNaoSalvas) "Há pesagens sem salvar" else "Ainda faltam animais") },
             text = {
@@ -1034,7 +1044,7 @@ fun PesagemScreen(
     }
 
     salvasAoFinalizar?.let { qtd ->
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = { salvasAoFinalizar = null; onVoltar() },
             title = { Text("Pesagem finalizada") },
             text = {
@@ -1055,7 +1065,7 @@ fun PesagemScreen(
         val sinal = if (percentual > 0) "+" else ""
         val destoante = variacaoDestoante(animalAlvo.pesoAtual, pesoAlvo)
         val naLista = pesagens.firstOrNull { it.animalId == animalAlvo.id }
-        AlertDialog(
+        AlertDialogPadrao(
             onDismissRequest = {
                 confirmarVariacao = null
                 pesoCapturado = null
@@ -1211,7 +1221,7 @@ private fun EscolherLoteDialog(
     onEscolher: (String?) -> Unit,
     onFechar: () -> Unit
 ) {
-    AlertDialog(
+    AlertDialogPadrao(
         onDismissRequest = onFechar,
         title = { Text("Escolher lote") },
         text = {

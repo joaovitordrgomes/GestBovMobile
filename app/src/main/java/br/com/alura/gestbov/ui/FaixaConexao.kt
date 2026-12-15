@@ -50,13 +50,20 @@ fun FaixaConexao(
     /** Abre a edição do animal recusado já no campo do problema. null = sem o botão. */
     onCorrigir: (() -> Unit)? = null,
     /** Pesagens feitas no curral esperando envio. */
-    pendentesPesagens: Int = 0
+    pendentesPesagens: Int = 0,
+    /** Trocas de lote/pasto (mover animais) feitas sem internet, esperando envio. */
+    pendentesTransferencias: Int = 0,
+    /** Edições pela ficha feitas sem internet, esperando envio. */
+    pendentesEdicoes: Int = 0
 ) {
-    val pendentes = pendentesAnimais + pendentesAplicacoes + pendentesPesagens
+    val pendentes = pendentesAnimais + pendentesAplicacoes + pendentesPesagens + pendentesTransferencias + pendentesEdicoes
     val partes = listOfNotNull(
         pendentesAnimais.takeIf { it > 0 }?.let { "$it ${if (it == 1) "animal" else "animais"}" },
         pendentesAplicacoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "aplicação" else "aplicações"}" },
-        pendentesPesagens.takeIf { it > 0 }?.let { "$it ${if (it == 1) "pesagem" else "pesagens"}" }
+        pendentesPesagens.takeIf { it > 0 }?.let { "$it ${if (it == 1) "pesagem" else "pesagens"}" },
+        pendentesTransferencias.takeIf { it > 0 }
+            ?.let { "$it ${if (it == 1) "troca de lote/pasto" else "trocas de lote/pasto"}" },
+        pendentesEdicoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "edição" else "edições"}" }
     )
     val textoPendentes = (if (partes.size > 1) partes.dropLast(1).joinToString(", ") + " e " + partes.last()
     else partes.joinToString("")) + " aguardando envio"
