@@ -115,10 +115,23 @@ fun ConferenciaCurralScreen(
     var codigos by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var brincoManual by rememberSaveable { mutableStateOf("") }
 
+    // narrador por voz (só fala se ligado em Configurações)
+    val fala = rememberFalaPesagem()
+
     fun registrarLeitura(codigo: String) {
         val limpo = codigo.trim()
-        if (lote == null || limpo.isEmpty()) return
+        val alvo = lote
+        if (alvo == null || limpo.isEmpty()) return
+        val antes = conferirCurral(animais, alvo, codigos).leituras.size
         codigos = ArrayList(codigos + limpo)
+        val depois = conferirCurral(animais, alvo, codigos)
+        fala.falar(
+            fraseConferencia(
+                classificarLeitura(animais, alvo, limpo),
+                repetido = depois.leituras.size == antes,
+                faltam = depois.faltam.size
+            )
+        )
     }
 
     fun mover(leitura: LeituraCurral) {
@@ -130,7 +143,7 @@ fun ConferenciaCurralScreen(
             movendo = movendo - animal.id
             escopo.launch {
                 snackbar.currentSnackbarData?.dismiss()
-                snackbar.showSnackbar(erro ?: "Brinco ${leitura.rotulo} movido para o lote $alvo.")
+                snackbar.showSnackbar(erro ?: "Brinco ${leitura.rotulo} movido para o estágio $alvo.")
             }
         }
     }
@@ -155,7 +168,7 @@ fun ConferenciaCurralScreen(
         topBar = {
             CabecalhoManejo(
                 titulo = "Conferência",
-                subtitulo = lote?.let { "Lote $it" } ?: "Curral",
+                subtitulo = lote?.let { br.com.alura.gestbov.data.rotuloEstagio(it) } ?: "Curral",
                 aplicados = conferencia?.leituras?.size ?: 0,
                 onVoltar = onVoltar,
                 rotuloContador = "lidos"
@@ -178,7 +191,7 @@ fun ConferenciaCurralScreen(
                     compartilharNoWhatsApp(
                         contexto,
                         conferencia.textoWhatsAppForaDoLote(fazenda, usuario),
-                        tituloSeletor = "Enviar lista fora do lote"
+                        tituloSeletor = "Enviar lista fora do estágio"
                     )
                 },
                 brincoManual = brincoManual,
@@ -217,9 +230,9 @@ private fun EscolherLote(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Qual lote você vai conferir?", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                Text("Qual estágio você vai conferir?", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                 Text(
-                    "Escolha o lote-alvo. Depois, passe o bastão em cada animal: o app avisa se algum não for dele.",
+                    "Escolha o estágio-alvo. Depois, passe o bastão em cada animal: o app avisa se algum não for dele.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -228,7 +241,7 @@ private fun EscolherLote(
         if (nomesLotes.isEmpty()) {
             item {
                 Text(
-                    "Nenhum lote cadastrado. Sincronize para trazer os lotes da fazenda.",
+                    "Nenhum estágio cadastrado. Sincronize para trazer os estágios da fazenda.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -323,7 +336,7 @@ private fun Conferindo(
         if (fora.isNotEmpty()) {
             item {
                 Text(
-                    text = "Fora do lote (${fora.size})",
+                    text = "Fora do estágio (${fora.size})",
                     style = MaterialTheme.typography.titleMedium,
                     color = DangerText
                 )
@@ -346,7 +359,7 @@ private fun Conferindo(
 
         item {
             LinhaQuebravel(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onTrocarLote) { Text("Trocar lote", color = AccentText) }
+                TextButton(onClick = onTrocarLote) { Text("Trocar estágio", color = AccentText) }
                 if (conferencia.leituras.isNotEmpty()) {
                     TextButton(onClick = onZerar) { Text("Zerar leituras", color = TextSecondary) }
                 }
@@ -370,7 +383,7 @@ private fun UltimaLeitura(c: ConferenciaCurral, movendo: Set<Long>, onMover: (Le
         ) {
             Text("Passe o bastão no primeiro animal", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
             Text(
-                "Conferindo o lote ${c.lote} · ${c.totalNoLote} ${if (c.totalNoLote == 1) "animal" else "animais"} cadastrados.",
+                "Conferindo o estágio ${c.lote} · ${c.totalNoLote} ${if (c.totalNoLote == 1) "animal" else "animais"} cadastrados.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -390,8 +403,8 @@ private fun UltimaLeitura(c: ConferenciaCurral, movendo: Set<Long>, onMover: (Le
                 Text(
                     text = when (ultima.resultado) {
                         ResultadoLeitura.NAO_CADASTRADO -> "ANIMAL NÃO CADASTRADO"
-                        ResultadoLeitura.SEM_LOTE -> "ANIMAL SEM LOTE"
-                        else -> "ANIMAL DE OUTRO LOTE"
+                        ResultadoLeitura.SEM_LOTE -> "ANIMAL SEM ESTÁGIO"
+                        else -> "ANIMAL DE OUTRO ESTÁGIO"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -419,7 +432,7 @@ private fun UltimaLeitura(c: ConferenciaCurral, movendo: Set<Long>, onMover: (Le
             Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = SuccessText, modifier = Modifier.size(36.dp))
             Column {
                 Text("Brinco ${ultima.rotulo}", style = MaterialTheme.typography.titleMedium, color = SuccessText)
-                Text("É do lote ${c.lote}.", style = MaterialTheme.typography.bodyMedium, color = SuccessText)
+                Text("É do estágio ${c.lote}.", style = MaterialTheme.typography.bodyMedium, color = SuccessText)
             }
         }
     }
@@ -438,7 +451,7 @@ private fun Andamento(c: ConferenciaCurral, onConferirBrinco: (String) -> Unit) 
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("Lote ${c.lote}", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+        Text(br.com.alura.gestbov.data.rotuloEstagio(c.lote), style = MaterialTheme.typography.titleSmall, color = TextSecondary)
         Text(
             text = "$lidos de ${c.totalNoLote} lidos",
             style = MaterialTheme.typography.titleLarge,
@@ -447,8 +460,8 @@ private fun Andamento(c: ConferenciaCurral, onConferirBrinco: (String) -> Unit) 
         )
         Text(
             text = when {
-                c.totalNoLote == 0 -> "Este lote não tem animais cadastrados."
-                c.loteCompleto -> "Todos os animais do lote foram lidos."
+                c.totalNoLote == 0 -> "Este estágio não tem animais cadastrados."
+                c.loteCompleto -> "Todos os animais do estágio foram lidos."
                 c.faltam.size == 1 -> "Falta ler: ${c.faltam.first()}"
                 else -> "Faltam ler: ${textoFaltantes(c.faltam)}"
             },
@@ -504,8 +517,8 @@ private fun LinhaForaDoLote(
             Text(leitura.rotulo, style = MaterialTheme.typography.titleSmall, color = DangerText, fontWeight = FontWeight.Bold)
             Text(
                 text = when (leitura.resultado) {
-                    ResultadoLeitura.OUTRO_LOTE -> "Lote ${animal?.lote?.trim().orEmpty()}"
-                    ResultadoLeitura.SEM_LOTE -> "Sem lote cadastrado"
+                    ResultadoLeitura.OUTRO_LOTE -> br.com.alura.gestbov.data.rotuloEstagio(animal?.lote?.trim().orEmpty())
+                    ResultadoLeitura.SEM_LOTE -> "Sem estágio cadastrado"
                     else -> "Não cadastrado"
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -531,7 +544,7 @@ private fun BotaoMoverParaLote(loteAlvo: String, movendo: Boolean, onClick: () -
     ) {
         Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
         Text(
-            text = if (movendo) "  Movendo…" else "  Mover para o lote $loteAlvo",
+            text = if (movendo) "  Movendo…" else "  Mover para o estágio $loteAlvo",
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

@@ -20,7 +20,7 @@ data class OrigemMover(val tipo: TipoOrigem, val nome: String) {
     }
 
     /** "lote Engorda 2" / "pasto Baixada". */
-    val descricao: String get() = (if (tipo == TipoOrigem.LOTE) "lote " else "pasto ") + nome.trim()
+    val descricao: String get() = (if (tipo == TipoOrigem.LOTE) "estágio " else "pasto ") + nome.trim()
 }
 
 /** Acha o animal pelo RFID (é o que o bastão lê) e, se não houver, pelo brinco visual. */
@@ -214,7 +214,7 @@ fun classificarLeituraMover(
         ref != null && !mesmoLote(animal.lote, ref) -> TipoLeituraMover.OUTRO_LOTE
         else -> TipoLeituraMover.ADICIONADO
     }
-    return LeituraMover(limpo, animal, tipo, ref?.let { "lote $it" })
+    return LeituraMover(limpo, animal, tipo, ref?.let { br.com.alura.gestbov.data.rotuloEstagio(it, minuscula = true) })
 }
 
 /**
@@ -226,7 +226,7 @@ data class DestinoMover(val lote: String?, val pasto: String?) {
 
     /** "lote Engorda 2 e pasto Baixada", "lote Engorda 2", "pasto Baixada". */
     fun descricao(): String = listOfNotNull(
-        lote?.trim()?.takeIf { it.isNotEmpty() }?.let { "lote $it" },
+        lote?.trim()?.takeIf { it.isNotEmpty() }?.let { br.com.alura.gestbov.data.rotuloEstagio(it, minuscula = true) },
         pasto?.trim()?.takeIf { it.isNotEmpty() }?.let { "pasto $it" }
     ).joinToString(" e ")
 }

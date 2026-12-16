@@ -66,11 +66,55 @@ fun fraseAnimalAberto(
         add("brinco ${brincoParaFala(brinco)}")
         categoria.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
         lote.trim().takeIf { it.isNotEmpty() }?.let {
-            // o nome do lote já pode começar com "Lote" ("Lote 3"): não repete a palavra
-            add(if (it.startsWith("lote", ignoreCase = true)) it else "lote $it")
+            // o nome já pode começar com "Estágio"/"Lote" ("Estágio 3"): não repete a palavra
+            add(br.com.alura.gestbov.data.rotuloEstagio(it, minuscula = true))
         }
         if (pesoKg != null && pesoKg > 0) add("${textoKg(pesoKg).removeSuffix(",0")} quilos")
     }
     val base = partes.joinToString(", ")
     return if (emCarencia) "$base. Atenção, animal em carência" else base
+}
+
+// ------------------------------------------------------------- tela inicial
+
+/**
+ * Animal lido na tela inicial: "brinco 1234, lote 3. Atenção: em carência até 20/12".
+ * Só os avisos sérios (carência, doença sem tratamento, dias sem pesar) são falados.
+ */
+fun fraseAnimalLidoInicio(animal: br.com.alura.gestbov.data.Animal, avisos: List<AvisoAnimal>): String {
+    val base = fraseAnimalAberto(animal.brinco, animal.categoria, animal.lote, null, emCarencia = false)
+    val serios = avisos.filter { it.nivel != NivelAviso.INFO }.map { it.texto.replace(Regex("\\(.*\\)"), "").trim() }
+    return if (serios.isEmpty()) base else "$base. Atenção: " + serios.joinToString(". ")
+}
+
+// ------------------------------------------------------------ mover animais
+
+fun fraseMover(tipo: br.com.alura.gestbov.data.TipoLeituraMover, brinco: String, loteDoAnimal: String?, naLista: Int): String {
+    val b = "brinco ${brincoParaFala(brinco)}"
+    return when (tipo) {
+        br.com.alura.gestbov.data.TipoLeituraMover.ADICIONADO -> "$b, $naLista na lista"
+        br.com.alura.gestbov.data.TipoLeituraMover.OUTRO_LOTE ->
+            "Atenção, $b é do estágio ${loteDoAnimal?.trim().orEmpty()}. $naLista na lista"
+        br.com.alura.gestbov.data.TipoLeituraMover.CONFERIDO -> "$b conferido"
+        br.com.alura.gestbov.data.TipoLeituraMover.FORA_DA_ORIGEM -> "Atenção, $b não é deste grupo"
+        br.com.alura.gestbov.data.TipoLeituraMover.TIRADO -> "Atenção, $b foi tirado da lista"
+        br.com.alura.gestbov.data.TipoLeituraMover.REPETIDO -> "$b, já foi lido"
+        br.com.alura.gestbov.data.TipoLeituraMover.NAO_CADASTRADO -> fraseNaoCadastrado()
+    }
+}
+
+// ------------------------------------------------------- conferência no curral
+
+/** Leitura da conferência: do lote fala quantos faltam; o resto fala o problema. */
+fun fraseConferencia(leitura: br.com.alura.gestbov.data.LeituraCurral, repetido: Boolean, faltam: Int): String {
+    val b = "brinco ${brincoParaFala(leitura.rotulo)}"
+    if (repetido) return "$b, já foi lido"
+    return when (leitura.resultado) {
+        br.com.alura.gestbov.data.ResultadoLeitura.DO_LOTE ->
+            if (faltam == 0) "$b. Estágio completo" else "$b. Faltam $faltam"
+        br.com.alura.gestbov.data.ResultadoLeitura.OUTRO_LOTE ->
+            "Atenção, $b é do estágio ${leitura.animal?.lote?.trim().orEmpty()}"
+        br.com.alura.gestbov.data.ResultadoLeitura.SEM_LOTE -> "Atenção, $b está sem estágio"
+        br.com.alura.gestbov.data.ResultadoLeitura.NAO_CADASTRADO -> fraseNaoCadastrado()
+    }
 }

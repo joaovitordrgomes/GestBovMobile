@@ -181,7 +181,7 @@ class HistoricoDaBase(
                 detalhe = listOfNotNull(
                     a.raca?.takeIf { it.isNotBlank() },
                     a.categoria?.takeIf { it.isNotBlank() },
-                    a.loteNome?.takeIf { it.isNotBlank() }?.let { "Lote $it" },
+                    a.loteNome?.takeIf { it.isNotBlank() }?.let { br.com.alura.gestbov.data.rotuloEstagio(it) },
                     a.pesoEntrada?.let { "${it.pesoTexto()} kg" }
                 ).joinToString(" · ").takeIf { it.isNotBlank() },
                 dataHora = quando,
@@ -264,7 +264,7 @@ class HistoricoDaBase(
                 )
             TipoEvento.ENTRADA ->
                 "Entrada no rebanho" to listOfNotNull(
-                    r?.loteDestino?.nome?.let { "Lote $it" },
+                    r?.loteDestino?.nome?.let { br.com.alura.gestbov.data.rotuloEstagio(it) },
                     r?.parceiro?.nome,
                     r?.valor?.let { "R$ ${it.pesoTexto()}" }
                 )
@@ -274,7 +274,7 @@ class HistoricoDaBase(
                     r?.valor?.let { "R$ ${it.pesoTexto()}" }
                 )
             TipoEvento.TRANSFERENCIA ->
-                "Transferência de lote" to listOf(
+                "Transferência de estágio" to listOf(
                     "${r?.loteOrigem?.nome ?: "sem lote"} → ${r?.loteDestino?.nome ?: "sem lote"}"
                 )
             else -> return null

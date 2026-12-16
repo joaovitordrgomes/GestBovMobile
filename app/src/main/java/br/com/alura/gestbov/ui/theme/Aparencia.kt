@@ -53,6 +53,9 @@ object Aparencia {
         private set
     var ajudaY by mutableStateOf(AJUDA_Y_PADRAO)
         private set
+    /** Gerente/admin vendo o app como outro cargo vê (nome de um PerfilTelas; "" = o próprio). */
+    var verComo by mutableStateOf("")
+        private set
 
     /** Chamar no onCreate de cada Activity, antes do setContent. */
     fun iniciar(contexto: Context) {
@@ -67,6 +70,8 @@ object Aparencia {
         botaoAjuda = p.getBoolean("botao_ajuda", true)
         ajudaX = p.getFloat("ajuda_x", AJUDA_X_PADRAO).coerceIn(0f, 1f)
         ajudaY = p.getFloat("ajuda_y", AJUDA_Y_PADRAO).coerceIn(0f, 1f)
+        verComo = p.getString("ver_como", null)
+            ?: if (p.getBoolean("ver_como_campo", false)) "CAMPO" else ""
         segundosDesfazer = p.getInt("segundos_desfazer", SEGUNDOS_DESFAZER_PADRAO)
             .coerceIn(OPCOES_SEGUNDOS_DESFAZER.first(), OPCOES_SEGUNDOS_DESFAZER.last())
     }
@@ -107,6 +112,11 @@ object Aparencia {
         ajudaX = x.coerceIn(0f, 1f)
         ajudaY = y.coerceIn(0f, 1f)
         prefs?.edit()?.putFloat("ajuda_x", ajudaX)?.putFloat("ajuda_y", ajudaY)?.apply()
+    }
+
+    fun definirVerComo(perfil: String) {
+        verComo = perfil
+        prefs?.edit()?.putString("ver_como", perfil)?.remove("ver_como_campo")?.apply()
     }
 
     fun definirFalarPesagem(valor: Boolean) {

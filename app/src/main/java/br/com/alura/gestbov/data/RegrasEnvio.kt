@@ -1,5 +1,6 @@
 package br.com.alura.gestbov.data
 
+import br.com.alura.gestbov.api.ehSemPermissao
 import retrofit2.HttpException
 import java.net.ConnectException
 import java.net.UnknownHostException
@@ -35,3 +36,10 @@ fun envioPodeTerSidoGravado(e: Exception): Boolean = when (e) {
     is UnknownHostException, is ConnectException -> false
     else -> true
 }
+
+/**
+ * Recusa definitiva: 4xx de dado ([codigoHttpEhDefinitivo]) ou 403 de cargo sem permissão
+ * (regras novas da base, dez/2026). O item sai da fila com o motivo, em vez de travar o resto.
+ */
+fun HttpException.recusaDefinitiva(): Boolean =
+    codigoHttpEhDefinitivo(code()) || ehSemPermissao()

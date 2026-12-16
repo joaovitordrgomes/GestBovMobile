@@ -139,12 +139,14 @@ fun TelaInicialScreen(
     onSincronizar: () -> Unit = {},
     /** true enquanto uma sincronização está rodando. */
     sincronizando: Boolean = false,
-    /** Bastão: ler um brinco aqui abre a ficha do animal. */
+    /** Bastão: ler um brinco aqui pergunta o que fazer com o animal ([onAcaoAnimal]). */
     bastao: BastaoBluetooth? = null,
     /** Balança: só aparece o estado dela (a leitura de peso é na tela de pesagem). */
     balanca: BalancaBluetooth? = null,
     animais: List<Animal> = emptyList(),
     onAbrirFicha: (Animal) -> Unit = {},
+    /** Animal lido pelo bastão + o que o peão escolheu fazer com ele. */
+    onAcaoAnimal: (br.com.alura.gestbov.ui.AcaoAnimalLido, Animal, String) -> Unit = { _, a, _ -> onAbrirFicha(a) },
     onCadastrarComRfid: (String) -> Unit = {},
     onAbrirAparencia: () -> Unit = {},
     /** Resumo do dia (cadastrados, pendentes, erros) e o envio dele por WhatsApp. */
@@ -154,14 +156,65 @@ fun TelaInicialScreen(
     alertasPendentes: Int = 0,
     /** Algum deles é urgente (o selo fica vermelho em vez de amarelo). */
     alertasUrgentes: Boolean = false,
-    operacoesAtivas: List<OperacaoAtiva> = emptyList()
+    operacoesAtivas: List<OperacaoAtiva> = emptyList(),
+    /** O que este cargo vê (ver [br.com.alura.gestbov.ui.PerfilTelas]). */
+    perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO,
+    /** Para os avisos da janela do animal lido: carência, pesagem, anotações, envio. */
+    carencias: Map<String, String> = emptyMap(),
+    ultimaPesagem: Map<String, Long> = emptyMap(),
+    eventos: List<br.com.alura.gestbov.data.Evento> = emptyList(),
+    errosAnimais: Map<Long, String> = emptyMap(),
+    anotacoesDe: (Long) -> kotlinx.coroutines.flow.Flow<List<br.com.alura.gestbov.data.AnotacaoCampo>> = {
+        kotlinx.coroutines.flow.flowOf(emptyList())
+    }
 ) {
     var rfidNaoEncontrado by remember { mutableStateOf<String?>(null) }
+    // animal lido (id local) e o código que o bastão mandou: abre a escolha do que fazer
+    var lidoId by remember { mutableStateOf<Long?>(null) }
+    var lidoCodigo by remember { mutableStateOf("") }
+    // conta as leituras: ler o mesmo animal de novo também fala de novo
+    var leituraSeq by remember { mutableStateOf(0) }
+    val fala = br.com.alura.gestbov.ui.rememberFalaPesagem()
 
-    // Tela inicial = "Ler brinco": passou o bastão, abre a ficha. Sem dono, oferece cadastrar.
+    // Tela inicial = "Ler brinco": passou o bastão, pergunta o que fazer com o animal.
+    // Sem dono, oferece cadastrar. Com a escolha aberta, outra leitura troca o animal.
     OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo ->
         val achado = animais.porCodigo(codigo)
-        if (achado != null) onAbrirFicha(achado) else rfidNaoEncontrado = codigo
+        if (achado != null) {
+            rfidNaoEncontrado = null
+            lidoId = achado.id
+            lidoCodigo = codigo.trim()
+            leituraSeq++
+        } else {
+            lidoId = null
+            rfidNaoEncontrado = codigo
+        }
+    }
+    val lido = lidoId?.let { id -> animais.firstOrNull { it.id == id } }
+    if (lido != null) {
+        val anotacoesDoLido by remember(lido.id) { anotacoesDe(lido.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val avisos = remember(lido, carencias, ultimaPesagem, anotacoesDoLido, eventos, errosAnimais) {
+            br.com.alura.gestbov.ui.avisosDoAnimal(
+                lido, carencias, ultimaPesagem, anotacoesDoLido, eventos, errosAnimais[lido.id]
+            )
+        }
+        // voz: brinco, lote e os avisos sérios (espera as anotações do animal carregarem)
+        val avisosAtuais by androidx.compose.runtime.rememberUpdatedState(avisos)
+        androidx.compose.runtime.LaunchedEffect(leituraSeq) {
+            kotlinx.coroutines.delay(400)
+            fala.falar(br.com.alura.gestbov.ui.fraseAnimalLidoInicio(lido, avisosAtuais))
+        }
+        br.com.alura.gestbov.ui.AcoesAnimalLidoSheet(
+            animal = lido,
+            avisos = avisos,
+            acoes = br.com.alura.gestbov.ui.acoesDoPerfil(perfil),
+            onEscolher = { acao ->
+                lidoId = null
+                onAcaoAnimal(acao, lido, lidoCodigo.ifEmpty { lido.brinco })
+            },
+            onFechar = { lidoId = null }
+        )
     }
 
     Column(
@@ -173,7 +226,8 @@ fun TelaInicialScreen(
             onAlertas = onAbrirAlertas,
             onAparencia = onAbrirAparencia,
             alertasPendentes = alertasPendentes,
-            alertasUrgentes = alertasUrgentes
+            alertasUrgentes = alertasUrgentes,
+            mostrarAlertas = perfil.alertas
         )
 
         Conteudo(
@@ -197,6 +251,7 @@ fun TelaInicialScreen(
             resumoDia = resumoDia,
             onCompartilharResumo = onCompartilharResumo,
             operacoesAtivas = operacoesAtivas,
+            perfil = perfil,
             modifier = Modifier.weight(1f)
         )
     }
@@ -207,7 +262,7 @@ fun TelaInicialScreen(
             title = { Text("Brinco não cadastrado") },
             text = { Text("Nenhum animal tem o RFID $codigo.") },
             confirmButton = {
-                TextButton(
+                if (perfil.cadastrar) TextButton(
                     onClick = {
                         rfidNaoEncontrado = null
                         onCadastrarComRfid(codigo)
@@ -232,7 +287,8 @@ fun Topo(
     modifier: Modifier = Modifier,
     onAparencia: (() -> Unit)? = null,
     alertasPendentes: Int = 0,
-    alertasUrgentes: Boolean = false
+    alertasUrgentes: Boolean = false,
+    mostrarAlertas: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -272,7 +328,7 @@ fun Topo(
             Spacer(Modifier.width(8.dp))
         }
 
-        IconButton(
+        if (mostrarAlertas) IconButton(
             onClick = onAlertas,
             modifier = Modifier
                 .size(48.dp)
@@ -332,7 +388,8 @@ fun Conteudo(
     balanca: BalancaBluetooth? = null,
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
     onCompartilharResumo: () -> Unit = {},
-    operacoesAtivas: List<OperacaoAtiva> = emptyList()
+    operacoesAtivas: List<OperacaoAtiva> = emptyList(),
+    perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO
 ) {
     val lazyListState = rememberLazyListState()
 
@@ -388,7 +445,7 @@ fun Conteudo(
             }
         }
 
-        item {
+        if (perfil.resumo) item {
             ResumoRebanhoRow(resumo = resumo, modifier = Modifier.alvoTour("inicio.resumo"))
         }
 
@@ -424,11 +481,12 @@ fun Conteudo(
                 onAbrirHistorico = onAbrirHistorico,
                 onAbrirConferencia = onAbrirConferencia,
                 onAbrirMover = onAbrirMover,
-                onAbrirAnotacoes = onAbrirAnotacoes
+                onAbrirAnotacoes = onAbrirAnotacoes,
+                perfil = perfil
             )
         }
 
-        item {
+        if (perfil.resumo) item {
             if (resumoDia != null && !resumoDia.vazio) {
                 br.com.alura.gestbov.ui.CardResumoDia(
                     resumo = resumoDia,
@@ -513,7 +571,7 @@ private fun CardEquipamentos(
     val bastaoConectado = estadoBastao?.status == StatusBastao.CONECTADO
     val dica = when {
         bastao == null -> "Toque para ver os dispositivos."
-        bastaoConectado -> "Passe o bastão no brinco para abrir a ficha do animal."
+        bastaoConectado -> "Passe o bastão no brinco para ver o animal e escolher o que fazer."
         else -> "Toque para conectar o bastão e a balança."
     }
 
@@ -560,105 +618,53 @@ private fun GradeAtalhos(
     onAbrirHistorico: () -> Unit,
     onAbrirConferencia: () -> Unit,
     onAbrirMover: () -> Unit,
-    onAbrirAnotacoes: () -> Unit
+    onAbrirAnotacoes: () -> Unit,
+    perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO
 ) {
+    // Só os atalhos que o cargo usa, na ordem de importância no curral. As cores se alternam
+    // pela posição (escuro/claro), então a grade fica bonita com qualquer quantidade.
+    data class Atalho(val titulo: String, val descricao: String, val icone: ImageVector, val alvo: String, val onClick: () -> Unit)
+    val atalhos = buildList {
+        if (perfil.manejo) add(Atalho("Manejo sanitário", "Vacinas, vermífugos e tratamentos", Icons.Outlined.HealthAndSafety, "inicio.card.manejo", onAbrirManejo))
+        if (perfil.pesagem) add(Atalho("Pesagem", "Peso dos animais e ganho", Icons.Outlined.Scale, "inicio.card.pesagem", onAbrirPesagem))
+        add(Atalho("Animais", if (perfil.cadastrar) "Ver a lista e cadastrar" else "Ver a lista e as fichas", Icons.Outlined.AppRegistration, "inicio.card.animais", onAbrirAnimais))
+        if (perfil.mover) add(Atalho("Mover animais", "Passe o bastão e troque o estágio ou pasto de vários de uma vez", Icons.Outlined.SwapHoriz, "inicio.card.mover", onAbrirMover))
+        if (perfil.anotacoes) add(Atalho("Anotações de campo", "Animal doente, bicheira e outras observações", Icons.Outlined.EditNote, "inicio.card.anotacoes", onAbrirAnotacoes))
+        if (perfil.conferencia) add(Atalho("Conferência no curral", "Confira o estágio e ache animal misturado", Icons.Outlined.FactCheck, "inicio.card.conferencia", onAbrirConferencia))
+    }
+    // estilos: verde forte, verde floresta, claro (sálvia), superfície
+    @Composable
+    fun Cartao(a: Atalho, indice: Int, modifier: Modifier) {
+        when (indice % 4) {
+            0 -> CardAtalho(a.titulo, a.descricao, a.icone, fundo = PrimaryGreen, corTitulo = OnBrand,
+                corDescricao = LightGreen, fundoIcone = Color.White.copy(alpha = 0.16f), onClick = a.onClick,
+                modifier = modifier.alvoTour(a.alvo), borda = Border)
+            1 -> CardAtalho(a.titulo, a.descricao, a.icone, fundo = ForestGreen, corTitulo = TextLightPrimary,
+                corDescricao = LightGreen, fundoIcone = DarkGreen, onClick = a.onClick,
+                modifier = modifier.alvoTour(a.alvo), borda = Border)
+            2 -> CardAtalho(a.titulo, a.descricao, a.icone, fundo = SageSurface, corTitulo = TextPrimary,
+                corDescricao = TextSecondary, fundoIcone = DarkGreen, onClick = a.onClick,
+                modifier = modifier.alvoTour(a.alvo), borda = Border)
+            else -> CardAtalho(a.titulo, a.descricao, a.icone, fundo = Surface, corTitulo = TextPrimary,
+                corDescricao = TextSecondary, fundoIcone = SageSurface, corIcone = AccentText, onClick = a.onClick,
+                modifier = modifier.alvoTour(a.alvo), borda = Border)
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // as duas tarefas de curral em cima
         // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
-        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
-            CardAtalho(
-                titulo = "Manejo sanitário",
-                descricao = "Vacinas, vermífugos e tratamentos",
-                icone = Icons.Outlined.HealthAndSafety,
-                fundo = PrimaryGreen,
-                borda = Border,
-                corTitulo = OnBrand,
-                corDescricao = LightGreen,
-                fundoIcone = Color.White.copy(alpha = 0.16f),
-                onClick = onAbrirManejo,
-                modifier = Modifier.parte().alvoTour("inicio.card.manejo")
-            )
-            CardAtalho(
-                titulo = "Pesagem",
-                descricao = "Peso dos animais e ganho",
-                icone = Icons.Outlined.Scale,
-                fundo = ForestGreen,
-                borda = Border,
-                corTitulo = TextLightPrimary,
-                corDescricao = LightGreen,
-                fundoIcone = DarkGreen,
-                onClick = onAbrirPesagem,
-                modifier = Modifier.parte().alvoTour("inicio.card.pesagem")
-            )
-        }
-        // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
-        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
-            CardAtalho(
-                titulo = "Animais",
-                descricao = "Ver a lista e cadastrar",
-                icone = Icons.Outlined.AppRegistration,
-                fundo = SageSurface,
-                corTitulo = TextPrimary,
-                // TextSecondary segue o tema (o cinza fixo sumia no fundo escuro e no sol)
-                corDescricao = TextSecondary,
-                fundoIcone = DarkGreen,
-                borda = Border,
-                onClick = onAbrirAnimais,
-                modifier = Modifier.parte().alvoTour("inicio.card.animais")
-            )
-
-            CardAtalho(
-                titulo = "Mover animais",
-                descricao = "Passe o bastão e troque o lote ou pasto de vários de uma vez",
-                icone = Icons.Outlined.SwapHoriz,
-                fundo = Surface,
-                borda = Border,
-                corTitulo = TextPrimary,
-                corDescricao = TextSecondary,
-                fundoIcone = SageSurface,
-                corIcone = AccentText,
-                onClick = onAbrirMover,
-                modifier = Modifier.parte().alvoTour("inicio.card.mover")
-            )
-
-        }
-        // sempre 2 por linha (com letra grande o cartão fica mais enxuto, ver CardAtalho)
-        LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
-            CardAtalho(
-                titulo = "Anotações de campo",
-                descricao = "Animal doente, bicheira e outras observações",
-                icone = Icons.Outlined.EditNote,
-                fundo = ForestGreen,
-                borda = Border,
-                corTitulo = TextLightPrimary,
-                corDescricao = LightGreen,
-                fundoIcone = SageSurface,
-                corIcone = AccentText,
-                modifier = Modifier.parte().alvoTour("inicio.card.anotacoes"),
-                onClick = onAbrirAnotacoes
-            )
-            CardAtalho(
-                titulo = "Conferência no curral",
-                descricao = "Confira o lote e ache animal misturado",
-                icone = Icons.Outlined.FactCheck,
-                onClick = onAbrirConferencia,
-                fundo = PrimaryGreen,
-                borda = Border,
-                corTitulo = LightGreen,
-                corDescricao = LightGreen,
-                fundoIcone = SageSurface,
-                corIcone = AccentText,
-                modifier = Modifier.parte().alvoTour("inicio.card.conferencia"),
-            )
+        atalhos.chunked(2).forEachIndexed { linha, par ->
+            LinhaOuColuna(espaco = 14.dp, mesmaAltura = true, empilhar = false) {
+                par.forEachIndexed { k, a -> Cartao(a, linha * 2 + k, Modifier.parte()) }
+            }
         }
 
-        CardAtalhoLargo(
+        if (perfil.historico) CardAtalhoLargo(
             titulo = "Histórico",
             descricao = "Manejos e pesagens por mês",
             icone = Icons.Outlined.History,
             onClick = onAbrirHistorico
         )
-
     }
 }
 

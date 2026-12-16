@@ -264,8 +264,8 @@ private val PASSOS_GUIADOS = listOf(
     ),
     PassoGuiado(
         DestinoTour.MANEJO, "manejo.lote",
-        "1. Lote",
-        "Escolha o lote que vai passar no tronco: o app conta quantos já foram aplicados e quantos faltam. Sem lote, vira manejo avulso."
+        "1. Estágio",
+        "Escolha o estágio que vai passar no tronco: o app conta quantos já foram aplicados e quantos faltam. Sem estágio, vira manejo avulso."
     ),
     PassoGuiado(
         DestinoTour.MANEJO, "manejo.produto",
@@ -312,7 +312,7 @@ private val PASSOS_GUIADOS = listOf(
     PassoGuiado(
         DestinoTour.ANIMAIS, "animais.busca",
         "Busca e filtros",
-        "Busque pelo brinco (ou só o final), nome, RFID ou lote. Os filtros separam por sexo, categoria, pasto, carência e mais. Tocar num animal abre a ficha."
+        "Busque pelo brinco (ou só o final), nome, RFID ou estágio. Os filtros separam por sexo, categoria, pasto, carência e mais. Tocar num animal abre a ficha."
     ),
     PassoGuiado(
         DestinoTour.ANIMAIS, "animais.cadastrar",
@@ -328,7 +328,7 @@ private val PASSOS_GUIADOS = listOf(
     PassoGuiado(
         DestinoTour.CADASTRO, "cadastro.salvar",
         "Salvar",
-        "\"Salvar e cadastrar outro\" mantém lote, pasto e outros campos: ideal para cadastrar vários em sequência. Antes de salvar, o app mostra um resumo."
+        "\"Salvar e cadastrar outro\" mantém estágio, pasto e outros campos: ideal para cadastrar vários em sequência. Antes de salvar, o app mostra um resumo."
     ),
     PassoGuiado(
         DestinoTour.INICIAL, "inicio.card.historico",
@@ -391,13 +391,28 @@ private const val ESCURO_FUNDO = 0.55f
 @Composable
 fun TourGuiado(
     onIrPara: (DestinoTour) -> Unit,
-    onConcluir: () -> Unit
+    onConcluir: () -> Unit,
+    /** Pula os passos das telas que este cargo não vê. */
+    perfil: PerfilTelas = PerfilTelas.COMPLETO
 ) {
     val tour = LocalTour.current ?: return
+    val passos = remember(perfil) {
+        PASSOS_GUIADOS.filter { p ->
+            when {
+                p.alvo == "inicio.resumo" -> perfil.resumo
+                p.alvo == "inicio.alertas" -> perfil.alertas
+                p.alvo == "inicio.card.historico" || p.destino == DestinoTour.HISTORICO -> perfil.historico
+                p.alvo == "inicio.card.pesagem" || p.destino == DestinoTour.PESAGEM -> perfil.pesagem
+                p.alvo == "inicio.card.mover" -> perfil.mover
+                p.destino == DestinoTour.CADASTRO -> perfil.cadastrar
+                else -> true
+            }
+        }
+    }
     var indice by rememberSaveable { mutableIntStateOf(0) }
-    val passo = PASSOS_GUIADOS[indice]
-    val total = PASSOS_GUIADOS.size
-    val ultimo = indice == PASSOS_GUIADOS.lastIndex
+    val passo = passos[indice.coerceIn(0, passos.lastIndex)]
+    val total = passos.size
+    val ultimo = indice >= passos.lastIndex
 
     val densidade = LocalDensity.current
     val foco = LocalFocusManager.current

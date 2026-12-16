@@ -29,10 +29,10 @@ data class ConferenciaLote(
 
     /** "pesou 45 de 48; faltam 1033, 1041, 1052" — [maximo] brincos, o resto vira "e mais N". */
     fun resumo(maximo: Int = MAXIMO_BRINCOS_NO_TEXTO): String {
-        if (total == 0) return "lote sem animais"
+        if (total == 0) return "estágio sem animais"
         val base = "pesou $pesados de $total"
         return when {
-            faltam.isEmpty() -> "$base; lote completo"
+            faltam.isEmpty() -> "$base; estágio completo"
             faltam.size == 1 -> "$base; falta ${faltam.first()}"
             else -> "$base; faltam ${listaDeFaltantes(maximo)}"
         }

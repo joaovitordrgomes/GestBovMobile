@@ -132,7 +132,8 @@ fun AnimalDto.paraAnimalLocal(fazendaId: String, base: Animal?): Animal = Animal
         ?: dataEntrada?.deDataParaMillis()
         ?: criadoEm?.deDataParaMillis()
         ?: System.currentTimeMillis(),
-    remotoId = id ?: base?.remotoId
+    remotoId = id ?: base?.remotoId,
+    compraId = compraId ?: base?.compraId
 )
 
 fun Animal.paraCriarRequest(
@@ -149,16 +150,23 @@ fun Animal.paraCriarRequest(
     nome = nome.trim().takeIf { it.isNotEmpty() },
     raca = raca.trim().takeIf { it.isNotEmpty() },
     dataNascimento = dataNascimento?.paraDataApi(),
-    categoria = categoriaParaApi(categoria),
+    // igual à automática (pela idade) não vai: a base calcula e continua avançando sozinha
+    categoria = categoriaParaApi(categoria)?.takeUnless {
+        it == br.com.alura.gestbov.ui.categoriaPelaIdade(
+            sexo, br.com.alura.gestbov.ui.mesesDeIdade(dataNascimento)
+        )?.lowercase()
+    },
     loteId = loteId,
     pastoId = pastoId,
     paiId = paiId,
     maeId = maeId,
-    origem = origemParaApi(origem),
+    // com compra a origem e o fornecedor vêm dela (a base recusa se vierem diferentes)
+    origem = if (compraId != null) null else origemParaApi(origem),
     dataEntrada = criadoEm.paraDataApi(),
     pesoEntrada = pesoAtual,
     observacao = observacoes.trim().takeIf { it.isNotEmpty() },
-    protocoloId = protocoloId
+    protocoloId = protocoloId,
+    compraId = compraId
 )
 
 /**
@@ -169,7 +177,12 @@ fun Animal.paraAtualizarRequest(
     loteId: String?,
     pastoId: String?,
     paiId: String?,
-    maeId: String?
+    maeId: String?,
+    /**
+     * false = não manda a categoria. Desde dez/2026 a base calcula a categoria pela idade; mandar
+     * a mesma de sempre em toda edição a deixaria fixa (e mudar a data não recalcularia).
+     */
+    enviarCategoria: Boolean = true
 ): AtualizarAnimalRequest = AtualizarAnimalRequest(
     brinco = brinco.trim(),
     rfid = rfid?.trim()?.takeIf { it.isNotEmpty() },
@@ -178,7 +191,7 @@ fun Animal.paraAtualizarRequest(
     sexo = sexoParaApi(sexo),
     raca = raca.trim().takeIf { it.isNotEmpty() },
     dataNascimento = dataNascimento?.paraDataApi(),
-    categoria = categoriaParaApi(categoria),
+    categoria = if (enviarCategoria) categoriaParaApi(categoria) else null,
     loteId = loteId,
     pastoId = pastoId,
     paiId = paiId,

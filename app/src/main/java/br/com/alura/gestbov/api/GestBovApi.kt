@@ -133,6 +133,17 @@ interface GestBovApi {
     // ------------------------------------------------------------ fornecedores
 
     /** Fornecedores (parceiros) da fazenda: os mesmos cadastrados no site. */
+    /**
+     * Compras da fazenda (site > Compras). Cada uma traz numero, data, fornecedor, forma_preco,
+     * quantidade_prevista e quantidade_animais (já cadastrados, de qualquer lugar). Operador
+     * recebe 403. Valores em R$ vêm null para quem não é admin/gerente; o app não usa valores.
+     */
+    @GET("compras")
+    suspend fun listarCompras(
+        @Query("q") busca: String? = null,
+        @Query("page_size") pageSize: Int = 100
+    ): JsonElement
+
     @GET("parceiros")
     suspend fun listarParceiros(
         @Query("tipo") tipo: String? = "fornecedor",

@@ -125,7 +125,7 @@ private val VIAS = listOf("Subcutânea", "Intramuscular", "Oral", "Tópica")
 /** Um código lido (RFID do bastão ou brinco digitado). O animal é procurado na hora de exibir. */
 private data class LeituraManejo(val codigo: String, val hora: String)
 
-private data class AvisoManejo(val texto: String, val erro: Boolean)
+private data class AvisoManejo(val texto: String, val erro: Boolean, val acao: AcaoAviso? = null)
 
 /** Resultado da última leitura: decide a cor, o ícone e o som do painel grande. */
 private enum class TipoLeitura { OK, NAO_CADASTRADO, REPETIDO, CARENCIA, FORA_DO_LOTE }
@@ -174,6 +174,8 @@ fun AplicacaoManejoScreen(
     online: Boolean = true,
     /** true = os produtos vieram do aparelho (saldo pode estar defasado). */
     itensDesatualizados: Boolean = false,
+    /** Código lido que não é de nenhum animal: o aviso oferece "Cadastrar". null = sem o botão. */
+    onCadastrarComRfid: ((String) -> Unit)? = null,
     carencias: Map<String, String> = emptyMap(),
     onSessaoAtualizada: (Int, String) -> Unit = { _, _ -> }
 ) {
@@ -214,7 +216,7 @@ fun AplicacaoManejoScreen(
     var itemId by rememberSaveable {
         mutableStateOf(
             if (temSessaoManejoSalva) prefs.getString("sessaoItemId", null)
-            else prefs.getString("itemId", null)
+            else prefs.getString("itemId", null) ?: UltimosUsados.produtoId
         )
     }
     var filtro by rememberSaveable {
@@ -226,7 +228,7 @@ fun AplicacaoManejoScreen(
     var dose by rememberSaveable {
         mutableStateOf(
             if (temSessaoManejoSalva) prefs.getString("sessaoDose", "").orEmpty()
-            else prefs.getString("dose", "").orEmpty()
+            else prefs.getString("dose", null) ?: UltimosUsados.doseDoProduto(UltimosUsados.produtoId).orEmpty()
         )
     }
     var via by rememberSaveable {
@@ -243,6 +245,7 @@ fun AplicacaoManejoScreen(
     }
 
     fun guardarUltimaAplicacao() {
+        UltimosUsados.usouProduto(itemId, dose, via)
         prefs.edit()
             .putString("itemId", itemId)
             .putString("filtro", filtro)
@@ -405,17 +408,17 @@ fun AplicacaoManejoScreen(
         val loteAlvo = loteSelecionado
         if (animal != null && loteAlvo != null && !mesmoLote(animal.lote, loteAlvo)) {
             val mensagem = if (animal.lote.isBlank()) {
-                "Brinco ${animal.brinco} está sem lote. O lote selecionado é $loteAlvo."
+                "Brinco ${animal.brinco} está sem estágio. O estágio selecionado é $loteAlvo."
             } else {
-                "Brinco ${animal.brinco} pertence ao lote ${animal.lote.trim()}, não ao lote $loteAlvo."
+                "Brinco ${animal.brinco} pertence ao estágio ${animal.lote.trim()}, não ao estágio $loteAlvo."
             }
             aviso = AvisoManejo(mensagem, erro = true)
             anunciar(TipoLeitura.FORA_DO_LOTE, codigo, animal)
             fala.falar(
                 if (animal.lote.isBlank()) {
-                    "Atenção. Animal ${animal.brinco} sem lote. Leitura bloqueada."
+                    "Atenção. Animal ${animal.brinco} sem estágio. Leitura bloqueada."
                 } else {
-                    "Atenção. Animal ${animal.brinco} pertence a outro lote. Leitura bloqueada."
+                    "Atenção. Animal ${animal.brinco} pertence a outro estágio. Leitura bloqueada."
                 }
             )
             return
@@ -438,7 +441,10 @@ fun AplicacaoManejoScreen(
         aviso = if (animal != null) {
             AvisoManejo("Brinco ${animal.brinco} adicionado.", erro = false)
         } else {
-            AvisoManejo("$codigo não está cadastrado.", erro = true)
+            AvisoManejo(
+                "$codigo não está cadastrado.", erro = true,
+                acao = onCadastrarComRfid?.let { cadastrar -> AcaoAviso("Cadastrar") { cadastrar(codigo) } }
+            )
         }
         if (animal != null) {
             val total = leituras.mapNotNull { acharAnimal(it.codigo) }.distinctBy { it.id }.size
@@ -456,7 +462,7 @@ fun AplicacaoManejoScreen(
     LaunchedEffect(encontrados.size, produto?.nome, loteSelecionado, lote.concluido) {
         val detalhe = buildString {
             append(produto?.nome ?: "Produto não selecionado")
-            loteSelecionado?.let { append(" · Lote $it") }
+            loteSelecionado?.let { append(" · " + br.com.alura.gestbov.data.rotuloEstagio(it)) }
         }
         onSessaoAtualizada(if (lote.concluido) 0 else encontrados.size, detalhe)
     }
@@ -613,21 +619,21 @@ fun AplicacaoManejoScreen(
             item {
                 CartaoManejo(
                     numero = 1,
-                    titulo = "Conferência do lote",
+                    titulo = "Conferência do estágio",
                     subtitulo = "Acompanhe quantos animais já foram aplicados",
                     modifier = Modifier.alvoTour("manejo.lote"),
                     acao = {
                         TextButton(onClick = { escolhendoLote = true }) {
-                            Text(if (loteSelecionado == null) "Escolher lote" else "Trocar", color = AccentText)
+                            Text(if (loteSelecionado == null) "Escolher estágio" else "Trocar", color = AccentText)
                         }
                     }
                 ) {
                     if (conferencia == null) {
-                        Text("Nenhum lote escolhido: manejo avulso.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text("Nenhum estágio escolhido: manejo avulso.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     } else {
                         ConferenciaManejo(conferencia)
                         TextButton(onClick = { loteSelecionado = null }) {
-                            Text("Manejo sem lote", color = TextSecondary)
+                            Text("Manejo sem estágio", color = TextSecondary)
                         }
                     }
                 }
@@ -715,7 +721,14 @@ fun AplicacaoManejoScreen(
                                         "Nenhum medicamento, vacina ou vermífugo no estoque.",
                                         style = MaterialTheme.typography.bodySmall, color = TextSecondary
                                     )
-                                    else -> SeletorItem(visiveis, produto) { itemId = it.id }
+                                    else -> SeletorItem(visiveis, produto) { escolhido ->
+                                        // trocou de produto: já vem a dose e a via que usou com ele da última vez
+                                        if (escolhido.id != itemId) {
+                                            UltimosUsados.doseDoProduto(escolhido.id)?.let { dose = it }
+                                            UltimosUsados.viaDoProduto(escolhido.id)?.let { via = it }
+                                        }
+                                        itemId = escolhido.id
+                                    }
                                 }
                                 if (itensDesatualizados && itens != null && erroItens == null) {
                                     Text(
@@ -840,13 +853,7 @@ fun AplicacaoManejoScreen(
                         ) { Text("Adicionar") }
                     }
 
-                    aviso?.let {
-                        Text(
-                            text = it.texto,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (it.erro) MaterialTheme.colorScheme.error else AccentText
-                        )
-                    }
+                    aviso?.let { AvisoComAcao(it.texto, it.erro, it.acao) }
                 }
             }
 
@@ -904,7 +911,7 @@ fun AplicacaoManejoScreen(
         EscolherLoteManejoDialog(
             lotes = lotes,
             atual = loteSelecionado,
-            onEscolher = { loteSelecionado = it; escolhendoLote = false },
+            onEscolher = { loteSelecionado = it; escolhendoLote = false; UltimosUsados.usouLote(it) },
             onFechar = { escolhendoLote = false }
         )
     }
@@ -998,7 +1005,7 @@ fun AplicacaoManejoScreen(
 private fun ConferenciaManejo(c: ConferenciaLote) {
     val fracao = if (c.total == 0) 0f else (c.pesados.toFloat() / c.total).coerceIn(0f, 1f)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Lote ${c.lote}", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+        Text(br.com.alura.gestbov.data.rotuloEstagio(c.lote), style = MaterialTheme.typography.titleSmall, color = TextSecondary)
         Text(
             "incluiu ${c.pesados} de ${c.total}",
             style = MaterialTheme.typography.titleLarge,
@@ -1010,8 +1017,8 @@ private fun ConferenciaManejo(c: ConferenciaLote) {
         }
         Text(
             when {
-                c.total == 0 -> "Este lote não tem animais."
-                c.completo -> "Todos os animais do lote foram incluídos nesta aplicação."
+                c.total == 0 -> "Este estágio não tem animais."
+                c.completo -> "Todos os animais do estágio foram incluídos nesta aplicação."
                 else -> "Faltam: ${c.listaDeFaltantes()}"
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -1029,12 +1036,13 @@ private fun EscolherLoteManejoDialog(
 ) {
     AlertDialogPadrao(
         onDismissRequest = onFechar,
-        title = { Text("Escolher lote") },
+        title = { Text("Escolher estágio") },
         text = {
-            if (lotes.isEmpty()) Text("Nenhum animal com lote cadastrado.")
+            if (lotes.isEmpty()) Text("Nenhum animal com estágio cadastrado.")
             else Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                lotes.forEach { l ->
+                lotes.comUltimoNoTopo(UltimosUsados.lote) { it.nome }.forEach { l ->
                     val escolhido = atual != null && mesmoLote(l.nome, atual)
+                    val ultimoUsado = ehUltimoUsado(l.nome, UltimosUsados.lote)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEscolher(l.nome) }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1043,13 +1051,16 @@ private fun EscolherLoteManejoDialog(
                         Text(l.nome, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
                             fontWeight = if (escolhido) FontWeight.Bold else FontWeight.Normal,
                             color = if (escolhido) AccentText else TextPrimary)
-                        Text("${l.quantidade} animais", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text(
+                            (if (ultimoUsado) "último usado · " else "") + "${l.quantidade} animais",
+                            style = MaterialTheme.typography.bodySmall, color = TextSecondary
+                        )
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onFechar) { Text("Cancelar") } },
-        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Sem lote") } }
+        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Sem estágio") } }
     )
 }
 
@@ -1366,7 +1377,7 @@ private fun PainelLeitura(evento: EventoLeitura?, total: Int) {
                         TipoLeitura.NAO_CADASTRADO -> "Não cadastrado"
                         TipoLeitura.REPETIDO -> "Já lido nesta aplicação"
                         TipoLeitura.CARENCIA -> "Animal em carência"
-                        TipoLeitura.FORA_DO_LOTE -> "Animal fora do lote"
+                        TipoLeitura.FORA_DO_LOTE -> "Animal fora do estágio"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = textoCor

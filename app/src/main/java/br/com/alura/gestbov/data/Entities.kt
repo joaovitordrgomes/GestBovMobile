@@ -42,7 +42,12 @@ data class Animal(
     val dataNascimento: Long? = null, // epoch millis; null = desconhecida
     val criadoEm: Long = System.currentTimeMillis(),
     /** id do animal no banco da fazenda (null = ainda não sincronizado com a base). */
-    val remotoId: String? = null
+    val remotoId: String? = null,
+    /**
+     * Compra (id na base) de onde o animal veio. Com ela a base calcula o custo do animal e
+     * conta quantos da compra já chegaram. null = sem compra.
+     */
+    val compraId: String? = null
 )
 
 @Entity(

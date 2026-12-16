@@ -142,7 +142,7 @@ private val pesagensSaver = listSaver<SnapshotStateList<PesagemFeita>, String>(
     }
 )
 
-private data class AvisoPesagem(val texto: String, val erro: Boolean)
+private data class AvisoPesagem(val texto: String, val erro: Boolean, val acao: AcaoAviso? = null)
 
 /** O que o visor da balança está dizendo agora. */
 private enum class SituacaoVisor {
@@ -199,6 +199,11 @@ fun PesagemScreen(
     online: Boolean = true,
     /** Só usuários com cargo dev/desenvolvedor podem habilitar a leitura instável. */
     modoDesenvolvedor: Boolean = false,
+    /** Código lido que não é de nenhum animal: o aviso oferece "Cadastrar". null = sem o botão. */
+    onCadastrarComRfid: ((String) -> Unit)? = null,
+    /** Brinco lido na tela inicial: entra sozinho ao abrir (uma vez). */
+    codigoInicial: String? = null,
+    onCodigoInicialUsado: () -> Unit = {},
     onSessaoAtualizada: (Int, String) -> Unit = { _, _ -> }
 ) {
     // curral: a tela não apaga sozinha
@@ -244,7 +249,7 @@ fun PesagemScreen(
                 if (animalEmAndamento) 1 else 0
 
         val detalhe = buildString {
-            append(lote?.let { "Lote $it" } ?: "Pesagem avulsa")
+            append(lote?.let { br.com.alura.gestbov.data.rotuloEstagio(it) } ?: "Pesagem avulsa")
 
             if (pesagens.isNotEmpty()) {
                 append(" · ${pesagens.size} na lista")
@@ -355,7 +360,10 @@ fun PesagemScreen(
         if (c.isEmpty()) return
         val achado = acharAnimal(c)
         if (achado == null) {
-            aviso = AvisoPesagem("$c não está cadastrado.", erro = true)
+            aviso = AvisoPesagem(
+                "$c não está cadastrado.", erro = true,
+                acao = onCadastrarComRfid?.let { cadastrar -> AcaoAviso("Cadastrar") { cadastrar(c) } }
+            )
             return
         }
         if (confirmarVariacao != null) {
@@ -374,8 +382,8 @@ fun PesagemScreen(
         val loteAlvo = lote
         if (loteAlvo != null && !mesmoLote(achado.lote, loteAlvo)) {
             aviso = AvisoPesagem(
-                if (achado.lote.isBlank()) "Brinco ${achado.brinco} está sem lote (você está conferindo o lote $loteAlvo)."
-                else "Brinco ${achado.brinco} é do lote ${achado.lote.trim()}, não do lote $loteAlvo.",
+                if (achado.lote.isBlank()) "Brinco ${achado.brinco} está sem estágio (você está conferindo o estágio $loteAlvo)."
+                else "Brinco ${achado.brinco} é do estágio ${achado.lote.trim()}, não do estágio $loteAlvo.",
                 erro = false
             )
         } else if (!entrouNaLista) {
@@ -443,8 +451,8 @@ fun PesagemScreen(
     LaunchedEffect(conferencia?.completo, lote) {
         val c = conferencia
         if (c != null && c.completo) {
-            aviso = AvisoPesagem("Lote ${c.lote} completo: ${c.pesados} de ${c.total} pesados.", erro = false)
-            fala.falar("Lote ${c.lote} completo")
+            aviso = AvisoPesagem("Estágio ${c.lote} completo: ${c.pesados} de ${c.total} pesados.", erro = false)
+            fala.falar("Estágio ${c.lote} completo")
         }
     }
     LaunchedEffect(confirmarVariacao) {
@@ -542,7 +550,8 @@ fun PesagemScreen(
         } else {
             aviso = AvisoPesagem(
                 "${if (salvas > 0) "$salvas salvas. " else ""}Não consegui salvar ${pesagens.size}: $primeiroErro",
-                erro = true
+                erro = true,
+                acao = AcaoAviso("Tentar de novo") { finalizar() }
             ) // as que falharam continuam na lista
             feedback.novo()
             fala.falar("Pesagem não registrada")
@@ -565,6 +574,14 @@ fun PesagemScreen(
             )
         } else {
             selecionar(codigo)
+        }
+    }
+    // veio da tela inicial com um animal lido: ele já entra (depois de recuperar a sessão)
+    LaunchedEffect(sessaoRestaurada, codigoInicial) {
+        val c = codigoInicial
+        if (sessaoRestaurada && c != null) {
+            onCodigoInicialUsado()
+            selecionar(c)
         }
     }
 
@@ -617,13 +634,7 @@ fun PesagemScreen(
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                aviso?.let {
-                    Text(
-                        text = it.texto,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (it.erro) MaterialTheme.colorScheme.error else AccentText
-                    )
-                }
+                aviso?.let { AvisoComAcao(it.texto, it.erro, it.acao) }
 
                 if (pesagens.isNotEmpty() && !ocupado) {
                     TextButton(
@@ -694,9 +705,9 @@ fun PesagemScreen(
                 val escolhendoAgora = conferencia == null && !pesagemAvulsa
                 CartaoPesagem(
                     numero = 1,
-                    titulo = "Lote",
-                    subtitulo = if (escolhendoAgora) "Comece aqui: escolha o lote para saber quem falta pesar"
-                    else "Escolha o lote para saber quem falta pesar",
+                    titulo = "Estágio",
+                    subtitulo = if (escolhendoAgora) "Comece aqui: escolha o estágio para saber quem falta pesar"
+                    else "Escolha o estágio para saber quem falta pesar",
                     acao = {
                         if (!escolhendoAgora) {
                             TextButton(onClick = { escolhendoLote = true }) {
@@ -709,17 +720,17 @@ fun PesagemScreen(
                         UltimaPesagemDoLote(ultima)
                         ConferenciaDoLote(conferencia)
                         TextButton(onClick = { lote = null; pesagemAvulsa = true }) {
-                            Text("Pesar sem lote", color = TextSecondary)
+                            Text("Pesar sem estágio", color = TextSecondary)
                         }
                     } else if (pesagemAvulsa) {
                         Text(
-                            text = "Pesagem avulsa (sem lote).",
+                            text = "Pesagem avulsa (sem estágio).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
                     } else if (lotes.isEmpty()) {
                         Text(
-                            text = "Nenhum animal com lote cadastrado: a pesagem será avulsa.",
+                            text = "Nenhum animal com estágio cadastrado: a pesagem será avulsa.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
@@ -752,11 +763,11 @@ fun PesagemScreen(
                         }
                         if (lotes.size > LOTES_NA_TELA) {
                             TextButton(onClick = { escolhendoLote = true }) {
-                                Text("Ver todos os ${lotes.size} lotes", color = AccentText)
+                                Text("Ver todos os ${lotes.size} estágios", color = AccentText)
                             }
                         }
                         TextButton(onClick = { pesagemAvulsa = true }) {
-                            Text("Pesar sem lote", color = TextSecondary)
+                            Text("Pesar sem estágio", color = TextSecondary)
                         }
                     }
                 }
@@ -855,9 +866,9 @@ fun PesagemScreen(
                         )
                         if (animalForaDoLote) {
                             val textoLote = if (animal.lote.isBlank()) {
-                                "Este animal está sem lote cadastrado."
+                                "Este animal está sem estágio cadastrado."
                             } else {
-                                "Este animal pertence ao lote ${animal.lote.trim()}."
+                                "Este animal pertence ao estágio ${animal.lote.trim()}."
                             }
                             Column(
                                 modifier = Modifier
@@ -868,13 +879,13 @@ fun PesagemScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    "ATENÇÃO — ANIMAL DE OUTRO LOTE",
+                                    "ATENÇÃO — ANIMAL DE OUTRO ESTÁGIO",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = WarningText
                                 )
                                 Text(
-                                    "$textoLote Lote selecionado: $lote. Confira antes de continuar.",
+                                    "$textoLote Estágio selecionado: $lote. Confira antes de continuar.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = WarningText
                                 )
@@ -1019,7 +1030,7 @@ fun PesagemScreen(
                         )
                     }
                     if (conferencia != null && faltaPesar) {
-                        Text("Lote ${conferencia.lote}: ${conferencia.resumo()}.")
+                        Text("Estágio ${conferencia.lote}: ${conferencia.resumo()}.")
                     }
                     TextButton(onClick = { confirmarSaida = false; onVoltar() }) {
                         Text("Sair assim mesmo", color = MaterialTheme.colorScheme.error)
@@ -1162,7 +1173,7 @@ private fun UltimaPesagemDoLote(u: UltimaPesagemLote?) {
             Text("Pesagem incompleta ($data, $quando)", style = MaterialTheme.typography.titleSmall, color = WarningText)
             Text(
                 text = "Ficou faltando pesar " + (if (n == 1) "1 animal" else "$n animais") +
-                        " do lote ${u.lote}: ${u.listaDeFaltantes()}.",
+                        " do estágio ${u.lote}: ${u.listaDeFaltantes()}.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = WarningText
             )
@@ -1177,7 +1188,7 @@ private fun ConferenciaDoLote(c: ConferenciaLote) {
     val cor = if (c.completo) SuccessText else PrimaryGreen
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Lote ${c.lote}",
+            text = br.com.alura.gestbov.data.rotuloEstagio(c.lote),
             style = MaterialTheme.typography.titleSmall,
             color = TextSecondary
         )
@@ -1202,8 +1213,8 @@ private fun ConferenciaDoLote(c: ConferenciaLote) {
         }
         Text(
             text = when {
-                c.total == 0 -> "Este lote não tem animais."
-                c.completo -> "Lote completo."
+                c.total == 0 -> "Este estágio não tem animais."
+                c.completo -> "Estágio completo."
                 c.faltam.size == 1 -> "Falta: ${c.faltam.first()}"
                 else -> "Faltam: ${c.listaDeFaltantes()}"
             },
@@ -1223,10 +1234,10 @@ private fun EscolherLoteDialog(
 ) {
     AlertDialogPadrao(
         onDismissRequest = onFechar,
-        title = { Text("Escolher lote") },
+        title = { Text("Escolher estágio") },
         text = {
             if (lotes.isEmpty()) {
-                Text("Nenhum animal com lote cadastrado.")
+                Text("Nenhum animal com estágio cadastrado.")
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                     items(lotes) { l ->
@@ -1260,7 +1271,7 @@ private fun EscolherLoteDialog(
             }
         },
         confirmButton = { TextButton(onClick = onFechar) { Text("Cancelar") } },
-        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Pesar sem lote") } }
+        dismissButton = { TextButton(onClick = { onEscolher(null) }) { Text("Pesar sem estágio") } }
     )
 }
 
@@ -1399,7 +1410,7 @@ private fun AnimalSelecionado(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val detalhe = listOf(animal.categoria, animal.lote.takeIf { it.isNotBlank() }?.let { "lote $it" })
+            val detalhe = listOf(animal.categoria, animal.lote.takeIf { it.isNotBlank() }?.let { br.com.alura.gestbov.data.rotuloEstagio(it, minuscula = true) })
                 .filterNotNull()
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")

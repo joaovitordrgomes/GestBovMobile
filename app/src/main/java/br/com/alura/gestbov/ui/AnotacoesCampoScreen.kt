@@ -35,6 +35,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +76,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class AvisoAnotacao(val texto: String, val erro: Boolean)
+private data class AvisoAnotacao(val texto: String, val erro: Boolean, val acao: AcaoAviso? = null)
 
 /**
  * Anotações de campo: o peão registra o que viu (animal doente, com bicheira, machucado...) e
@@ -109,7 +110,12 @@ fun AnotacoesCampoScreen(
     /** Histórico da fazenda: serve para saber se o animal já foi tratado depois da anotação. */
     eventos: List<Evento> = emptyList(),
     /** Abre a aplicação para o animal da anotação (id local). null = sem o atalho. */
-    onAplicarTratamento: ((animalId: Long) -> Unit)? = null
+    onAplicarTratamento: ((animalId: Long) -> Unit)? = null,
+    /** Código lido que não é de nenhum animal: o aviso oferece "Cadastrar". null = sem o botão. */
+    onCadastrarComRfid: ((String) -> Unit)? = null,
+    /** Brinco lido na tela inicial: entra sozinho ao abrir (uma vez). */
+    codigoInicial: String? = null,
+    onCodigoInicialUsado: () -> Unit = {}
 ) {
     var escopoCodigo by rememberSaveable { mutableStateOf(EscopoAnotacao.ANIMAL.name) }
     var animalId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -143,12 +149,22 @@ fun AnotacoesCampoScreen(
             animalId = achado.id
             aviso = null
         } else {
-            aviso = AvisoAnotacao("O código ${codigo.trim()} não é de nenhum animal cadastrado.", erro = true)
+            aviso = AvisoAnotacao(
+                "O código ${codigo.trim()} não é de nenhum animal cadastrado.", erro = true,
+                acao = onCadastrarComRfid?.let { cadastrar -> AcaoAviso("Cadastrar") { cadastrar(codigo.trim()) } }
+            )
         }
     }
 
     // Bastão: leu um animal, ele entra na anotação (som de cadastrado/novo igual ao resto do app)
     OuvirBastao(bastao, jaCadastrado = { animais.porCodigo(it) != null }) { codigo -> escolherPorCodigo(codigo) }
+    LaunchedEffect(codigoInicial) {
+        val c = codigoInicial
+        if (c != null) {
+            onCodigoInicialUsado()
+            escolherPorCodigo(c)
+        }
+    }
 
     fun salvar() {
         // brinco digitado e não buscado ainda: salvar já usa ele (ninguém precisa tocar em Buscar antes)
@@ -188,7 +204,10 @@ fun AnotacoesCampoScreen(
         enviando = true
         onEnviar { r ->
             enviando = false
-            aviso = textoResultadoEnvio(r)
+            aviso = textoResultadoEnvio(r).let { a ->
+                // não enviou nada: o botão tenta de novo na hora
+                if (r == null) a.copy(acao = AcaoAviso("Tentar de novo") { enviar() }) else a
+            }
         }
     }
 
@@ -214,13 +233,7 @@ fun AnotacoesCampoScreen(
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                aviso?.let {
-                    Text(
-                        text = it.texto,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (it.erro) MaterialTheme.colorScheme.error else AccentText
-                    )
-                }
+                aviso?.let { AvisoComAcao(it.texto, it.erro, it.acao) }
                 if (!online && pendentes > 0) {
                     Text(
                         text = "Sem internet: as anotações ficam guardadas no celular e podem ser enviadas depois.",
@@ -314,9 +327,9 @@ fun AnotacoesCampoScreen(
                                 )
                                 Text(
                                     text = listOfNotNull(
-                                        animal.lote.trim().takeIf { it.isNotEmpty() }?.let { "Lote $it" },
+                                        animal.lote.trim().takeIf { it.isNotEmpty() }?.let { br.com.alura.gestbov.data.rotuloEstagio(it) },
                                         animal.pasto.trim().takeIf { it.isNotEmpty() }?.let { "Pasto $it" }
-                                    ).joinToString(" · ").ifEmpty { "Sem lote" },
+                                    ).joinToString(" · ").ifEmpty { "Sem estágio" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )

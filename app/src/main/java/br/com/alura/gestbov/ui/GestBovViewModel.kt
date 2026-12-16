@@ -261,6 +261,39 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var listasBuscadasEm = 0L
 
+    // ------------------------------------------------------------- compras
+
+    /** Compras do site (para cadastrar os animais delas). Começa com o que ficou no celular. */
+    private val _compras = MutableStateFlow<List<CompraResumo>>(emptyList())
+    val compras: StateFlow<List<CompraResumo>> = _compras.asStateFlow()
+
+    /** true = a última busca na base deu certo (false = lista guardada, pode estar velha). */
+    private val _comprasAtualizadas = MutableStateFlow(false)
+    val comprasAtualizadas: StateFlow<Boolean> = _comprasAtualizadas.asStateFlow()
+
+    /**
+     * Mostra na hora as compras guardadas e depois busca na base. Vale para todos os cargos,
+     * o peão incluído (é ele quem cadastra no curral).
+     */
+    fun atualizarCompras() {
+        val sessao = _sessao.value ?: return
+        val fazendaId = sessao.fazendaId
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            if (_compras.value.isEmpty()) {
+                _compras.value = withContext(Dispatchers.IO) { CacheCompras.ler(ctx, fazendaId) }
+            }
+            val daBase = runCatching { api.listarCompras().paraCompras() }
+                .onFailure { Log.w(TAG, "GET /compras falhou: ${it.mensagemDaApi() ?: it}") }
+                .getOrNull()
+            if (daBase != null && _sessao.value?.fazendaId == fazendaId) {
+                _compras.value = daBase
+                _comprasAtualizadas.value = true
+                withContext(Dispatchers.IO) { CacheCompras.guardar(ctx, fazendaId, daBase) }
+            }
+        }
+    }
+
     fun atualizarListasCadastro(forcar: Boolean = false) {
         val fazendaId = _sessao.value?.fazendaId ?: return
         // 1) o que já está guardado no aparelho aparece na hora
@@ -845,6 +878,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         persistir = false
         store.limpar()
         _sessao.value = null
+        _compras.value = emptyList()
+        _comprasAtualizadas.value = false
         if (fazendaId != null) apagarDadosLocais(fazendaId, salvarBackupAntes = haviaPendentes)
         return true
     }
@@ -860,6 +895,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 db.withTransaction {
                     db.animalDao().apagarDaFazenda(fazendaId)
+                    CacheCompras.apagar(getApplication(), fazendaId)
                     db.eventoDao().apagarDaFazenda(fazendaId)
                     db.fornecedorDao().apagarDaFazenda(fazendaId)
                     db.loteDao().apagarDaFazenda(fazendaId)
@@ -991,7 +1027,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         val loteDepois = novo.lote.trim()
         if (loteAntes != loteDepois) {
             lista += evento(
-                TipoEvento.TRANSFERENCIA, novo.brinco, "Transferência de lote",
+                TipoEvento.TRANSFERENCIA, novo.brinco, "Transferência de estágio",
                 "${loteAntes.ifBlank { "sem lote" }} → ${loteDepois.ifBlank { "sem lote" }}"
             )
         }
@@ -1132,7 +1168,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     protocoloEntrada = comuns.protocoloEntrada,
                     observacoes = item.observacoes.orEmpty(),
                     dataNascimento = item.dataNascimento,
-                    criadoEm = comuns.dataEntrada ?: System.currentTimeMillis()
+                    criadoEm = comuns.dataEntrada ?: System.currentTimeMillis(),
+                    compraId = comuns.compraId
                 )
 
                 try {
@@ -1188,7 +1225,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         listOfNotNull(
                             a.raca.takeIf { it.isNotBlank() },
                             a.categoria.takeIf { it.isNotBlank() },
-                            a.lote.takeIf { it.isNotBlank() }?.let { "Lote $it" },
+                            a.lote.takeIf { it.isNotBlank() }?.let { br.com.alura.gestbov.data.rotuloEstagio(it) },
                             a.pesoAtual?.let { "${it.pesoTexto()} kg" }
                         ).joinToString(" · ")
                     )
@@ -1419,14 +1456,15 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
         // brinco e RFID não podem repetir (nem ficar sem RFID) — vale offline e online
         val rfidEditado = animal.rfid?.trim().orEmpty()
-        if (rfidEditado.isEmpty()) {
+        // RFID é opcional na base (dez/2026): só não deixa apagar o chip de quem já tinha
+        if (rfidEditado.isEmpty() && !dao.porId(animal.id)?.rfid.isNullOrBlank()) {
             return "Informe o RFID do animal."
         }
         val outros = dao.listar(animal.fazendaId).filter { it.id != animal.id }
         outros.firstOrNull { it.brinco.trim().equals(animal.brinco.trim(), ignoreCase = true) }?.let {
             return "Já existe um animal com o brinco ${animal.brinco}."
         }
-        outros.firstOrNull { it.rfid?.trim() == rfidEditado }?.let {
+        outros.firstOrNull { rfidEditado.isNotEmpty() && it.rfid?.trim() == rfidEditado }?.let {
             return "O RFID $rfidEditado já é do brinco ${it.brinco}."
         }
 
@@ -1459,7 +1497,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             // não, e a próxima sincronização desfazia a edição sem avisar
             api.atualizarAnimal(
                 remotoId,
-                animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId)
+                animal.paraAtualizarRequest(
+                    loteId, pastoId, paiId, maeId,
+                    enviarCategoria = categoriaMudou(original, animal)
+                )
             ).garantirSucesso()
             patchFeito = true
 
@@ -1506,12 +1547,26 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      * [patchFeito] = o PATCH chegou e o que caiu foi a pesagem: ela pode ter sido gravada, então
      * vai marcada para conferir antes de reenviar (não duplica).
      */
+    /** A categoria foi trocada na edição? (só então ela vai no PATCH). */
+    private fun categoriaMudou(original: Animal?, animal: Animal): Boolean {
+        val nova = animal.categoria.trim()
+        if (original != null && original.categoria.trim().equals(nova, ignoreCase = true)) return false
+        // trocou para a mesma que a base calcularia pela idade: deixa a base calcular
+        val automatica = categoriaPelaIdade(animal.sexo, mesesDeIdade(animal.dataNascimento))
+        return automatica == null || !automatica.equals(nova, ignoreCase = true)
+    }
+
     private suspend fun guardarEdicaoOffline(original: Animal?, animal: Animal, patchFeito: Boolean): String? {
         return try {
             db.withTransaction {
                 db.animalDao().atualizar(animal)
+                // edição que já estava na fila: se uma delas trocou a categoria, ela vai no envio
+                val anterior = db.edicaoPendenteDao().doAnimal(animal.id)
                 db.edicaoPendenteDao().guardar(
-                    EdicaoPendente(fazendaId = animal.fazendaId, animalId = animal.id, brinco = animal.brinco)
+                    EdicaoPendente(
+                        fazendaId = animal.fazendaId, animalId = animal.id, brinco = animal.brinco,
+                        categoriaAlterada = categoriaMudou(original, animal) || anterior?.categoriaAlterada == true
+                    )
                 )
                 // a edição leva o lote e o pasto atuais: uma troca antiga na fila desfaria isso
                 db.transferenciaPendenteDao().excluirDoAnimal(animal.id)

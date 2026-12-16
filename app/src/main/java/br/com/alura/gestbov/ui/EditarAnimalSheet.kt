@@ -179,24 +179,28 @@ fun EditarAnimalSheet(
     val brincoDuplicado = brinco.isNotBlank() && brinco.trim().lowercase() in brincosOutros
     val rfidDono = rfid.trim().takeIf { it.isNotEmpty() }?.let { rfidsOutros[it] }
     val idadeInvalida = modoIdade && idadeMesesTexto.isNotBlank() &&
-            (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..999)
+            (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..IDADE_MAXIMA_MESES)
 
     val pesoInvalido = peso.isNotBlank() && peso.toPesoOrNull() == null
     val dataNascFutura =
         dataNascimentoTexto.toDataOrNull()?.let { it > System.currentTimeMillis() } == true
     val dataNascInvalida = !modoIdade && dataNascimentoTexto.isNotBlank() &&
-            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura)
+            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura ||
+                    (mesesDeIdade(dataNascimentoTexto.toDataOrNull())?.let { it > IDADE_MAXIMA_MESES } == true))
+    // RFID é opcional na base (dez/2026). Só não deixa apagar o chip de quem já tinha um.
+    val rfidObrigatorio = !animal.rfid.isNullOrBlank()
+    val faltaRfid = rfidObrigatorio && rfid.isBlank()
     val valido = brinco.isNotBlank() && !brincoDuplicado &&
-            rfid.isNotBlank() && rfidDono == null &&
+            !faltaRfid && rfidDono == null &&
             raca.isNotBlank() && categoria.isNotBlank() && lote.isNotBlank() &&
             !pesoInvalido && !dataNascInvalida && !idadeInvalida && !fornecedorInvalido
     // Nunca deixa o botão desligado sem dizer o motivo
     val pendencias = listOfNotNull(
         "brinco".takeIf { brinco.isBlank() },
-        "RFID".takeIf { rfid.isBlank() },
+        "RFID".takeIf { faltaRfid },
         "raça".takeIf { raca.isBlank() },
         "categoria".takeIf { categoria.isBlank() },
-        "lote".takeIf { lote.isBlank() }
+        "estágio".takeIf { lote.isBlank() }
     )
     val problemas = listOfNotNull(
         "brinco repetido".takeIf { brincoDuplicado },
@@ -383,7 +387,7 @@ fun EditarAnimalSheet(
                         ChipOpcao("Data", !modoIdade, {
                             if (modoIdade) {
                                 // leva a idade digitada para a data, para não perder o que foi feito
-                                idadeMesesTexto.toIntOrNull()?.takeIf { it in 0..999 }?.let {
+                                idadeMesesTexto.toIntOrNull()?.takeIf { it in 0..IDADE_MAXIMA_MESES }?.let {
                                     dataNascimentoTexto = mesesParaData(it).toDataTexto()
                                 }
                             }
@@ -406,7 +410,7 @@ fun EditarAnimalSheet(
                             placeholder = "Ex.: 24",
                             teclado = KeyboardType.Number,
                             isError = idadeInvalida,
-                            ajuda = if (idadeInvalida) "Informe um número de 0 a 999."
+                            ajuda = if (idadeInvalida) "Informe um número de 0 a $IDADE_MAXIMA_MESES (25 anos)."
                             else "A data de nascimento é calculada a partir da idade.",
                             imeAction = ImeAction.Next
                         )
@@ -432,7 +436,7 @@ fun EditarAnimalSheet(
             item(key = "b8") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CampoRotulado(
-                        lote, { lote = it }, "Lote",
+                        lote, { lote = it }, "Estágio",
                         capitalizacao = KeyboardCapitalization.Words,
                         focusRequester = focos.getValue(CampoAnimal.LOTE)
                     )
@@ -576,13 +580,14 @@ fun EditarAnimalSheet(
                 CampoRotulado(
                     valor = rfid,
                     onChange = { rfid = it; erro = null },
-                    rotulo = "RFID (obrigatório)",
+                    rotulo = if (rfidObrigatorio) "RFID (obrigatório)" else "RFID",
                     capitalizacao = KeyboardCapitalization.None,
                     focusRequester = focos.getValue(CampoAnimal.RFID),
-                    isError = rfidDono != null || rfid.isBlank(),
+                    isError = rfidDono != null || faltaRfid,
                     ajuda = when {
                         rfidDono != null -> "Já é do brinco $rfidDono."
-                        rfid.isBlank() -> "Informe ou leia com o bastão."
+                        faltaRfid -> "Este animal já tinha chip: informe ou leia com o bastão."
+                        rfid.isBlank() -> "Sem chip. Passe o bastão para vincular um."
                         rfidLido != null && rfid == rfidLido && rfid != animal.rfid ->
                             "Lido pelo bastão. Salve para vincular a este animal."
                         else -> null

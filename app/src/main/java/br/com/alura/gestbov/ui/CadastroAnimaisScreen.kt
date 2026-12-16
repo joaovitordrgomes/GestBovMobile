@@ -118,7 +118,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Aviso transitório no topo do formulário (sucesso ou erro). */
-private data class Aviso(val texto: String, val erro: Boolean)
+private data class Aviso(val texto: String, val erro: Boolean, val acao: AcaoAviso? = null)
 
 /** Estado fixo "desconectado", para quando a tela abre sem bastão. */
 private val SEM_BASTAO: StateFlow<EstadoBastao> =
@@ -134,6 +134,24 @@ fun CadastroAnimaisScreen(
     brincosExistentes: Set<String>,
     lotesExistentes: List<String>,
     onVoltar: () -> Unit,
+    /**
+     * false = o cargo não exclui animais na base (só admin e gerente, dez/2026): o "Desfazer"
+     * só aparece enquanto o cadastro ainda está só no celular.
+     */
+    podeDesfazerEnviado: Boolean = true,
+    /**
+     * Compras do site (cadastro em duas etapas): o escritório lança a compra e aqui os animais
+     * entram ligados a ela, com o "faltam X" e o custo calculado pela base.
+     * [onAtualizarCompras] null = o cargo não vê compras (operador).
+     */
+    compras: List<CompraResumo> = emptyList(),
+    /** Animais de cada compra que ainda estão só neste celular (id da compra -> quantidade). */
+    comprasNoCelular: Map<String, Int> = emptyMap(),
+    /** false = a lista é a guardada no celular (sem internet): a contagem pode estar velha. */
+    comprasAtualizadas: Boolean = true,
+    onAtualizarCompras: (() -> Unit)? = null,
+    /** "Abrir ficha" do aviso de RFID que já é de outro animal. null = sem o botão. */
+    onAbrirFichaDoBrinco: ((String) -> Unit)? = null,
     onSalvar: (DadosComuns, List<ItemBrinco>, (ResultadoCadastro) -> Unit) -> Unit,
     onDesfazerCadastro: (String, (String?) -> Unit) -> Unit = { _, resultado -> resultado("Desfazer cadastro indisponível.") },
     modifier: Modifier = Modifier,
@@ -206,10 +224,28 @@ fun CadastroAnimaisScreen(
     var raca by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_raca", "Nelore") ?: "Nelore") }
     var sexo by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_sexo", Sexo.FEMEA) ?: Sexo.FEMEA) }
     var categoria by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_categoria", "Novilha") ?: "Novilha") }
+    // true = o peão escolheu a categoria na mão; false = ela segue a idade (regra da base)
+    var categoriaManual by rememberSaveable { mutableStateOf(false) }
+    // compra escolhida (id na base). Começa com a última usada, se ela ainda recebe animais.
+    var compraId by rememberSaveable {
+        mutableStateOf(prefsCadastro.getString("ultima_compra", null))
+    }
+    var escolhendoCompra by remember { mutableStateOf(false) }
+    val hojeApi = remember { System.currentTimeMillis().let { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(it)) } }
+    val usaCompras = onAtualizarCompras != null
+    val compra = if (usaCompras) compras.firstOrNull { it.id == compraId } else null
+    // abriu o cadastro: busca a contagem nova (o que o site e os outros celulares cadastraram)
+    LaunchedEffect(Unit) { onAtualizarCompras?.invoke() }
+    // a lista chegou e a compra lembrada não está mais nela (excluída): solta
+    LaunchedEffect(compras, compraId) {
+        if (compraId != null && compras.isNotEmpty() && compras.none { it.id == compraId }) compraId = null
+    }
     var lote by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_lote", "") ?: "") }
     var pasto by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_pasto", "") ?: "") }
     // "nascimento" | "compra" | "transferencia" (os valores que a base aceita) ou vazio
     var origem by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_origem", "compra") ?: "compra") }
+    // com compra, origem e fornecedor vêm dela
+    LaunchedEffect(compra?.id) { if (compra != null) origem = "compra" }
     var fornecedorNome by rememberSaveable { mutableStateOf("") }
     var dialogoFornecedor by rememberSaveable { mutableStateOf(false) }
     var novoFornecedor by rememberSaveable { mutableStateOf("") }
@@ -300,7 +336,8 @@ fun CadastroAnimaisScreen(
     val estadoBastao by (bastao?.estado ?: SEM_BASTAO).collectAsStateWithLifecycle()
     val bastaoConectado = estadoBastao.status == StatusBastao.CONECTADO
     val deslocamentoItens = (if (bastaoConectado) 1 else 0) +
-            (if (cadastradosNaSessao > 0) 1 else 0)
+            (if (cadastradosNaSessao > 0) 1 else 0) +
+            (if (usaCompras) 1 else 0)
     val indiceIdentificacao = deslocamentoItens
     val indiceCaracteristicas = deslocamentoItens + 1
     val indiceManejo = deslocamentoItens + 2
@@ -315,8 +352,9 @@ fun CadastroAnimaisScreen(
             pendencia == "Raça" -> avancarPara(indiceCaracteristicas, focoRaca)
             pendencia == "Idade" -> avancarPara(indiceCaracteristicas, focoNascimentoIdade)
             pendencia == "Data de nascimento" -> avancarPara(indiceCaracteristicas, focoNascimentoData)
-            pendencia == "Lote" -> avancarPara(indiceManejo, focoLote)
+            pendencia == "Estágio" -> avancarPara(indiceManejo, focoLote)
             pendencia == "Origem" -> avancarPara(indiceManejo, focoOrigem)
+            pendencia == "Peso de entrada" -> avancarPara(indiceManejo, focoOrigem)
             pendencia.startsWith("Protocolo") -> avancarPara(indiceSanidade, focoProtocolo)
         }
     }
@@ -324,8 +362,10 @@ fun CadastroAnimaisScreen(
     val fornecedorSelecionado = fornecedores.firstOrNull {
         it.nome.equals(fornecedorNome.trim(), ignoreCase = true)
     }
-    val fornecedorInvalido = origem == "compra" &&
+    val fornecedorInvalido = compra == null && origem == "compra" &&
             fornecedorNome.isNotBlank() && fornecedorSelecionado == null
+    // compra por kg ou por @: o custo do animal sai do peso de entrada (sem ele, fica sem preço)
+    val faltaPesoDaCompra = compra?.exigePeso == true && peso.isBlank()
     val protocoloSelecionado = protocolosExistentes.firstOrNull {
         it.equals(protocolo.trim(), ignoreCase = true)
     }
@@ -352,11 +392,25 @@ fun CadastroAnimaisScreen(
     // Data de nascimento: no modo data valida o formato; no modo idade valida os meses
     val dataNascFutura = !modoIdade &&
             (dataNascimentoTexto.toDataOrNull()?.let { it > System.currentTimeMillis() } == true)
+    // mais de 25 anos a base recusa (data_incoerente): avisa aqui antes de enviar
+    val dataNascAntiga = !modoIdade &&
+            (mesesDeIdade(dataNascimentoTexto.toDataOrNull())?.let { it > IDADE_MAXIMA_MESES } == true)
     val dataNascInvalida = !modoIdade && dataNascimentoTexto.isNotBlank() &&
-            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura)
+            (dataNascimentoTexto.toDataOrNull() == null || dataNascFutura || dataNascAntiga)
     val idadeInvalida = modoIdade &&
             idadeMesesTexto.isNotBlank() &&
-            (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..999)
+            (idadeMesesTexto.toIntOrNull() == null || idadeMesesTexto.toInt() !in 0..IDADE_MAXIMA_MESES)
+
+    // Categoria automática pela idade (mesma regra da base). Segue a idade e o sexo até o
+    // peão escolher outra na mão; Touro e casos especiais continuam manuais.
+    val idadeAtualMeses: Int? = when {
+        modoIdade -> idadeMesesTexto.trim().toIntOrNull()?.takeIf { !idadeInvalida }
+        else -> dataNascimentoTexto.toDataOrNull()?.takeIf { !dataNascInvalida }?.let { mesesDeIdade(it) }
+    }
+    val categoriaPelaIdadeAtual = categoriaPelaIdade(sexo, idadeAtualMeses)
+    LaunchedEffect(categoriaPelaIdadeAtual, categoriaManual) {
+        if (!categoriaManual && categoriaPelaIdadeAtual != null) categoria = categoriaPelaIdadeAtual
+    }
 
     // Campos obrigatórios: categoria, raça, nascimento (idade ou data), lote, origem e protocolo
     val nascimentoPreenchido = if (modoIdade) {
@@ -369,6 +423,7 @@ fun CadastroAnimaisScreen(
             nascimentoPreenchido &&
             lote.isNotBlank() &&
             origem.isNotBlank() &&
+            !faltaPesoDaCompra &&
             protocolo.isNotBlank() && !protocoloInvalido
     // o que ainda falta, para o aviso ao lado do botão (o botão desligado sozinho não explica nada)
     val faltando = buildList {
@@ -377,8 +432,9 @@ fun CadastroAnimaisScreen(
         if (categoria.isBlank()) add("Categoria")
         if (raca.isBlank()) add("Raça")
         if (!nascimentoPreenchido) add(if (modoIdade) "Idade" else "Data de nascimento")
-        if (lote.isBlank()) add("Lote")
+        if (lote.isBlank()) add("Estágio")
         if (origem.isBlank()) add("Origem")
+        if (faltaPesoDaCompra) add("Peso de entrada")
         if (protocolo.isBlank()) add("Protocolo de entrada")
         else if (protocoloInvalido) add("Protocolo (escolha um da lista)")
     }
@@ -423,7 +479,8 @@ fun CadastroAnimaisScreen(
             origem = origem.trim().ifEmpty { null },
             pasto = pasto.trim(),
             protocoloEntrada = protocoloSelecionado ?: protocolo.trim(),
-            fornecedorId = if (origem == "compra") fornecedorSelecionado?.id else null,
+            fornecedorId = if (origem == "compra" && compra == null) fornecedorSelecionado?.id else null,
+            compraId = compra?.id,
             // hoje = deixa a hora real; outra data = meia-noite daquele dia
             dataEntrada = if (dataEntradaTexto == hojeTexto) null else dataEntradaMillis
         )
@@ -477,6 +534,7 @@ fun CadastroAnimaisScreen(
             if (resultado.cadastrados > 0) {
                 val brincoSalvoParaDesfazer = brinco.trim()
                 ultimoCadastroDesfazivel = brincoSalvoParaDesfazer
+                    .takeIf { podeDesfazerEnviado || resultado.pendentes > 0 }
                 pendentesUltimoCadastro = resultado.pendentes
                 statusUltimoCadastro = if (resultado.pendentes > 0) {
                     "Salvo no aparelho · aguardando sincronização"
@@ -491,7 +549,10 @@ fun CadastroAnimaisScreen(
                     .putString("ultimo_pasto", pasto)
                     .putString("ultima_origem", origem)
                     .putString("ultimo_protocolo", protocolo)
+                    .putString("ultima_compra", compra?.id)
                     .apply()
+                // contagem nova da compra (o que acabou de subir passa a contar na base)
+                if (compra != null) onAtualizarCompras?.invoke()
                 if (cadastrarOutro || erroBase != null) {
                     val brincoSalvo = brinco.trim()
                     cadastradosNaSessao += resultado.cadastrados
@@ -530,6 +591,7 @@ fun CadastroAnimaisScreen(
                     dataNascimentoTexto = ""
                     idadeMesesTexto = ""
                     modoIdade = true
+                    categoriaManual = false // o próximo animal volta a seguir a idade
                     escopo.launch {
                         listState.scrollToItem(0)
                         runCatching { focoBrinco.requestFocus() }
@@ -550,7 +612,10 @@ fun CadastroAnimaisScreen(
         when {
             // chip que já é de um animal da base
             dono != null -> {
-                aviso = Aviso("O RFID $codigo já é do brinco $dono.", erro = true)
+                aviso = Aviso(
+                    "O RFID $codigo já é do brinco $dono.", erro = true,
+                    acao = onAbrirFichaDoBrinco?.let { abrir -> AcaoAviso("Abrir ficha") { abrir(dono) } }
+                )
             }
 
             // o mesmo chip do formulário lido de novo: nada a fazer
@@ -641,7 +706,7 @@ fun CadastroAnimaisScreen(
                     Text("RFID: ${rfid.trim()}")
                     Text("Sexo: ${if (sexo == Sexo.MACHO) "Macho" else "Fêmea"}")
                     Text("Categoria: $categoria · Raça: $raca")
-                    Text("Lote: $lote${if (pasto.isNotBlank()) " · Pasto: $pasto" else ""}")
+                    Text("Estágio: $lote${if (pasto.isNotBlank()) " · Pasto: $pasto" else ""}")
                     Text("Nascimento: ${if (modoIdade) "$idadeMesesTexto meses" else dataNascimentoTexto}")
                     Text("Origem: $origem · Protocolo: $protocolo")
                     if (peso.isNotBlank()) Text("Peso: $peso kg")
@@ -701,6 +766,17 @@ fun CadastroAnimaisScreen(
                     Text("Cancelar", color = TextSecondary)
                 }
             }
+        )
+    }
+
+    if (escolhendoCompra) {
+        EscolherCompraDialog(
+            compras = compras,
+            noCelular = comprasNoCelular,
+            hoje = hojeApi,
+            atual = compra?.id,
+            onEscolher = { compraId = it?.id; escolhendoCompra = false },
+            onFechar = { escolhendoCompra = false }
         )
     }
 
@@ -914,6 +990,20 @@ fun CadastroAnimaisScreen(
                         item(key = "dica") { DicaCamposMantidos() }
                     }
 
+                    // COMPRA (primeira etapa feita no site)
+                    if (usaCompras) {
+                        item(key = "compra") {
+                            CartaoCompra(
+                                compra = compra,
+                                noCelular = compra?.let { comprasNoCelular[it.id] } ?: 0,
+                                atualizada = comprasAtualizadas,
+                                temCompras = compras.isNotEmpty(),
+                                onEscolher = { escolhendoCompra = true },
+                                onTirar = { compraId = null }
+                            )
+                        }
+                    }
+
                     // IDENTIFICAÇÃO
                     item(key = "identificacao") {
                         SecaoFormulario("Identificação", comDivisor = false, modifier = Modifier.alvoTour("cadastro.identificacao")) {
@@ -1012,14 +1102,18 @@ fun CadastroAnimaisScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 SelecaoDropdown(
                                     valor = categoria,
-                                    onChange = { categoria = it },
+                                    onChange = { categoria = it; categoriaManual = true },
                                     rotulo = "Categoria *",
                                     opcoes = categoriasPara(sexo),
                                     placeholder = "Selecione",
                                     imeAction = ImeAction.Next,
                                     focusRequester = focoCategoria,
                                     aoAvancar = { runCatching { focoRaca.requestFocus() } },
-                                    ajuda = if (categoria.isBlank()) "Obrigatório." else null,
+                                    ajuda = when {
+                                        categoria.isBlank() -> "Obrigatório."
+                                        !categoriaManual && categoriaPelaIdadeAtual != null -> "Automática pela idade."
+                                        else -> null
+                                    },
                                 )
 
                                 SelecaoDropdown(
@@ -1068,7 +1162,7 @@ fun CadastroAnimaisScreen(
                                         teclado = KeyboardType.Number,
                                         isError = idadeInvalida,
                                         ajuda = when {
-                                            idadeInvalida -> "Informe um número de 0 a 999."
+                                            idadeInvalida -> "Informe um número de 0 a $IDADE_MAXIMA_MESES (25 anos)."
                                             idadeMesesTexto.isBlank() -> "Obrigatório."
                                             else -> "A data de nascimento é calculada a partir da idade."
                                         },
@@ -1085,6 +1179,7 @@ fun CadastroAnimaisScreen(
                                         isError = dataNascInvalida,
                                         ajuda = if (dataNascInvalida) {
                                             if (dataNascFutura) "A data de nascimento não pode ser futura."
+                                            else if (dataNascAntiga) "Mais de 25 anos: confira a data."
                                             else "Use o formato dd/mm/aaaa."
                                         } else {
                                             "Obrigatório."
@@ -1105,7 +1200,7 @@ fun CadastroAnimaisScreen(
                                 SelecaoDropdown(
                                     valor = lote,
                                     onChange = { lote = it },
-                                    rotulo = "Lote *",
+                                    rotulo = "Estágio *",
                                     opcoes = lotes,
                                     placeholder = "Selecione ou digite",
                                     imeAction = ImeAction.Next,
@@ -1131,8 +1226,15 @@ fun CadastroAnimaisScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimary
                                 )
+                                if (compra != null) Text(
+                                    text = "Compra ${compra.rotulo}" + (compra.fornecedor?.let { " · $it" } ?: "") +
+                                            ". A origem e o fornecedor vêm da compra.",
+                                    modifier = Modifier.focusRequester(focoOrigem).focusable(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
                                 // letra grande: uma opção por linha (lado a lado o texto era cortado)
-                                LinhaOuColuna(
+                                if (compra == null) LinhaOuColuna(
                                     modifier = Modifier.focusRequester(focoOrigem).focusable(),
                                     espaco = 8.dp
                                 ) {
@@ -1148,7 +1250,7 @@ fun CadastroAnimaisScreen(
                             }
 
                             // Compra: de quem veio o animal
-                            AnimatedVisibility(visible = origem == "compra") {
+                            AnimatedVisibility(visible = origem == "compra" && compra == null) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SelecaoDropdown(
                                         valor = fornecedorNome,
@@ -1201,8 +1303,12 @@ fun CadastroAnimaisScreen(
                                 rotulo = "Peso de entrada (kg)",
                                 placeholder = "Ex.: 250",
                                 teclado = KeyboardType.Decimal,
-                                isError = pesoInvalido,
-                                ajuda = if (pesoInvalido) "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg." else "Vira o peso atual até a 1ª pesagem.",
+                                isError = pesoInvalido || faltaPesoDaCompra,
+                                ajuda = when {
+                                    pesoInvalido -> "Peso inválido: use só números (ex.: 250 ou 250,5), até 2.000 kg."
+                                    faltaPesoDaCompra -> "Obrigatório: a compra é por kg/@ e o preço do animal sai deste peso."
+                                    else -> "Vira o peso atual até a 1ª pesagem."
+                                },
                                 imeAction = ImeAction.Next
                             )
                             if (modoDesenvolvedor) {
@@ -1578,6 +1684,9 @@ private fun BannerAviso(aviso: Aviso, onFechar: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        aviso.acao?.let { acao ->
+            TextButton(onClick = { acao.executar(); onFechar() }) { Text(acao.rotulo, color = AccentText) }
+        }
         IconButton(
             onClick = onFechar,
             modifier = Modifier.size(44.dp)
@@ -1612,7 +1721,7 @@ private fun DicaCamposMantidos() {
             modifier = Modifier.size(16.dp)
         )
         Text(
-            text = "Raça, sexo, categoria, lote, pasto, origem e protocolo ficam mantidos para o próximo animal.",
+            text = "Raça, sexo, categoria, estágio, pasto, origem e protocolo ficam mantidos para o próximo animal.",
             style = MaterialTheme.typography.bodyMedium,
             color = AccentText,
             maxLines = 2,

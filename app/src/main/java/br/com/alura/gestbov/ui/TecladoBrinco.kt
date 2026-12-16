@@ -222,7 +222,7 @@ private fun Resultados(
                         )
                         Text(
                             listOf(a.lote, a.pasto).map { it.trim() }.filter { it.isNotEmpty() }
-                                .joinToString(" · ").ifEmpty { "sem lote" },
+                                .joinToString(" · ").ifEmpty { "sem estágio" },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                             maxLines = 1,

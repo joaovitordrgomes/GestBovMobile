@@ -235,6 +235,8 @@ class MainActivity : ComponentActivity() {
                 val nomesPastos by viewModel.nomesPastos.collectAsStateWithLifecycle()
                 val historicoPorMes by viewModel.historicoPorMes.collectAsStateWithLifecycle()
                 val eventos by viewModel.eventos.collectAsStateWithLifecycle()
+                val compras by viewModel.compras.collectAsStateWithLifecycle()
+                val comprasAtualizadas by viewModel.comprasAtualizadas.collectAsStateWithLifecycle()
 
                 // Mantém a abertura por pelo menos 1,8s e também espera o ViewModel
                 // terminar a inicialização antes de mostrar login ou tela principal.
@@ -269,6 +271,15 @@ class MainActivity : ComponentActivity() {
                 }
                 // RFID lido na lista que não existia: o cadastro abre já com ele
                 var rfidNovo by rememberSaveable { mutableStateOf<String?>(null) }
+                // brinco lido na tela inicial que a próxima tela (pesagem, mover, anotação) já usa
+                var codigoParaTela by rememberSaveable { mutableStateOf<String?>(null) }
+                // para onde o voltar do cadastro leva (a tela que pediu o cadastro)
+                var origemCadastro by rememberSaveable { mutableStateOf(Tela.ANIMAIS) }
+                // "Cadastrar" de um aviso de brinco não cadastrado: volta para a mesma tela depois
+                fun cadastrarVindoDe(origem: Tela): ((String) -> Unit)? =
+                    if (sessao?.usuario != null && br.com.alura.gestbov.ui.perfilTelas(sessao?.usuario?.cargo).cadastrar) {
+                        { codigo -> rfidNovo = codigo; origemCadastro = origem; tela = Tela.CADASTRO }
+                    } else null
                 // id local (Room) do animal da ficha. Guarda o id, não o objeto: assim a
                 // ficha sempre mostra a versão atual da lista (depois de editar, sincronizar...)
                 var fichaId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -472,10 +483,37 @@ class MainActivity : ComponentActivity() {
                                                         fichaAbrirAplicacao = false
                                                         tela = Tela.FICHA
                                                     },
-                                                    onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                                    onAcaoAnimal = { acao, animal, codigo ->
+                                                        when (acao) {
+                                                            br.com.alura.gestbov.ui.AcaoAnimalLido.FICHA,
+                                                            br.com.alura.gestbov.ui.AcaoAnimalLido.MANEJO -> {
+                                                                fichaId = animal.id
+                                                                origemFicha = Tela.INICIAL
+                                                                // manejo de um animal só = a aplicação da ficha
+                                                                fichaAbrirAplicacao = acao == br.com.alura.gestbov.ui.AcaoAnimalLido.MANEJO
+                                                                tela = Tela.FICHA
+                                                            }
+                                                            br.com.alura.gestbov.ui.AcaoAnimalLido.PESAR -> {
+                                                                codigoParaTela = codigo; tela = Tela.PESAGEM
+                                                            }
+                                                            br.com.alura.gestbov.ui.AcaoAnimalLido.MOVER -> {
+                                                                codigoParaTela = codigo; tela = Tela.MOVER
+                                                            }
+                                                            br.com.alura.gestbov.ui.AcaoAnimalLido.ANOTACAO -> {
+                                                                codigoParaTela = codigo; tela = Tela.ANOTACOES
+                                                            }
+                                                        }
+                                                    },
+                                                    onCadastrarComRfid = { rfidNovo = it; origemCadastro = Tela.INICIAL; tela = Tela.CADASTRO },
                                                     onAbrirAparencia = { aparenciaAberta = true },
                                                     resumoDia = resumoDia,
                                                     operacoesAtivas = operacoesAtivas,
+                                                    perfil = br.com.alura.gestbov.ui.perfilTelas(usuario.cargo),
+                                                    carencias = carencias,
+                                                    ultimaPesagem = ultimaPesagem,
+                                                    eventos = eventos,
+                                                    errosAnimais = errosAnimais,
+                                                    anotacoesDe = viewModel::anotacoesDoAnimal,
                                                     onCompartilharResumo = {
                                                         compartilharNoWhatsApp(
                                                             ctx,
@@ -491,6 +529,10 @@ class MainActivity : ComponentActivity() {
                                                     AparenciaDialog(
                                                         onFechar = { aparenciaAberta = false },
                                                         loginValidoAte = sessao?.let { br.com.alura.gestbov.data.validadeDoLogin(it) },
+                                                        podeVerComoCampo = br.com.alura.gestbov.ui.perfilDoCargo(usuario.cargo) == br.com.alura.gestbov.ui.PerfilTelas.COMPLETO,
+                                                        bastao = viewModel.bastao,
+                                                        balanca = viewModel.balanca,
+                                                        onAbrirEquipamentos = { aparenciaAberta = false; tela = Tela.CENTRAL },
                                                         onRestaurarBackup = {
                                                             aparenciaAberta = false
                                                             escolherBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
@@ -576,6 +618,7 @@ class MainActivity : ComponentActivity() {
                                                 // Ao abrir: puxa o rebanho (pula se sincronizou há menos de 2 min)
                                                 LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
                                                 AplicacaoManejoScreen(
+                                                    onCadastrarComRfid = cadastrarVindoDe(Tela.MANEJO),
                                                     animais = animais,
                                                     bastao = viewModel.bastao,
                                                     // produtos já cadastrados no estoque (mesma fonte da ficha)
@@ -611,6 +654,9 @@ class MainActivity : ComponentActivity() {
                                                     animais = animais,
                                                     bastao = viewModel.bastao,
                                                     balanca = viewModel.balanca,
+                                                    codigoInicial = codigoParaTela,
+                                                    onCodigoInicialUsado = { codigoParaTela = null },
+                                                    onCadastrarComRfid = cadastrarVindoDe(Tela.PESAGEM),
                                                     onRegistrar = viewModel::registrarPesagem,
                                                     onVoltar = { tela = Tela.INICIAL },
                                                     eventos = eventos,
@@ -667,7 +713,9 @@ class MainActivity : ComponentActivity() {
                                                     onDesfazer = { anteriores, aoAndar, aoTerminar ->
                                                         viewModel.desfazerTransferencia(anteriores, aoAndar, aoTerminar)
                                                     },
-                                                    onVoltar = { tela = Tela.INICIAL }
+                                                    onVoltar = { tela = Tela.INICIAL },
+                                                    codigoInicial = codigoParaTela,
+                                                    onCodigoInicialUsado = { codigoParaTela = null }
                                                 )
                                             }
 
@@ -684,6 +732,9 @@ class MainActivity : ComponentActivity() {
                                                     onRegistrar = { escopo, animal, tipo, urgente, texto, aoTerminar ->
                                                         viewModel.registrarAnotacao(escopo, animal, tipo, urgente, texto, aoTerminar)
                                                     },
+                                                    codigoInicial = codigoParaTela,
+                                                    onCodigoInicialUsado = { codigoParaTela = null },
+                                                    onCadastrarComRfid = cadastrarVindoDe(Tela.ANOTACOES),
                                                     onExcluirPendente = viewModel::excluirAnotacaoPendente,
                                                     onTentarDeNovo = viewModel::tentarAnotacaoDeNovo,
                                                     onEnviar = { aoTerminar -> viewModel.enviarAnotacoes(aoTerminar) },
@@ -743,7 +794,7 @@ class MainActivity : ComponentActivity() {
                                                         fichaAbrirAplicacao = false
                                                         tela = Tela.FICHA
                                                     },
-                                                    onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO }
+                                                    onCadastrarComRfid = { rfidNovo = it; origemCadastro = Tela.ANIMAIS; tela = Tela.CADASTRO }
                                                 )
                                                 val carregandoHistorico by viewModel.carregandoHistorico.collectAsStateWithLifecycle()
                                                 HistoricoScreen(
@@ -760,9 +811,10 @@ class MainActivity : ComponentActivity() {
                                                 LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
                                                 // ultimaPesagem (filtro "sem pesagem recente") já vem pronta do ViewModel
                                                 AnimaisScreen(
+                                                    podeCadastrar = br.com.alura.gestbov.ui.perfilTelas(usuario.cargo).cadastrar,
                                                     animais = animais,
                                                     onVoltar = { tela = Tela.INICIAL },
-                                                    onCadastrar = { rfidNovo = null; tela = Tela.CADASTRO },
+                                                    onCadastrar = { rfidNovo = null; origemCadastro = Tela.ANIMAIS; tela = Tela.CADASTRO },
                                                     onAbrirFicha = {
                                                         fichaId = it.id
                                                         origemFicha = Tela.ANIMAIS
@@ -778,7 +830,7 @@ class MainActivity : ComponentActivity() {
                                                     carregando = enviando,
                                                     nomeFazenda = usuario.fazenda?.nome,
                                                     bastao = viewModel.bastao,
-                                                    onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                                    onCadastrarComRfid = { rfidNovo = it; origemCadastro = Tela.ANIMAIS; tela = Tela.CADASTRO },
                                                     carencias = carencias,
                                                     ultimaPesagem = ultimaPesagem,
                                                     errosEnvio = errosAnimais,
@@ -814,6 +866,7 @@ class MainActivity : ComponentActivity() {
                                                         onSalvarEdicao = viewModel::salvarEdicao,
                                                         onExcluir = viewModel::excluirAnimal,
                                                         podeExcluir = usuario.podeExcluirAnimais(),
+                                                        podeEditar = br.com.alura.gestbov.ui.perfilTelas(usuario.cargo).editarFicha,
                                                         fornecedores = fornecedores,
                                                         onCadastrarFornecedor = viewModel::cadastrarFornecedor,
                                                         erroEnvio = errosAnimais[animal.id],
@@ -822,7 +875,7 @@ class MainActivity : ComponentActivity() {
                                                             viewModel.aplicarMedicamento(animal, itemId, dose, data, obs, resultado)
                                                         },
                                                         onAbrirOutro = { fichaId = it.id },
-                                                        onCadastrarComRfid = { rfidNovo = it; tela = Tela.CADASTRO },
+                                                        onCadastrarComRfid = { rfidNovo = it; origemCadastro = Tela.FICHA; tela = Tela.CADASTRO },
                                                         bastao = viewModel.bastao,
                                                         corrigirAoEntrar = fichaCorrigir,
                                                         onCorrecaoAberta = { fichaCorrigir = false },
@@ -836,7 +889,7 @@ class MainActivity : ComponentActivity() {
                                             }
 
                                             Tela.CADASTRO -> {
-                                                BackHandler { tela = Tela.ANIMAIS }
+                                                BackHandler { tela = origemCadastro }
                                                 // lotes, pastos e protocolos da base (e o que ficou guardado no aparelho)
                                                 LaunchedEffect(Unit) { viewModel.atualizarListasCadastro() }
                                                 CadastroAnimaisScreen(
@@ -847,7 +900,23 @@ class MainActivity : ComponentActivity() {
                                                     avisoProtocolos = listasCadastro.erroProtocolos,
                                                     onCarregarItensSanitarios = viewModel::carregarItensSanitarios,
                                                     onCadastrarProtocolo = viewModel::cadastrarProtocolo,
-                                                    onVoltar = { tela = Tela.ANIMAIS },
+                                                    onVoltar = { tela = origemCadastro },
+                                                    podeDesfazerEnviado = usuario.podeExcluirAnimais(),
+                                                    compras = compras,
+                                                    comprasAtualizadas = comprasAtualizadas,
+                                                    comprasNoCelular = remember(animais) {
+                                                        animais.filter { it.remotoId == null && it.compraId != null }
+                                                            .groupingBy { it.compraId!! }.eachCount()
+                                                    },
+                                                    onAtualizarCompras = viewModel::atualizarCompras,
+                                                    onAbrirFichaDoBrinco = { brinco ->
+                                                        animais.firstOrNull { it.brinco.trim().equals(brinco.trim(), ignoreCase = true) }?.let {
+                                                            fichaId = it.id
+                                                            origemFicha = Tela.ANIMAIS
+                                                            fichaAbrirAplicacao = false
+                                                            tela = Tela.FICHA
+                                                        }
+                                                    },
                                                     onSalvar = viewModel::cadastrarAnimais,
                                                     onDesfazerCadastro = viewModel::desfazerCadastroPorBrinco,
                                                     femeasExistentes = indiceRebanho.femeas,
@@ -883,13 +952,14 @@ class MainActivity : ComponentActivity() {
                                 TourGuiado(
                                     onIrPara = { destino ->
                                         val alvo = destino.paraTela()
-                                        if (alvo == Tela.CADASTRO) rfidNovo = null
+                                        if (alvo == Tela.CADASTRO) { rfidNovo = null; origemCadastro = Tela.ANIMAIS }
                                         tela = alvo
                                     },
                                     onConcluir = {
                                         tourAberto = false
                                         TourPrimeiroUsoPrefs.marcarVisto(ctx, usuario.id)
-                                    }
+                                    },
+                                    perfil = br.com.alura.gestbov.ui.perfilTelas(usuario.cargo)
                                 )
                             }
                         } // Box

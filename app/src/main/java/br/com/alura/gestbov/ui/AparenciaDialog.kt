@@ -24,6 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -53,8 +56,16 @@ fun AparenciaDialog(
     onRestaurarBackup: (() -> Unit)? = null,
     onSair: (() -> Unit)? = null,
     /** Até quando vale o login (30 dias, renovado a cada uso). null = não mostra. */
-    loginValidoAte: Long? = null
+    loginValidoAte: Long? = null,
+    /** Gerente/admin: mostra o "Ver o app como" (os outros cargos não trocam). */
+    podeVerComoCampo: Boolean = false,
+    /** Não usados: bastão e balança ficam no card da tela inicial (tirados daqui a pedido). */
+    bastao: br.com.alura.gestbov.bastao.BastaoBluetooth? = null,
+    balanca: br.com.alura.gestbov.balanca.BalancaBluetooth? = null,
+    onAbrirEquipamentos: (() -> Unit)? = null
 ) {
+    // Só o dia a dia fica à vista; o resto mora em "Avançado" (fechado ao abrir)
+    var avancadoAberto by remember { mutableStateOf(false) }
     // O tamanho da letra só vale ao fechar: mudar a escala com a janela aberta refaz o
     // app inteiro por baixo e o diálogo "pisca". Aqui só o texto de exemplo muda.
     var escolhida by remember { mutableFloatStateOf(Aparencia.escalaFonte) }
@@ -102,114 +113,47 @@ fun AparenciaDialog(
                     color = Border
                 )
 
-                LinhaSwitch(
-                    titulo = "Alto contraste",
-                    descricao = "Letras e bordas mais fortes, para ler no sol.",
-                    marcado = Aparencia.altoContraste,
-                    onMudar = Aparencia::definirAltoContraste
-                )
-                LinhaSwitch(
-                    titulo = "Salvar ao ler o bastão",
-                    descricao = "No cadastro, com o brinco digitado, ler o chip salva o animal e abre o próximo.",
-                    marcado = Aparencia.salvarAoLerBastao,
-                    onMudar = Aparencia::definirSalvarAoLerBastao
-                )
+                // ---- voz
                 LinhaSwitch(
                     titulo = "Narrador por voz",
-                    descricao = "A voz fala o que o bastão leu, para você não precisar olhar a tela: " +
-                            "na pesagem (“brinco 1234, 412 quilos”), no manejo sanitário (brinco lido, " +
-                            "repetido ou não cadastrado, e o resultado) e nos animais (dados do animal e carência). " +
-                            "Precisa da voz em português instalada no Android.",
+                    descricao = "A voz fala o brinco lido, o peso e os avisos (como carência), " +
+                            "para você não precisar olhar a tela.",
                     marcado = Aparencia.falarPesagem,
                     onMudar = Aparencia::definirFalarPesagem
                 )
 
-                LinhaSwitch(
-                    titulo = "Botão de ajuda (?)",
-                    descricao = "O botão \"?\" que flutua nas telas. Para tirar, arraste ele até a lixeira " +
-                            "que aparece embaixo; aqui ele volta.",
-                    marcado = Aparencia.botaoAjuda,
-                    onMudar = Aparencia::definirBotaoAjuda
-                )
-                val contexto = LocalContext.current
-                // avisos do Android (bastão/balança conectados): bloqueados = oferece ativar
-                if (!PermissaoNotificacoes.ativas(contexto)) {
-                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                        Text("Avisos do app desligados", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+
+                // ---- avançado
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .toggleable(value = avancadoAberto, onValueChange = { avancadoAberto = it }, role = Role.Button),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Avançado", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                         Text(
-                            "O Android está escondendo o aviso de bastão e balança conectados.",
+                            "Contraste, envio, ajuda, tempo para desfazer, backup e conta",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
-                        TextButton(
-                            onClick = { PermissaoNotificacoes.abrirConfiguracoes(contexto) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) { Text("Ativar avisos", color = AccentText) }
                     }
-                }
-                LinhaSwitch(
-                    titulo = "Enviar com o app fechado",
-                    descricao = "Quando a internet voltar, o que ficou no celular (pesagens, aplicações, " +
-                            "anotações, trocas de lote e cadastros) sobe sozinho, mesmo com o app fechado. " +
-                            "Precisa ter entrado com \"Manter conectado\".",
-                    marcado = Aparencia.envioSegundoPlano,
-                    onMudar = { ligado ->
-                        Aparencia.definirEnvioSegundoPlano(ligado)
-                        // desligou: cancela o que estava agendado (ligar agenda ao sair do app)
-                        if (!ligado) EnvioSegundoPlano.cancelar(contexto)
-                    }
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    color = Border
-                )
-                Text(
-                    text = "Tempo para desfazer",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Depois de ler o brinco e o peso (ou de finalizar uma aplicação), " +
-                            "o registro só é gravado depois desse tempo. Com luva, mais tempo ajuda.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                Aparencia.OPCOES_SEGUNDOS_DESFAZER.forEach { s ->
-                    OpcaoSegundos(s, Aparencia.segundosDesfazer) { Aparencia.definirSegundosDesfazer(it) }
-                }
-
-                if (loginValidoAte != null) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
-                    Text("Conta", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                    Text(
-                        text = "Conectado até " + java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.forLanguageTag("pt-BR"))
-                            .format(java.util.Date(loginValidoAte)) + ". Cada vez que você usa o app, conta mais 30 dias.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                    androidx.compose.material3.Icon(
+                        imageVector = if (avancadoAberto) androidx.compose.material.icons.Icons.Outlined.ExpandLess
+                        else androidx.compose.material.icons.Icons.Outlined.ExpandMore,
+                        contentDescription = if (avancadoAberto) "Fechar avançado" else "Abrir avançado",
+                        tint = AccentText
                     )
                 }
 
-                if (onRestaurarBackup != null) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        color = Border
+                if (avancadoAberto) {
+                    OpcoesAvancadas(
+                        podeVerComoCampo = podeVerComoCampo,
+                        loginValidoAte = loginValidoAte,
+                        onRestaurarBackup = onRestaurarBackup
                     )
-                    Text(
-                        text = "Backup dos pendentes",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "O que ainda não subiu fica copiado em Downloads/GestBov. " +
-                                "Reinstalou o app? Restaure o arquivo para não perder nada.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    TextButton(
-                        onClick = onRestaurarBackup,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text("Restaurar backup", color = AccentText) }
                 }
             }
         },
@@ -336,5 +280,132 @@ fun LinhaSwitch(
                 uncheckedTrackColor = Border
             )
         )
+    }
+}
+
+/** O que fica em "Avançado": muda pouco e quase ninguém mexe no dia a dia. */
+@Composable
+private fun OpcoesAvancadas(
+    podeVerComoCampo: Boolean,
+    loginValidoAte: Long?,
+    onRestaurarBackup: (() -> Unit)?
+) {
+    val contexto = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LinhaSwitch(
+            titulo = "Alto contraste",
+            descricao = "Letras e bordas mais fortes, para ler no sol.",
+            marcado = Aparencia.altoContraste,
+            onMudar = Aparencia::definirAltoContraste
+        )
+        LinhaSwitch(
+            titulo = "Salvar ao ler o bastão",
+            descricao = "No cadastro, com o brinco digitado, ler o chip salva o animal e abre o próximo.",
+            marcado = Aparencia.salvarAoLerBastao,
+            onMudar = Aparencia::definirSalvarAoLerBastao
+        )
+        LinhaSwitch(
+            titulo = "Enviar com o app fechado",
+            descricao = "Quando a internet voltar, o que ficou no celular sobe sozinho, mesmo com o app fechado.",
+            marcado = Aparencia.envioSegundoPlano,
+            onMudar = { ligado ->
+                Aparencia.definirEnvioSegundoPlano(ligado)
+                // desligou: cancela o que estava agendado (ligar agenda ao sair do app)
+                if (!ligado) EnvioSegundoPlano.cancelar(contexto)
+            }
+        )
+        LinhaSwitch(
+            titulo = "Botão de ajuda (?)",
+            descricao = "O \"?\" que flutua nas telas. Para tirar, arraste até a lixeira; aqui ele volta.",
+            marcado = Aparencia.botaoAjuda,
+            onMudar = Aparencia::definirBotaoAjuda
+        )
+        // avisos do Android (bastão/balança conectados): bloqueados = oferece ativar
+        if (!PermissaoNotificacoes.ativas(contexto)) {
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                Text("Avisos do app desligados", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text(
+                    "O Android está escondendo o aviso de bastão e balança conectados.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                TextButton(
+                    onClick = { PermissaoNotificacoes.abrirConfiguracoes(contexto) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Ativar avisos", color = AccentText) }
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+        Text("Tempo para desfazer", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Text(
+            text = "Quanto tempo você tem para desfazer uma pesagem ou aplicação antes de gravar. Com luva, mais tempo ajuda.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        Aparencia.OPCOES_SEGUNDOS_DESFAZER.forEach { s ->
+            OpcaoSegundos(s, Aparencia.segundosDesfazer) { Aparencia.definirSegundosDesfazer(it) }
+        }
+
+        if (podeVerComoCampo) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+            Text("Ver o app como", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                "Mostra as telas como cada cargo vê, para conferir o que a equipe enxerga.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            val atual = PerfilTelas.entries.firstOrNull { it.name == Aparencia.verComo } ?: PerfilTelas.COMPLETO
+            PerfilTelas.entries.forEach { p ->
+                OpcaoTexto(p.rotulo, selecionado = p == atual) {
+                    Aparencia.definirVerComo(if (p == PerfilTelas.COMPLETO) "" else p.name)
+                }
+            }
+        }
+
+        if (onRestaurarBackup != null) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+            Text("Backup dos pendentes", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                text = "O que ainda não subiu fica copiado em Downloads/GestBov. " +
+                        "Reinstalou o app? Restaure o arquivo para não perder nada.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            TextButton(
+                onClick = onRestaurarBackup,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Restaurar backup", color = AccentText) }
+        }
+
+        if (loginValidoAte != null) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+            Text("Conta", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                text = "Conectado até " + java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.forLanguageTag("pt-BR"))
+                    .format(java.util.Date(loginValidoAte)) + ". Cada vez que você usa o app, conta mais 30 dias.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpcaoTexto(rotulo: String, selecionado: Boolean, aoEscolher: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .selectable(selected = selecionado, onClick = aoEscolher, role = Role.RadioButton),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selecionado,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = AccentIcon, unselectedColor = TextSecondary)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(text = rotulo, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
     }
 }

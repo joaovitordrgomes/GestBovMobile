@@ -150,7 +150,7 @@ class ResolvedorBase(private val api: GestBovApi) {
         lotes = api.listarLotes()
         // antes: não achou -> null, e o animal subia SEM lote, sem ninguém saber
         return lotes?.firstOrNull { it.nome.equals(alvo, ignoreCase = true) }?.id
-            ?: throw RecusaLocal("o lote \"$alvo\" não pôde ser criado na base. Confira o nome do lote e tente de novo.")
+            ?: throw RecusaLocal("o estágio \"$alvo\" não pôde ser criado na base. Confira o nome do estágio e tente de novo.")
     }
 
     /** Nome do pasto -> id na base. Se não existir, cria (mesmo caminho do site). */

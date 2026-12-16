@@ -112,7 +112,7 @@ fun montarAlertas(
             val dia = SimpleDateFormat("dd/MM", Locale("pt", "BR")).format(java.util.Date(u.diaMillis))
             add(
                 AlertaCampo(
-                    titulo = "Pesagem incompleta: lote ${u.lote}",
+                    titulo = "Pesagem incompleta: estágio ${u.lote}",
                     detalhe = "Em $dia pesou ${u.pesados} de ${u.total}. Faltou pesar " +
                             (if (n == 1) "1 animal" else "$n animais") + ": ${u.listaDeFaltantes()}.",
                     gravidade = Gravidade.ATENCAO

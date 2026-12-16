@@ -38,9 +38,9 @@ data class LeituraCurral(
     fun textoAviso(loteAlvo: String): String? = when (resultado) {
         ResultadoLeitura.DO_LOTE -> null
         ResultadoLeitura.OUTRO_LOTE ->
-            "Brinco $rotulo é do lote ${animal?.lote?.trim().orEmpty()}, não do lote ${loteAlvo.trim()}."
+            "Brinco $rotulo é do estágio ${animal?.lote?.trim().orEmpty()}, não do estágio ${loteAlvo.trim()}."
         ResultadoLeitura.SEM_LOTE ->
-            "Brinco $rotulo está sem lote cadastrado (você está conferindo o lote ${loteAlvo.trim()})."
+            "Brinco $rotulo está sem estágio cadastrado (você está conferindo o estágio ${loteAlvo.trim()})."
         ResultadoLeitura.NAO_CADASTRADO ->
             "Código $codigo não está cadastrado em nenhum animal."
     }
@@ -131,19 +131,19 @@ fun ConferenciaCurral.textoWhatsAppForaDoLote(
     val naoCadastrados = fora.filter { it.resultado == ResultadoLeitura.NAO_CADASTRADO }
 
     return buildString {
-        append("*GestBov · conferência do lote $lote*")
+        append("*GestBov · conferência do estágio $lote*")
         fazenda?.takeIf { it.isNotBlank() }?.let { append("\nFazenda $it") }
         append("\n$dia")
         if (fora.isEmpty()) {
-            append("\n\n✅ Nenhum animal fora do lote.")
+            append("\n\n✅ Nenhum animal fora do estágio.")
         } else {
-            append("\n\n⚠️ ").append(plural(fora.size, "animal fora do lote", "animais fora do lote"))
+            append("\n\n⚠️ ").append(plural(fora.size, "animal fora do estágio", "animais fora do estágio"))
             deOutroLote.forEach { (outro, lista) ->
-                append("\n\n*Do lote $outro* (${lista.size}): ")
+                append("\n\n*Do estágio $outro* (${lista.size}): ")
                 append(lista.joinToString(", ") { it.rotulo })
             }
             if (semLote.isNotEmpty()) {
-                append("\n\n*Sem lote* (${semLote.size}): ")
+                append("\n\n*Sem estágio* (${semLote.size}): ")
                 append(semLote.joinToString(", ") { it.rotulo })
             }
             if (naoCadastrados.isNotEmpty()) {

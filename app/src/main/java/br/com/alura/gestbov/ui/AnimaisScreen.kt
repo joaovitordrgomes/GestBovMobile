@@ -142,6 +142,8 @@ fun AnimaisScreen(
     animais: List<Animal>,
     onVoltar: () -> Unit,
     onCadastrar: () -> Unit,
+    /** false = o cargo não cadastra (veterinário): some o botão de cadastrar. */
+    podeCadastrar: Boolean = true,
     onAbrirFicha: (Animal) -> Unit,
     modifier: Modifier = Modifier,
     nomeFazenda: String? = null,
@@ -313,7 +315,7 @@ fun AnimaisScreen(
         containerColor = Background,
         floatingActionButton = {
             // botão largo, no canto onde o polegar alcança, legível de longe
-            FloatingActionButton(
+            if (podeCadastrar) FloatingActionButton(
                 onClick = onCadastrar,
                 containerColor = PrimaryGreen,
                 contentColor = OnBrand,
@@ -508,7 +510,7 @@ fun AnimaisScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ChipLote(
-                                nome = "Agrupar por lote",
+                                nome = "Agrupar por estágio",
                                 selecionado = agruparPorLote,
                                 onClick = { agruparPorLote = !agruparPorLote }
                             )
@@ -554,7 +556,7 @@ fun AnimaisScreen(
                             }
                             items(lotesComContagem, key = { it.first }) { (nome, contagem) ->
                                 ChipLote(
-                                    nome = nome.ifEmpty { "(sem lote)" },
+                                    nome = nome.ifEmpty { "(sem estágio)" },
                                     contagem = contagem,
                                     selecionado = if (nome.isEmpty()) {
                                         loteSelecionado == SEM_LOTE
@@ -596,7 +598,7 @@ fun AnimaisScreen(
                             item(key = "vazio") {
                                 when {
                                     animais.isEmpty() && carregando -> EsqueletoLista()
-                                    animais.isEmpty() -> EstadoVazio(onCadastrar)
+                                    animais.isEmpty() -> EstadoVazio(onCadastrar.takeIf { podeCadastrar })
                                     else -> NenhumEncontrado()
                                 }
                             }
@@ -608,7 +610,7 @@ fun AnimaisScreen(
                                 contados += lista.size
                                 item(key = "lote-$nomeLote") {
                                     CabecalhoLote(
-                                        nome = nomeLote.ifEmpty { "(sem lote)" },
+                                        nome = nomeLote.ifEmpty { "(sem estágio)" },
                                         quantidade = lista.size,
                                         recolhido = recolhido,
                                         onClick = {
@@ -1226,7 +1228,7 @@ private fun CabecalhoLote(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = if (nome == "(sem lote)") nome else "Lote $nome",
+            text = if (nome == "(sem estágio)") nome else br.com.alura.gestbov.data.rotuloEstagio(nome),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleSmall,
             color = AccentText,
@@ -1241,7 +1243,7 @@ private fun CabecalhoLote(
         )
         Icon(
             imageVector = if (recolhido) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-            contentDescription = if (recolhido) "Abrir lote" else "Recolher lote",
+            contentDescription = if (recolhido) "Abrir estágio" else "Recolher estágio",
             tint = AccentText,
             modifier = Modifier.size(24.dp)
         )
@@ -1389,7 +1391,7 @@ private fun IconeEmDestaque(tamanho: Dp = 64.dp, conteudo: @Composable () -> Uni
 }
 
 @Composable
-private fun EstadoVazio(onCadastrar: () -> Unit) {
+private fun EstadoVazio(onCadastrar: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1411,14 +1413,14 @@ private fun EstadoVazio(onCadastrar: () -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             color = TextPrimary
         )
-        Text(
+        if (onCadastrar != null) Text(
             text = "Toque em Cadastrar animais para registrar o primeiro. Dá para cadastrar vários em sequência.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
-        Button(
+        if (onCadastrar != null) Button(
             onClick = onCadastrar,
             modifier = Modifier.heightIn(min = 52.dp),
             shape = RoundedCornerShape(12.dp),

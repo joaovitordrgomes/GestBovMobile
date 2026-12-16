@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class,
         AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class
     ],
-    version = 17,
+    version = 19,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -312,13 +312,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Edição na fila lembra se a categoria foi trocada (só então ela vai no PATCH). */
+        internal val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `edicoes_pendentes` ADD COLUMN `categoriaAlterada` INTEGER NOT NULL DEFAULT 1"
+                )
+            }
+        }
+
+        /** Animal ligado a uma compra do site (cadastro em duas etapas). */
+        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `animais` ADD COLUMN `compraId` TEXT")
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
                 MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                 MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                MIGRATION_15_16, MIGRATION_16_17
+                MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19
             )
         }
 

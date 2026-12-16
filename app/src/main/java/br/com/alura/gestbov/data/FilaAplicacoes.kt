@@ -78,7 +78,7 @@ class FilaAplicacoes(
                             if (jaRegistrada) dao.excluir(p.id)
                             else recusar(p, e.mensagemDaApi() ?: "erro $codigo")
                         }
-                        codigoHttpEhDefinitivo(codigo) -> recusar(p, e.mensagemDaApi() ?: "erro $codigo")
+                        e.recusaDefinitiva() -> recusar(p, e.mensagemDaApi() ?: "erro $codigo")
                         else -> {
                             // 5xx / timeout: a base pode ter gravado antes de falhar
                             if (envioPodeTerSidoGravado(e)) dao.marcarTalvezEnviada(p.id)

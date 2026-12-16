@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,9 +46,12 @@ import br.com.alura.gestbov.ui.theme.WarningText
 fun IndicadoresEquipamentos(
     bastao: BastaoBluetooth?,
     balanca: BalancaBluetooth?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Um embaixo do outro (janelas estreitas, como Configurações). */
+    empilhar: Boolean = false
 ) {
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    @Composable
+    fun Pilulas(mod: Modifier) {
         if (bastao != null) {
             val estado by bastao.estado.collectAsStateWithLifecycle()
             PilulaEquipamento(
@@ -56,7 +60,7 @@ fun IndicadoresEquipamentos(
                 status = estado.status,
                 disponivel = bastao.disponivel,
                 temSalvo = bastao.enderecoSalvo != null,
-                modifier = Modifier.weight(1f)
+                modifier = mod
             )
         }
         if (balanca != null) {
@@ -67,8 +71,17 @@ fun IndicadoresEquipamentos(
                 status = estado.status,
                 disponivel = balanca.disponivel,
                 temSalvo = balanca.enderecoSalvo != null,
-                modifier = Modifier.weight(1f)
+                modifier = mod
             )
+        }
+    }
+    if (empilhar) {
+        androidx.compose.foundation.layout.Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pilulas(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pilulas(Modifier.weight(1f))
         }
     }
 }

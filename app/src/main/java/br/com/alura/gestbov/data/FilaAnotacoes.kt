@@ -79,7 +79,7 @@ class FilaAnotacoes(
                         restantes--
                     }
                     rotaDeAnotacoesAindaNaoExiste(codigo) -> break
-                    codigoHttpEhDefinitivo(codigo) -> {
+                    e.recusaDefinitiva() -> {
                         dao.marcarRecusada(a.id, e.mensagemDaApi() ?: "erro $codigo")
                         recusadas++
                         restantes--

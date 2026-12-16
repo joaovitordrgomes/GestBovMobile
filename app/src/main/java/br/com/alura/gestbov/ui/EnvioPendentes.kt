@@ -271,7 +271,7 @@ class EnvioPendentes(
                         evento(
                             t.fazendaId, TipoEvento.TRANSFERENCIA, t.brinco,
                             "Transferência NÃO registrada na base",
-                            "A base recusou ($motivo). Na próxima sincronização o animal volta ao lote/pasto da base."
+                            "A base recusou ($motivo). Na próxima sincronização o animal volta ao estágio/pasto da base."
                         )
                     )
                 )
@@ -283,13 +283,15 @@ class EnvioPendentes(
         FilaEdicoes(
             dao = db.edicaoPendenteDao(),
             buscarAnimal = { db.animalDao().porId(it) },
-            enviador = EnviadorEdicao { remotoId, animal ->
+            enviador = EnviadorEdicao { remotoId, animal, categoriaAlterada ->
                 val loteId = resolvedor.lote(animal.lote)
                 val pastoId = resolvedor.pasto(animal.pasto)
                 val paiId = animal.pai?.takeIf { it.isNotBlank() }?.let { resolvedor.idPorCodigo(it) }
                 val maeId = animal.matriz?.takeIf { it.isNotBlank() }?.let { resolvedor.idPorCodigo(it) }
-                api.atualizarAnimal(remotoId, animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId))
-                    .garantirSucesso()
+                api.atualizarAnimal(
+                    remotoId,
+                    animal.paraAtualizarRequest(loteId, pastoId, paiId, maeId, enviarCategoria = categoriaAlterada)
+                ).garantirSucesso()
             },
             aoRecusar = { e, motivo ->
                 registrar(

@@ -30,7 +30,12 @@ data class EdicaoPendente(
     val fazendaId: String,
     val animalId: Long,
     val brinco: String,
-    val criadoEm: Long = System.currentTimeMillis()
+    val criadoEm: Long = System.currentTimeMillis(),
+    /**
+     * A categoria foi trocada na mão nesta edição? Só então ela vai no PATCH: mandar a categoria
+     * de sempre faria a base trocar a categoria automática (pela idade) por uma fixa.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "1") val categoriaAlterada: Boolean = true
 )
 
 @Dao
@@ -45,6 +50,9 @@ interface EdicaoPendenteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun guardar(e: EdicaoPendente): Long
 
+    @Query("SELECT * FROM edicoes_pendentes WHERE animalId = :animalId LIMIT 1")
+    suspend fun doAnimal(animalId: Long): EdicaoPendente?
+
     @Query("DELETE FROM edicoes_pendentes WHERE id = :id")
     suspend fun excluir(id: Long)
 
@@ -57,7 +65,7 @@ interface EdicaoPendenteDao {
 
 /** Manda o cadastro atual do animal para a base (PATCH). Lança [HttpException] se ela recusar. */
 fun interface EnviadorEdicao {
-    suspend fun enviar(remotoId: String, animal: Animal)
+    suspend fun enviar(remotoId: String, animal: Animal, categoriaAlterada: Boolean)
 }
 
 /**
@@ -84,7 +92,7 @@ class FilaEdicoes(
                 }
                 val remotoId = animal.remotoId ?: continue
                 try {
-                    enviador.enviar(remotoId, animal)
+                    enviador.enviar(remotoId, animal, e.categoriaAlterada)
                     dao.excluir(e.id)
                 } catch (ex: CancellationException) {
                     throw ex
@@ -92,7 +100,7 @@ class FilaEdicoes(
                     recusar(e, ex.message ?: "dado inválido")
                 } catch (ex: HttpException) {
                     val codigo = ex.code()
-                    if (codigoHttpEhDefinitivo(codigo) || codigoHttpEhConflito(codigo)) {
+                    if (ex.recusaDefinitiva() || codigoHttpEhConflito(codigo)) {
                         recusar(e, ex.mensagemDaApi() ?: "erro $codigo")
                     } else {
                         return

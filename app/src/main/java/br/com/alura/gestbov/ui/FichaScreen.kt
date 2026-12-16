@@ -127,6 +127,8 @@ fun FichaScreen(
     bastao: BastaoBluetooth? = null,
     /** false = o cargo do usuário não permite excluir animais. */
     podeExcluir: Boolean = true,
+    /** false = o cargo não edita o cadastro (peão, veterinário): some o lápis. */
+    podeEditar: Boolean = true,
     fornecedores: List<br.com.alura.gestbov.data.Fornecedor> = emptyList(),
     onCadastrarFornecedor: (String, (br.com.alura.gestbov.data.Fornecedor?, String?) -> Unit) -> Unit = { _, r ->
         r(null, "Cadastro de fornecedor indisponível.")
@@ -197,7 +199,7 @@ fun FichaScreen(
         when {
             achado?.id == animal.id -> aviso = "É este animal."
             achado != null -> onAbrirOutro(achado)
-            animal.rfid.isNullOrBlank() -> {
+            animal.rfid.isNullOrBlank() && podeEditar -> {
                 rfidParaVincular = codigo
                 editando = true
             }
@@ -225,7 +227,7 @@ fun FichaScreen(
                 status = ficha.detalhe?.status,
                 emCarencia = carenciaAte != null,
                 onVoltar = onVoltar,
-                onEditar = { rfidParaVincular = null; campoFoco = null; editando = true },
+                onEditar = if (podeEditar) ({ rfidParaVincular = null; campoFoco = null; editando = true }) else null,
                 bastao = bastao
             )
         }
@@ -426,7 +428,7 @@ private fun TopoFicha(
     status: String?,
     emCarencia: Boolean,
     onVoltar: () -> Unit,
-    onEditar: () -> Unit,
+    onEditar: (() -> Unit)?,
     bastao: BastaoBluetooth?
 ) {
     Column(
@@ -458,7 +460,7 @@ private fun TopoFicha(
                 )
             }
             BotaoBastao(bastao)
-            IconButton(onClick = onEditar) {
+            if (onEditar != null) IconButton(onClick = onEditar) {
                 Icon(Icons.Outlined.Edit, contentDescription = "Editar animal", tint = AccentText)
             }
         }
@@ -570,7 +572,7 @@ private fun CardResumo(animal: Animal, ficha: FichaSanitaria) {
     val campos = listOf(
         "Peso atual" to peso?.let { "${formatarPeso(it)} · ${(it / KG_ARROBA).fmt(1)} @" },
         "Peso de entrada" to d?.pesoEntrada?.let { formatarPeso(it) },
-        "Lote" to animal.lote.takeIf { it.isNotBlank() },
+        "Estágio" to animal.lote.takeIf { it.isNotBlank() },
         "Pasto" to animal.pasto.takeIf { it.isNotBlank() },
         "Fornecedor" to d?.fornecedor,
         "Origem" to animal.origem?.takeIf { it.isNotBlank() },
@@ -865,6 +867,17 @@ private fun AplicarMedicamentoSheet(
         }
     }
 
+    // Abre com o último produto aplicado e a dose dele (o peão só confere); data = hoje.
+    LaunchedEffect(itens) {
+        val lista = itens
+        if (item == null && !lista.isNullOrEmpty()) {
+            lista.firstOrNull { it.id == UltimosUsados.produtoId }?.let { ultimo ->
+                item = ultimo
+                if (doseTexto.isBlank()) UltimosUsados.doseDoProduto(ultimo.id)?.let { doseTexto = it }
+            }
+        }
+    }
+
     // validações ao vivo (mesma ideia do cadastro: o botão só liga quando está tudo ok)
     val dose = doseTexto.toDoseOrNull() // aceita vírgula, exige > 0
     val data = dataTexto.toDataOrNull()
@@ -950,7 +963,14 @@ private fun AplicarMedicamentoSheet(
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary
                     )
 
-                    else -> SeletorItem(listaItens, item) { item = it; erroEnvio = null }
+                    else -> SeletorItem(listaItens, item) { escolhido ->
+                        // trocou de produto: já vem a dose que usou com ele da última vez
+                        if (escolhido.id != item?.id) {
+                            UltimosUsados.doseDoProduto(escolhido.id)?.let { doseTexto = it }
+                        }
+                        item = escolhido
+                        erroEnvio = null
+                    }
                 }
                 item?.let { i ->
                     val partes = buildList {
@@ -1016,6 +1036,7 @@ private fun AplicarMedicamentoSheet(
                     onAplicar(i.id, doseAplicada, dataAplicada, observacao.trim().ifEmpty { null }) { erro ->
                         salvando = false
                         if (erro == null) {
+                            UltimosUsados.usouProduto(i.id, doseTexto)
                             onAplicado()
                             onDismiss()
                         } else {

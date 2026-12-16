@@ -136,7 +136,10 @@ fun MoverVariosScreen(
         anteriores: List<Animal>,
         aoAndar: (Int, Int) -> Unit,
         aoTerminar: (ResultadoMoverVarios) -> Unit
-    ) -> Unit = { _, _, _ -> }
+    ) -> Unit = { _, _, _ -> },
+    /** Brinco lido na tela inicial: entra sozinho ao abrir (uma vez). */
+    codigoInicial: String? = null,
+    onCodigoInicialUsado: () -> Unit = {}
 ) {
     val snackbar = remember { SnackbarHostState() }
     // o resultado na tela é de um "Desfazer" (muda os textos e esconde o Desfazer/Tentar de novo)
@@ -174,6 +177,8 @@ fun MoverVariosScreen(
     // novo num conferido conferia outra vez em vez de desmarcar (visto no Samsung). Por isso
     // elas leem sempre a seleção atual.
     val selecaoAtual by rememberUpdatedState(selecao)
+    // narrador por voz (só fala se ligado em Configurações)
+    val fala = rememberFalaPesagem()
     val destino = DestinoMover(lote, pasto)
 
     fun avisar(texto: String) {
@@ -191,12 +196,14 @@ fun MoverVariosScreen(
         val leitura = classificarLeituraMover(animais, selecaoAtual, limpo, removidos.toSet())
         ultima = leitura
         codigos = ArrayList(codigos + limpo)
+        // voz (se ligada): o peão segue passando o bastão sem olhar a tela
+        fala.falar(fraseMover(leitura.tipo, leitura.rotulo, leitura.animal?.lote, selecaoAtual.animais.size + 1))
         if (etapa == EtapaMover.DESTINO) {
             // na tela de destino a faixa não aparece: avisa por baixo
             when (leitura.tipo) {
                 TipoLeituraMover.ADICIONADO -> avisar("Brinco ${leitura.rotulo} entrou na lista.")
                 TipoLeituraMover.OUTRO_LOTE ->
-                    avisar("Atenção: brinco ${leitura.rotulo} é do lote ${leitura.animal?.lote?.trim().orEmpty()} e entrou na lista.")
+                    avisar("Atenção: brinco ${leitura.rotulo} é do estágio ${leitura.animal?.lote?.trim().orEmpty()} e entrou na lista.")
                 TipoLeituraMover.CONFERIDO -> avisar("Brinco ${leitura.rotulo} conferido.")
                 TipoLeituraMover.FORA_DA_ORIGEM, TipoLeituraMover.TIRADO ->
                     avisar("Brinco ${leitura.rotulo} não está na lista. Volte para incluir.")
@@ -303,6 +310,13 @@ fun MoverVariosScreen(
         bastao = bastao,
         jaCadastrado = { codigo -> classificarLeituraMover(animais, selecao, codigo, removidos.toSet()).tipo.ok }
     ) { codigo -> registrarLeitura(codigo) }
+    LaunchedEffect(codigoInicial) {
+        val c = codigoInicial
+        if (c != null) {
+            onCodigoInicialUsado()
+            registrarLeitura(c)
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -313,7 +327,7 @@ fun MoverVariosScreen(
                 titulo = "Mover animais",
                 subtitulo = when (etapa) {
                     EtapaMover.LEITURA -> origem?.let { "Todo o ${it.descricao}" } ?: "Passe o bastão"
-                    EtapaMover.ORIGEM -> "Lote ou pasto inteiro"
+                    EtapaMover.ORIGEM -> "Estágio ou pasto inteiro"
                     EtapaMover.DESTINO -> "Escolha o destino"
                     EtapaMover.MOVENDO -> "Movendo…"
                     EtapaMover.RESULTADO -> "Pronto"
@@ -405,7 +419,7 @@ fun MoverVariosScreen(
             title = { Text("Desfazer a transferência?") },
             text = {
                 Text(
-                    "${qtdTexto(n)} ${if (n == 1) "volta" else "voltam"} para o lote e o pasto em que " +
+                    "${qtdTexto(n)} ${if (n == 1) "volta" else "voltam"} para o estágio e o pasto em que " +
                             "${if (n == 1) "estava" else "estavam"} antes. Fica registrado no histórico."
                 )
             },
@@ -539,7 +553,7 @@ private fun Lendo(
                 destaque = when {
                     !selecao.foraDoGrupo(animal) -> null
                     origem != null -> "Incluído de fora (${ondeEsta(animal)})"
-                    else -> "Outro lote: ${ondeEsta(animal)} (a maioria é do lote ${selecao.loteReferencia})"
+                    else -> "Outro estágio: ${ondeEsta(animal)} (a maioria é do estágio ${selecao.loteReferencia})"
                 },
                 conferido = if (origem == null) null else animal.id in selecao.conferidos,
                 onTirar = { onTirar(animal) },
@@ -597,8 +611,8 @@ private fun FaixaUltimaLeitura(
             VisualFaixa(SageSurface, TextPrimary, Icons.Outlined.CheckCircle, "Brinco ${l.rotulo} já estava na lista", onde)
         TipoLeituraMover.OUTRO_LOTE ->
             VisualFaixa(
-                WarningBg, WarningText, Icons.Outlined.WarningAmber, "ANIMAL DE OUTRO LOTE",
-                "Brinco ${l.rotulo} é do lote ${animal?.lote?.trim().orEmpty().ifBlank { "—" }}; " +
+                WarningBg, WarningText, Icons.Outlined.WarningAmber, "ANIMAL DE OUTRO ESTÁGIO",
+                "Brinco ${l.rotulo} é do estágio ${animal?.lote?.trim().orEmpty().ifBlank { "—" }}; " +
                         "os outros da lista são do ${l.referencia}. Entrou na lista mesmo assim."
             )
         TipoLeituraMover.FORA_DA_ORIGEM ->
@@ -690,10 +704,10 @@ private fun ContadorNaMao(selecao: SelecaoMover, onEscolherOrigem: () -> Unit) {
         Text(
             text = when {
                 selecao.animais.isEmpty() ->
-                    "Cada animal lido entra na lista. Depois você escolhe o lote e/ou o pasto de destino e confirma uma vez só."
-                fora > 0 -> "⚠ $fora de outro lote (a maioria é do lote ${selecao.loteReferencia})."
-                selecao.loteReferencia != null -> "Todos do lote ${selecao.loteReferencia}."
-                else -> "Animais sem lote."
+                    "Cada animal lido entra na lista. Depois você escolhe o estágio e/ou o pasto de destino e confirma uma vez só."
+                fora > 0 -> "⚠ $fora de outro estágio (a maioria é do estágio ${selecao.loteReferencia})."
+                selecao.loteReferencia != null -> "Todos do estágio ${selecao.loteReferencia}."
+                else -> "Animais sem estágio."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = if (fora > 0) WarningText else TextSecondary
@@ -706,7 +720,7 @@ private fun ContadorNaMao(selecao: SelecaoMover, onEscolherOrigem: () -> Unit) {
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Outlined.Groups, contentDescription = null, tint = AccentText, modifier = Modifier.size(22.dp))
-                Text("  Mover um lote ou pasto inteiro", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text("  Mover um estágio ou pasto inteiro", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
             }
         }
     }
@@ -800,7 +814,7 @@ private fun LinhaAnimal(
 }
 
 private fun ondeEsta(a: Animal): String =
-    "lote ${a.lote.trim().ifBlank { "—" }} · pasto ${a.pasto.trim().ifBlank { "—" }}"
+    "estágio ${a.lote.trim().ifBlank { "—" }} · pasto ${a.pasto.trim().ifBlank { "—" }}"
 
 /** "1033, 1041 e mais 7". */
 private fun textoFaltantes(faltam: List<String>): String =
@@ -830,15 +844,15 @@ private fun EscolherOrigem(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("De onde saem os animais?", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                 Text(
-                    "Todos os animais do lote ou do pasto entram na lista. Se quiser, confira no curral com o bastão antes de mover.",
+                    "Todos os animais do estágio ou do pasto entram na lista. Se quiser, confira no curral com o bastão antes de mover.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
             }
         }
-        item { TituloSecao("Lotes") }
+        item { TituloSecao("Estágios") }
         if (nomesLotes.isEmpty()) {
-            item { Text("Nenhum lote cadastrado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
+            item { Text("Nenhum estágio cadastrado.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
         }
         items(nomesLotes.comUltimoNoTopo(UltimosUsados.lote), key = { "ol_" + it.lowercase() }) { nome ->
             OpcaoDestino(nome, detalheComUltimo(porLote[nome.trim().lowercase()] ?: 0, ehUltimoUsado(nome, UltimosUsados.lote)), false) {
@@ -927,14 +941,14 @@ private fun EscolherDestino(
         if (fora > 0) {
             item {
                 AvisoLaranja(
-                    if (origem == null) "⚠ ${qtdTexto(fora)} da lista ${if (fora == 1) "é" else "são"} de outro lote."
+                    if (origem == null) "⚠ ${qtdTexto(fora)} da lista ${if (fora == 1) "é" else "são"} de outro estágio."
                     else "⚠ ${qtdTexto(fora)} de fora do ${origem.descricao} na lista."
                 )
             }
         }
 
-        item { TituloSecao("Lote de destino", Modifier.padding(top = 4.dp)) }
-        item { OpcaoDestino("Não mudar o lote", null, lote == null) { onLote(null) } }
+        item { TituloSecao("Estágio de destino", Modifier.padding(top = 4.dp)) }
+        item { OpcaoDestino("Não mudar o estágio", null, lote == null) { onLote(null) } }
         items(nomesLotes.comUltimoNoTopo(UltimosUsados.lote), key = { "l_" + it.lowercase() }) { nome ->
             OpcaoDestino(
                 nome,
@@ -968,7 +982,7 @@ private fun EscolherDestino(
             ) {
                 Text(
                     text = when {
-                        destino.vazio -> "Escolha o lote, o pasto ou os dois."
+                        destino.vazio -> "Escolha o estágio, o pasto ou os dois."
                         aMover == 0 -> "Todos já estão em ${destino.descricao()}."
                         else -> "Mover ${qtdTexto(aMover)} para ${destino.descricao()}"
                     },
@@ -1120,7 +1134,7 @@ private fun Movendo(
             color = PrimaryGreen
         )
         Text(
-            if (desfazendo) "Voltando para o lote e o pasto de antes. Não feche o app até terminar."
+            if (desfazendo) "Voltando para o estágio e o pasto de antes. Não feche o app até terminar."
             else "Para ${destino.descricao()}. Não feche o app até terminar.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
@@ -1171,7 +1185,7 @@ private fun Resultado(
                         color = cor
                     )
                     Text(
-                        if (desfeito) "Voltaram para o lote e o pasto de antes."
+                        if (desfeito) "Voltaram para o estágio e o pasto de antes."
                         else "Para ${destino.descricao()}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cor

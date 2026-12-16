@@ -80,9 +80,9 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
     ANIMAIS(
         "Lista de animais",
         listOf(
-            "Use a busca para achar um animal pelo brinco (ou só o final dele), nome, RFID ou lote.",
+            "Use a busca para achar um animal pelo brinco (ou só o final dele), nome, RFID ou estágio.",
             "Os filtros em chips e menus ajudam a separar a lista. Toque em Limpar filtros para voltar a ver todos.",
-            "Passar o bastão em um brinco abre a ficha do animal. Se o RFID não existir, o app oferece cadastrar.",
+            "Passar o bastão em um brinco mostra o animal e você escolhe o que fazer: abrir a ficha, pesar, manejo sanitário, mover de estágio ou pasto, ou fazer uma anotação. Se o RFID não existir, o app oferece cadastrar.",
             "As etiquetas na linha mostram a situação: Ativo, Carência, Pendente (ainda não enviado) ou Recusado (a base não aceitou).",
             "Toque em um animal para abrir a ficha. Para cadastrar novos, use o botão Cadastrar animais."
         )
@@ -94,7 +94,7 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Se tiver balança conectada, o peso pode vir dela. Sem balança, é só digitar.",
             "Fornecedor novo? Dá para cadastrar ali mesmo, sem sair da tela.",
             "Antes de gravar, o app mostra um resumo para você conferir. Se algo estiver faltando, ele avisa o que é.",
-            "Cadastrando vários seguidos, use Salvar e cadastrar outro: os dados em comum (lote, origem, raça...) ficam preenchidos.",
+            "Cadastrando vários seguidos, use Salvar e cadastrar outro: os dados em comum (estágio, origem, raça...) ficam preenchidos.",
             "Errou o último? Use Desfazer logo depois de cadastrar. Sem internet, o cadastro fica salvo no celular."
         )
     ),
@@ -104,18 +104,18 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "No topo ficam brinco, nome, situação e dados básicos. O lápis abre a edição.",
             "Aplicar medicamento: escolha o produto do estoque, informe a dose e a data e confirme.",
             "Se houver carência, o aviso amarelo mostra até quando o animal não pode ser vendido nem abatido.",
-            "Dados do animal reúne peso, lote, pasto, origem, RFID e o resto da identificação.",
-            "No Histórico de atividades, os chips Todos, Pesagem, Aplicação, Transferência e Anotação filtram o que você quer ver. Trocar lote ou pasto na edição gera um registro de transferência.",
+            "Dados do animal reúne peso, estágio, pasto, origem, RFID e o resto da identificação.",
+            "No Histórico de atividades, os chips Todos, Pesagem, Aplicação, Transferência e Anotação filtram o que você quer ver. Trocar estágio ou pasto na edição gera um registro de transferência.",
             "Passou o bastão em outro brinco? A ficha dele abre. Aviso de \"não foi enviado\": toque em Corrigir para ajustar o dado recusado."
         )
     ),
     MANEJO(
         "Manejo sanitário",
         listOf(
-            "Se quiser conferir um lote inteiro, escolha o lote primeiro. O app mostra quantos já foram aplicados e quais faltam. Sem lote, o manejo é avulso.",
+            "Se quiser conferir um estágio inteiro, escolha o estágio primeiro. O app mostra quantos já foram aplicados e quais faltam. Sem estágio, o manejo é avulso.",
             "Escolha o produto do estoque e informe a dose por animal. Vale para todos os animais desta aplicação.",
             "Toque em Pronto, começar a ler e passe o bastão nos brincos (ou digite o brinco e toque em Adicionar).",
-            "O app avisa e bloqueia animal em carência ou de outro lote, para você não aplicar errado.",
+            "O app avisa e bloqueia animal em carência ou de outro estágio, para você não aplicar errado.",
             "Terminou? Toque em Finalizar. A aplicação é enviada animal por animal.",
             "Sem internet, a aplicação fica salva no celular e sobe quando a conexão voltar."
         )
@@ -127,30 +127,30 @@ enum class TopicoAjuda(val titulo: String, val passos: List<String>) {
             "Leia o brinco com o bastão (ou digite). A ordem não importa: pode ler o brinco antes ou depois de o peso estabilizar.",
             "Com o brinco e o peso prontos, o animal entra na lista \"Pesados nesta sessão\" (peso digitado entra ao ler o próximo brinco). Pesou o animal errado? Toque no X da linha para tirar da lista.",
             "Quando terminar todos os animais, toque em Finalizar e salvar: só nesse momento as pesagens são gravadas.",
-            "Escolher o lote antes de pesar mostra o andamento (ex.: pesou 45 de 48) e quem ainda falta. O app avisa antes de sair se faltar animal.",
+            "Escolher o estágio antes de pesar mostra o andamento (ex.: pesou 45 de 48) e quem ainda falta. O app avisa antes de sair se faltar animal.",
             "Pesagem que destoa muito da anterior pede confirmação antes de gravar."
         )
     ),
     CONFERENCIA(
         "Conferência no curral",
         listOf(
-            "Use quando animais podem ter fugido de um lote para outro. Escolha o lote-alvo: a lista vem dos lotes cadastrados na fazenda.",
-            "Passe o bastão em cada animal (ou digite o brinco). Animal do lote dá 1 bipe e a faixa fica verde.",
-            "Animal de outro lote, sem lote ou sem cadastro dá 2 bipes, vibra duas vezes e mostra um aviso vermelho com o lote em que ele está cadastrado.",
-            "Tudo o que está fora do lote fica na lista \"Fora do lote\". Embaixo do andamento, o app mostra quais brincos do lote ainda não foram lidos.",
-            "Nada é gravado: é só conferência. Para trocar de lote ou recomeçar, use Trocar lote ou Zerar leituras."
+            "Use quando animais podem ter fugido de um estágio para outro. Escolha o estágio-alvo: a lista vem dos estágios cadastrados na fazenda.",
+            "Passe o bastão em cada animal (ou digite o brinco). Animal do estágio dá 1 bipe e a faixa fica verde.",
+            "Animal de outro estágio, sem estágio ou sem cadastro dá 2 bipes, vibra duas vezes e mostra um aviso vermelho com o estágio em que ele está cadastrado.",
+            "Tudo o que está fora do estágio fica na lista \"Fora do estágio\". Embaixo do andamento, o app mostra quais brincos do estágio ainda não foram lidos.",
+            "Nada é gravado: é só conferência. Para trocar de estágio ou recomeçar, use Trocar estágio ou Zerar leituras."
         )
     ),
     MOVER(
         "Mover animais",
         listOf(
-            "Use para levar vários animais de lote ou de pasto de uma vez, em vez de editar um por um.",
-            "Na mão: passe o bastão em cada animal (ou digite o brinco) e ele entra na lista. Se ele for de outro lote que a maioria, a faixa fica laranja, o bastão dá 2 bipes e a linha fica destacada.",
-            "Lote ou pasto inteiro: toque em Mover um lote ou pasto inteiro e escolha a origem. Todos entram na lista. Passar o bastão é opcional e serve para conferir quem está no curral (✓) e ver quem falta.",
+            "Use para levar vários animais de estágio ou de pasto de uma vez, em vez de editar um por um.",
+            "Na mão: passe o bastão em cada animal (ou digite o brinco) e ele entra na lista. Se ele for de outro estágio que a maioria, a faixa fica laranja, o bastão dá 2 bipes e a linha fica destacada.",
+            "Estágio ou pasto inteiro: toque em Mover um estágio ou pasto inteiro e escolha a origem. Todos entram na lista. Passar o bastão é opcional e serve para conferir quem está no curral (✓) e ver quem falta.",
             "Animal de fora da origem dá aviso laranja e só entra se você tocar em Incluir. Leu por engano? O X ao lado do brinco tira da lista.",
-            "Toque em Escolher destino, escolha o lote novo, o pasto novo ou os dois e confirme uma vez só. Com a conferência pela metade, escolha se vão só os conferidos ou todos.",
+            "Toque em Escolher destino, escolha o estágio novo, o pasto novo ou os dois e confirme uma vez só. Com a conferência pela metade, escolha se vão só os conferidos ou todos.",
             "Cada animal ganha a transferência no histórico. Funciona sem internet: o animal muda no celular na hora e a troca sobe sozinha quando o sinal voltar.",
-            "Moveu errado? No resultado, toque em Desfazer: todos voltam para o lote e o pasto de antes. O último lote e pasto usados aparecem no topo das listas."
+            "Moveu errado? No resultado, toque em Desfazer: todos voltam para o estágio e o pasto de antes. O último estágio e pasto usados aparecem no topo das listas."
         )
     ),
     ANOTACOES(

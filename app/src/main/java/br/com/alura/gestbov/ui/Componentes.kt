@@ -83,6 +83,37 @@ val RACAS = listOf(
     "Gir", "Guzerá", "Senepol", "Tabapuã", "Cruzado"
 )
 
+/** Idade máxima que a base aceita (25 anos). Acima disso ela recusa com data_incoerente. */
+const val IDADE_MAXIMA_MESES = 300
+
+/** Meses completos entre o nascimento e hoje (null = sem data). */
+fun mesesDeIdade(nascimento: Long?, agora: Long = System.currentTimeMillis()): Int? {
+    if (nascimento == null) return null
+    val n = Calendar.getInstance().apply { timeInMillis = nascimento }
+    val h = Calendar.getInstance().apply { timeInMillis = agora }
+    var meses = (h.get(Calendar.YEAR) - n.get(Calendar.YEAR)) * 12 + (h.get(Calendar.MONTH) - n.get(Calendar.MONTH))
+    if (h.get(Calendar.DAY_OF_MONTH) < n.get(Calendar.DAY_OF_MONTH)) meses--
+    return meses.coerceAtLeast(0)
+}
+
+/**
+ * Categoria automática pela idade, a mesma regra da base (dez/2026):
+ * fêmea: bezerra 0–12 meses, novilha 13–18, vaca 19+;
+ * macho: bezerro até 11, garrote 12–23, boi 24+. Touro é sempre escolha manual.
+ */
+fun categoriaPelaIdade(sexo: String, meses: Int?): String? {
+    if (meses == null || meses < 0) return null
+    return if (sexo == Sexo.FEMEA) when {
+        meses <= 12 -> "Bezerra"
+        meses <= 18 -> "Novilha"
+        else -> "Vaca"
+    } else when {
+        meses <= 11 -> "Bezerro"
+        meses <= 23 -> "Garrote"
+        else -> "Boi"
+    }
+}
+
 fun categoriasPara(sexo: String): List<String> =
     if (sexo == Sexo.FEMEA) listOf("Bezerra", "Novilha", "Vaca")
     else listOf("Bezerro", "Garrote", "Boi", "Touro")

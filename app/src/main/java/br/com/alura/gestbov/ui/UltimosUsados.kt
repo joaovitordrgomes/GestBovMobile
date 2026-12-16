@@ -29,6 +29,30 @@ object UltimosUsados {
         prefs = p
         lote = p.getString("lote", null)
         pasto = p.getString("pasto", null)
+        produtoId = p.getString("produto", null)
+    }
+
+    /** Último produto aplicado (manejo ou ficha): já vem escolhido na próxima aplicação. */
+    var produtoId by mutableStateOf<String?>(null)
+        private set
+
+    /** Dose usada da última vez com este produto ("" = nunca usado). */
+    fun doseDoProduto(id: String?): String? =
+        id?.let { prefs?.getString("dose_$it", null) }?.takeIf { it.isNotBlank() }
+
+    /** Via usada da última vez com este produto. */
+    fun viaDoProduto(id: String?): String? =
+        id?.let { prefs?.getString("via_$it", null) }?.takeIf { it.isNotBlank() }
+
+    /** Aplicou: lembra o produto e a dose (e a via) dele. */
+    fun usouProduto(id: String?, dose: String?, via: String? = null) {
+        val i = id?.takeIf { it.isNotBlank() } ?: return
+        produtoId = i
+        prefs?.edit()?.apply {
+            putString("produto", i)
+            dose?.trim()?.takeIf { it.isNotEmpty() }?.let { putString("dose_$i", it) }
+            via?.trim()?.takeIf { it.isNotEmpty() }?.let { putString("via_$i", it) }
+        }?.apply()
     }
 
     fun usouLote(nome: String?) {

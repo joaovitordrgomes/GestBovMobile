@@ -79,7 +79,7 @@ class FilaPesagens(
                             if (jaRegistrada) dao.excluir(p.id)
                             else recusar(p, e.mensagemDaApi() ?: "erro $codigo")
                         }
-                        codigoHttpEhDefinitivo(codigo) -> recusar(p, e.mensagemDaApi() ?: "erro $codigo")
+                        e.recusaDefinitiva() -> recusar(p, e.mensagemDaApi() ?: "erro $codigo")
                         else -> {
                             // 5xx / token vencido / sem permissão: tenta de novo depois
                             if (envioPodeTerSidoGravado(e)) dao.marcarTalvezEnviada(p.id)

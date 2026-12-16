@@ -35,8 +35,38 @@ private fun HttpException.codigoApi(): String? = try {
  */
 fun Throwable.mensagemDaApi(): String? {
     if (this !is HttpException) return null
+    // códigos de regra da base (dez/2026): frase pronta, que diz o que fazer
+    mensagemDoCodigo(codigoApi())?.let { return it }
+    if (code() == 403 && !pareceSessao()) {
+        return "Seu cargo não tem permissão para isso. Peça ao gerente para fazer no site."
+    }
     return mensagemBrutaDaApi()?.emLinguagemSimples(code())
 }
+
+/** Frase para os códigos de erro que a base manda em `code`. null = código sem frase própria. */
+private fun mensagemDoCodigo(codigo: String?): String? = when (codigo) {
+    "data_incoerente" -> "A data ou a idade não fecha (máximo 25 anos e nada no futuro). Confira o nascimento."
+    "animal_inativo" -> "Esse animal não está mais ativo (vendido, morto ou baixado). Não dá para trocar o estágio dele."
+    "animal_em_outra_compra" -> "Esse animal já está ligado a outra compra."
+    "referencia_invalida" -> "A compra, o estágio ou o pasto escolhido não existe mais. Atualize e escolha de novo."
+    "nao_se_aplica" -> "Esse dado não vale para animal de compra. Confira a origem e o fornecedor."
+    else -> null
+}
+
+/**
+ * 403 que fala de login (o FastAPI manda "Not authenticated" sem o token) é sessão, não cargo:
+ * entrar de novo resolve. Os outros 403 da base são falta de permissão do cargo.
+ */
+private fun HttpException.pareceSessao(): Boolean {
+    val bruto = (mensagemBrutaDaApi().orEmpty() + " " + codigoApi().orEmpty()).lowercase()
+    return listOf("authenticat", "autentic", "token", "sess", "login").any { it in bruto }
+}
+
+/**
+ * Recusa por falta de permissão do cargo (403 que não é de sessão). Nas filas do aparelho isso é
+ * definitivo: tentar de novo não adianta e o item travaria a fila para sempre.
+ */
+fun HttpException.ehSemPermissao(): Boolean = code() == 403 && !pareceSessao()
 
 private fun HttpException.mensagemBrutaDaApi(): String? {
     return try {

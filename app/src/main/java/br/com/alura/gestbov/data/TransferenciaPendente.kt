@@ -121,10 +121,10 @@ class FilaTransferencias(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: RecusaLocal) {
-                    recusar(t, e.message ?: "lote ou pasto inválido")
+                    recusar(t, e.message ?: "estágio ou pasto inválido")
                 } catch (e: HttpException) {
                     val codigo = e.code()
-                    if (codigoHttpEhDefinitivo(codigo) || codigoHttpEhConflito(codigo)) {
+                    if (e.recusaDefinitiva() || codigoHttpEhConflito(codigo)) {
                         recusar(t, e.mensagemDaApi() ?: "erro $codigo")
                     } else {
                         return // 5xx / token vencido: tenta de novo depois

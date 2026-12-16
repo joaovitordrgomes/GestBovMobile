@@ -154,7 +154,9 @@ data class DadosComuns(
     /** Fornecedor (local) escolhido quando a origem é compra. */
     val fornecedorId: Long? = null,
     /** Data de entrada (meia-noite local, em ms). null = agora. */
-    val dataEntrada: Long? = null
+    val dataEntrada: Long? = null,
+    /** Compra do site de onde vêm estes animais (id na base). null = sem compra. */
+    val compraId: String? = null
 )
 
 data class ItemBrinco(

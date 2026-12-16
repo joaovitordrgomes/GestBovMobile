@@ -349,7 +349,9 @@ class SincronizadorRebanho(
                 n(dto.raca) == n(local.raca) &&
                 n(dto.rfid) == n(local.rfid) &&
                 n(dto.sisbov) == n(local.sisbov) &&
-                n(dto.nome) == n(local.nome)
+                n(dto.nome) == n(local.nome) &&
+                // reenvio de animal de compra (o POST não tem Idempotency-Key): mesma compra
+                (local.compraId == null || dto.compraId == null || dto.compraId == local.compraId)
     }
 
     /**

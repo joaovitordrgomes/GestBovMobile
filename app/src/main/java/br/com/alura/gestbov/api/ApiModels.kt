@@ -80,7 +80,8 @@ data class AnimalDto(
     @SerializedName("em_carencia") val emCarencia: Boolean? = null,
     @SerializedName("carencia_ate") val carenciaAte: String? = null, // yyyy-MM-dd
     val observacao: String? = null,
-    @SerializedName("created_at") val criadoEm: String? = null
+    @SerializedName("created_at") val criadoEm: String? = null,
+    @SerializedName("compra_id") val compraId: String? = null
 )
 
 /** POST /animais — só brinco e sexo são obrigatórios lá na base. */
@@ -105,7 +106,12 @@ data class CriarAnimalRequest(
      * Protocolo de entrada (id na base). Com ele a base aplica os produtos do protocolo e
      * dá baixa no estoque na mesma transação; sem saldo, recusa o animal inteiro.
      */
-    @SerializedName("protocolo_id") val protocoloId: String? = null
+    @SerializedName("protocolo_id") val protocoloId: String? = null,
+    /**
+     * Compra do site (dez/2026). Com ela a base tira a origem, o fornecedor e o custo da
+     * compra: nesse caso o app não manda origem nem valor de compra.
+     */
+    @SerializedName("compra_id") val compraId: String? = null
 )
 
 /** PATCH /animais/{id} — null = não mexe naquele campo. */
