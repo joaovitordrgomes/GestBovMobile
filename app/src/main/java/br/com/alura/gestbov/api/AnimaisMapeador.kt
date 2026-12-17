@@ -133,7 +133,8 @@ fun AnimalDto.paraAnimalLocal(fazendaId: String, base: Animal?): Animal = Animal
         ?: criadoEm?.deDataParaMillis()
         ?: System.currentTimeMillis(),
     remotoId = id ?: base?.remotoId,
-    compraId = compraId ?: base?.compraId
+    compraId = compraId ?: base?.compraId,
+    pesoEntrada = pesoEntrada ?: base?.pesoEntrada
 )
 
 fun Animal.paraCriarRequest(

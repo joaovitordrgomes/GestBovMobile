@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import br.com.alura.gestbov.api.ApiClient
+import br.com.alura.gestbov.avisos.AvisosApp
 import br.com.alura.gestbov.api.renovarLogin
 import br.com.alura.gestbov.data.Animal
 import br.com.alura.gestbov.data.AppDatabase
@@ -103,14 +104,19 @@ class EnvioPendentesWorker(
             TravaSincronizacao.mutex.withLock {
                 // 1) cadastros feitos offline: pesagem/aplicação de animal novo espera o id da base
                 try {
-                    sincronizador(db, api, resolvedor, fazendaId).sincronizar(fazendaId)
+                    val r = sincronizador(db, api, resolvedor, fazendaId).sincronizar(fazendaId)
+                    val itens = r.errosPorAnimal.mapNotNull { (id, motivo) ->
+                        val brinco = db.animalDao().porId(id)?.brinco ?: return@mapNotNull null
+                        "$id:$motivo" to "Cadastro do brinco $brinco"
+                    }.toMap()
+                    AvisosApp.recusasNovas(ctx, "cadastros_$fazendaId", itens)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Segundo plano: rebanho não sincronizou: $e")
                 }
                 // 2) as filas
-                EnvioPendentes(db, api, resolvedor).enviarTudo(fazendaId)
+                EnvioPendentes(db, api, resolvedor) { AvisosApp.registroRecusado(ctx, it) }.enviarTudo(fazendaId)
             }
         } catch (e: CancellationException) {
             throw e

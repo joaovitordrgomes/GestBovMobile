@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">GestBov</string>
+    <string name="atalho_pesagem">Pesagem</string>
+    <string name="atalho_pesagem_longo">Abrir a pesagem</string>
+    <string name="atalho_cadastro">Cadastro</string>
+    <string name="atalho_cadastro_longo">Cadastrar animal</string>
+    <string name="atalho_anotacao">Anotação</string>
+    <string name="atalho_anotacao_longo">Nova anotação de campo</string>
 </resources>

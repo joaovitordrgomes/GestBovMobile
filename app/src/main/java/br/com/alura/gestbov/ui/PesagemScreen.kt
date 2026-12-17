@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -237,6 +239,8 @@ fun PesagemScreen(
     var finalizando by remember { mutableStateOf(false) }
     // quantas pesagens foram salvas ao finalizar (não nulo = mostra o aviso de conclusão)
     var salvasAoFinalizar by remember { mutableStateOf<Int?>(null) }
+    // resumo do lote (peso médio, mais leve, mais pesado, ganho por dia...) do que foi salvo
+    var resumoFinal by remember { mutableStateOf<ResumoPesagemLote?>(null) }
     val ocupado = finalizando
 
     // Mantém o resumo da operação disponível na tela inicial, sem exibir painel vazio.
@@ -530,6 +534,12 @@ fun PesagemScreen(
         val fila = pesagens.toList().asReversed()
         var salvas = 0
         var primeiroErro: String? = null
+        // quando cada animal foi pesado pela última vez ANTES desta pesagem (para o ganho por dia)
+        val pesadoAntesEm: Map<String, Long> = eventos.asSequence()
+            .filter { it.tipo == br.com.alura.gestbov.data.TipoEvento.PESAGEM }
+            .groupBy { it.brinco.trim().lowercase() }
+            .mapValues { (_, l) -> l.maxOf { it.dataHora } }
+        val salvasParaResumo = mutableListOf<ItemResumoPesagem>()
         for (p in fila) {
             val a = animaisAtual.firstOrNull { it.id == p.animalId }
             val erro: String? = if (a == null) {
@@ -540,12 +550,19 @@ fun PesagemScreen(
             if (erro == null) {
                 pesagens.remove(p)
                 salvas++
+                salvasParaResumo += ItemResumoPesagem(
+                    brinco = p.brinco,
+                    peso = p.peso,
+                    anterior = p.anterior,
+                    anteriorEm = pesadoAntesEm[p.brinco.trim().lowercase()]
+                )
             } else if (primeiroErro == null) {
                 primeiroErro = "brinco ${p.brinco}: $erro"
             }
         }
         finalizando = false
         if (primeiroErro == null) {
+            resumoFinal = resumirPesagem(salvasParaResumo, lote)
             salvasAoFinalizar = salvas
         } else {
             aviso = AvisoPesagem(
@@ -1055,17 +1072,39 @@ fun PesagemScreen(
     }
 
     salvasAoFinalizar?.let { qtd ->
+        val resumo = resumoFinal
+        val contextoTela = LocalContext.current
         AlertDialogPadrao(
-            onDismissRequest = { salvasAoFinalizar = null; onVoltar() },
+            onDismissRequest = { salvasAoFinalizar = null; resumoFinal = null; onVoltar() },
             title = { Text("Pesagem finalizada") },
             text = {
-                Text(
-                    (if (qtd == 1) "1 pesagem salva." else "$qtd pesagens salvas.") +
-                            if (!online) " Guardadas no celular; sobem quando houver internet." else ""
-                )
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        (if (qtd == 1) "1 pesagem salva." else "$qtd pesagens salvas.") +
+                                if (!online) " Guardadas no celular; sobem quando houver internet." else ""
+                    )
+                    resumo?.linhas()?.forEach { linha -> Text("• $linha") }
+                }
             },
             confirmButton = {
-                TextButton(onClick = { salvasAoFinalizar = null; onVoltar() }) { Text("OK") }
+                TextButton(onClick = { salvasAoFinalizar = null; resumoFinal = null; onVoltar() }) { Text("OK") }
+            },
+            dismissButton = {
+                if (resumo != null) {
+                    TextButton(onClick = {
+                        val hoje = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.forLanguageTag("pt-BR"))
+                            .format(java.util.Date(resumo.em))
+                        val envio = android.content.Intent(android.content.Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, resumo.textoParaCompartilhar(hoje))
+                        runCatching {
+                            contextoTela.startActivity(android.content.Intent.createChooser(envio, "Enviar resumo da pesagem"))
+                        }
+                    }) { Text("Compartilhar", color = AccentText) }
+                }
             }
         )
     }

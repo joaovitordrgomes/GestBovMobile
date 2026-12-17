@@ -315,6 +315,24 @@ private fun OpcoesAvancadas(
             }
         )
         LinhaSwitch(
+            titulo = "Avisar dados não enviados",
+            descricao = "Notificação quando algo fica só no celular por mais de 1 dia.",
+            marcado = Aparencia.avisoParados,
+            onMudar = Aparencia::definirAvisoParados
+        )
+        LinhaSwitch(
+            titulo = "Avisar recusas da base",
+            descricao = "Notificação quando uma pesagem, aplicação, cadastro ou anotação não entra na base.",
+            marcado = Aparencia.avisoRecusas,
+            onMudar = Aparencia::definirAvisoRecusas
+        )
+        LinhaSwitch(
+            titulo = "Avisar fim da carência",
+            descricao = "Notificação quando animais saem da carência e ficam liberados para venda/abate.",
+            marcado = Aparencia.avisoCarencia,
+            onMudar = Aparencia::definirAvisoCarencia
+        )
+        LinhaSwitch(
             titulo = "Botão de ajuda (?)",
             descricao = "O \"?\" que flutua nas telas. Para tirar, arraste até a lixeira; aqui ele volta.",
             marcado = Aparencia.botaoAjuda,
@@ -345,6 +363,31 @@ private fun OpcoesAvancadas(
         )
         Aparencia.OPCOES_SEGUNDOS_DESFAZER.forEach { s ->
             OpcaoSegundos(s, Aparencia.segundosDesfazer) { Aparencia.definirSegundosDesfazer(it) }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Border)
+        Text("Peso de saída (abate)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Text(
+            text = "A ficha do animal usa este peso para prever quando ele fica pronto para o abate.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(vertical = 4.dp)
+        ) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { Aparencia.definirPesoAbate(Aparencia.pesoAbateKg - 10) },
+                enabled = Aparencia.pesoAbateKg > Aparencia.PESO_ABATE_MINIMO,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("− 10", color = AccentText) }
+            Text("${Aparencia.pesoAbateKg} kg", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            androidx.compose.material3.OutlinedButton(
+                onClick = { Aparencia.definirPesoAbate(Aparencia.pesoAbateKg + 10) },
+                enabled = Aparencia.pesoAbateKg < Aparencia.PESO_ABATE_MAXIMO,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("+ 10", color = AccentText) }
         }
 
         if (podeVerComoCampo) {

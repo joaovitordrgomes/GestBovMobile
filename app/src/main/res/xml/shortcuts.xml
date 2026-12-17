@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atalhos ao segurar o ícone do app: entra direto na tela (o cargo ainda é conferido no app). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pesagem"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/atalho_pesagem"
+        android:shortcutLongLabel="@string/atalho_pesagem_longo">
+        <intent
+            android:action="br.com.alura.gestbov.ABRIR_TELA"
+            android:targetPackage="br.com.alura.gestbov"
+            android:targetClass="br.com.alura.gestbov.MainActivity">
+            <extra android:name="tela" android:value="pesagem" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="cadastro"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/atalho_cadastro"
+        android:shortcutLongLabel="@string/atalho_cadastro_longo">
+        <intent
+            android:action="br.com.alura.gestbov.ABRIR_TELA"
+            android:targetPackage="br.com.alura.gestbov"
+            android:targetClass="br.com.alura.gestbov.MainActivity">
+            <extra android:name="tela" android:value="cadastro" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="anotacao"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/atalho_anotacao"
+        android:shortcutLongLabel="@string/atalho_anotacao_longo">
+        <intent
+            android:action="br.com.alura.gestbov.ABRIR_TELA"
+            android:targetPackage="br.com.alura.gestbov"
+            android:targetClass="br.com.alura.gestbov.MainActivity">
+            <extra android:name="tela" android:value="anotacao" />
+        </intent>
+    </shortcut>
+</shortcuts>

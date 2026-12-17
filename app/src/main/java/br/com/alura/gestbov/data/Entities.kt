@@ -47,7 +47,9 @@ data class Animal(
      * Compra (id na base) de onde o animal veio. Com ela a base calcula o custo do animal e
      * conta quantos da compra já chegaram. null = sem compra.
      */
-    val compraId: String? = null
+    val compraId: String? = null,
+    /** Peso na chegada (cadastro). O peso atual muda a cada pesagem; este não. */
+    val pesoEntrada: Double? = null
 )
 
 @Entity(

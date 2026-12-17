@@ -116,6 +116,18 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.flow.first
 
 
+/**
+ * A busca por código procura por RFID, brinco OU SISBOV e pode trazer outro animal (ou um vendido
+ * com o mesmo brinco). Fica só com o que tem exatamente este [brinco], o ativo primeiro.
+ * [soAtivo] = true (logo depois de criar): um vendido/morto nunca é o animal recém-cadastrado.
+ */
+internal fun List<AnimalDto>.doBrinco(brinco: String, soAtivo: Boolean = false): AnimalDto? {
+    val alvo = brinco.trim()
+    val mesmos = filter { it.brinco?.trim()?.equals(alvo, ignoreCase = true) == true }
+    val ativo = mesmos.firstOrNull { (it.status ?: "ativo").equals("ativo", ignoreCase = true) }
+    return if (soAtivo) ativo else ativo ?: mesmos.firstOrNull()
+}
+
 /** O que a sincronização do rebanho devolve para o ViewModel publicar nas telas. */
 data class ResultadoSyncRebanho(
     val remotos: List<AnimalDto>,
@@ -149,9 +161,14 @@ class SincronizadorRebanho(
     @Volatile
     var listagemAnimaisTruncada = false
 
+    /** O "total" que a base informou na última busca do rebanho (null = ela não informou). */
+    @Volatile
+    var totalInformado: Int? = null
+
     suspend fun buscarTodosAnimais(status: String = "ativo"): List<AnimalDto> {
         val todos = mutableListOf<AnimalDto>()
         listagemAnimaisTruncada = false
+        totalInformado = null
         var pagina = 1
         var totalConhecido: Int? = null
         while (true) {
@@ -161,6 +178,7 @@ class SincronizadorRebanho(
             // Se a base informou o total, usamos para parar quando alcançarmos.
             // Se não informou, paramos quando uma página vier vazia.
             totalConhecido = resposta.total ?: totalConhecido
+            totalInformado = totalConhecido
             if (itens.isEmpty()) break
             if (totalConhecido != null && todos.size >= totalConhecido) break
             // trava de segurança: se a API ignorar `page` e não mandar `total`,
@@ -194,17 +212,20 @@ class SincronizadorRebanho(
         // lista da tela ser relida e redesenhada (500 animais = 500 redesenhos, travando
         // a troca de tela). Agora: mapas para achar o par em O(1), só grava o que mudou
         // e tudo numa transação (a tela é avisada uma vez só, no fim).
-        val locais = dao.listar(fazendaId)
-        val porRemoto = locais.filter { it.remotoId != null }.associateBy { it.remotoId }
-        val porBrinco = locais.associateBy { it.brinco.trim().lowercase() }
-        // pesagem offline ainda não enviada: a base não sabe desse peso, então puxar o rebanho
-        // não pode devolver o peso antigo (a mais recente da fila vence)
-        val pesoNaFila = db.pesagemPendenteDao().listar(fazendaId).associate { it.animalId to it.peso }
-        // lote/pasto trocados sem internet (mover vários): o mesmo vale, o destino da fila vence
-        val transferenciaNaFila = db.transferenciaPendenteDao().listar(fazendaId).associateBy { it.animalId }
-        // editado na ficha sem internet: o celular tem a versão nova, a base ainda não
-        val edicaoNaFila = db.edicaoPendenteDao().listar(fazendaId).map { it.animalId }.toSet()
+        // Lido DENTRO da transação: uma pesagem, troca ou edição feita enquanto o rebanho baixava
+        // (pode levar minutos) entra na conta e não é sobrescrita pelo dado antigo da base.
+        var locais: List<Animal> = emptyList()
         db.withTransaction {
+            locais = dao.listar(fazendaId)
+            val porRemoto = locais.filter { it.remotoId != null }.associateBy { it.remotoId }
+            val porBrinco = locais.associateBy { it.brinco.trim().lowercase() }
+            // pesagem offline ainda não enviada: a base não sabe desse peso, então puxar o rebanho
+            // não pode devolver o peso antigo (a mais recente da fila vence)
+            val pesoNaFila = db.pesagemPendenteDao().listar(fazendaId).associate { it.animalId to it.peso }
+            // lote/pasto trocados sem internet (mover vários): o mesmo vale, o destino da fila vence
+            val transferenciaNaFila = db.transferenciaPendenteDao().listar(fazendaId).associateBy { it.animalId }
+            // editado na ficha sem internet: o celular tem a versão nova, a base ainda não
+            val edicaoNaFila = db.edicaoPendenteDao().listar(fazendaId).map { it.animalId }.toSet()
             val novos = mutableListOf<Animal>()
             for (dto in remotos) {
                 val base = dto.id?.let { porRemoto[it] }
@@ -242,8 +263,12 @@ class SincronizadorRebanho(
         // Proteção: lista vazia ou cortada (página vazia, limite de páginas) NÃO prova que o
         // rebanho saiu da base. Nesses casos não apaga nada; e nunca apaga animal que ainda
         // tem aplicação ou pesagem esperando envio.
-        val listaSuspeita = listagemAnimaisTruncada ||
-                (remotos.isEmpty() && locais.any { it.remotoId != null })
+        // Lista vazia com animais da base no celular: pode ser lista cortada (falha) OU o rebanho
+        // todo excluído no site. Só apaga se a base confirmar: total = 0, ou os animais do
+        // celular não existem mais lá (404 / excluído / baixado).
+        val vaziaComAnimais = remotos.isEmpty() && locais.any { it.remotoId != null }
+        val vaziaConfirmada = vaziaComAnimais && (totalInformado == 0 || rebanhoSumiuDaBase(locais))
+        val listaSuspeita = listagemAnimaisTruncada || (vaziaComAnimais && !vaziaConfirmada)
         val comPendencia: Set<Long> =
             db.aplicacaoPendenteDao().listar(fazendaId).map { it.animalId }.toSet() +
                     db.pesagemPendenteDao().listar(fazendaId).map { it.animalId }.toSet() +
@@ -297,12 +322,12 @@ class SincronizadorRebanho(
                 }
                 // 409 = o brinco já existe na base: só vincula o id em vez de ficar preso na fila
                 val existente = if (e.code() == 409) {
-                    runCatching { api.buscarPorCodigo(pendente.brinco).firstOrNull() }.getOrNull()
+                    runCatching { api.buscarPorCodigo(pendente.brinco).doBrinco(pendente.brinco) }.getOrNull()
                 } else null
                 // 409 sem animal com esse brinco: o conflito pode ser o RFID
                 val donoRfid = if (e.code() == 409 && existente == null) {
                     pendente.rfid?.trim()?.takeIf { it.isNotEmpty() }?.let { r ->
-                        runCatching { api.buscarPorCodigo(r).firstOrNull() }.getOrNull()
+                        runCatching { api.buscarPorCodigo(r).firstOrNull { it.rfid?.trim() == r } }.getOrNull()
                     }
                 } else null
                 if (existente?.id != null && mesmoCadastro(pendente, existente)) {
@@ -339,6 +364,27 @@ class SincronizadorRebanho(
         return ResultadoSyncRebanho(remotos, erroEnvio, errosPorAnimal)
     }
 
+    /** Confere alguns animais do celular direto na base: todos sumiram = a lista vazia é verdadeira. */
+    private suspend fun rebanhoSumiuDaBase(locais: List<Animal>): Boolean {
+        val amostra = locais.mapNotNull { it.remotoId }.take(3)
+        return amostra.isNotEmpty() && amostra.all { animalSumiuDaBase(it) == true }
+    }
+
+    /** true = não existe mais (404, excluído ou não ativo); false = existe; null = não deu para conferir. */
+    suspend fun animalSumiuDaBase(remotoId: String): Boolean? = try {
+        val o = api.detalheAnimal(remotoId).takeIf { it.isJsonObject }?.asJsonObject
+        val dados = o?.get("animal")?.takeIf { it.isJsonObject }?.asJsonObject ?: o
+        val excluido = dados?.get("deleted_at")?.takeIf { !it.isJsonNull } != null
+        val status = dados?.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+        excluido || (status != null && !status.equals("ativo", ignoreCase = true))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: HttpException) {
+        if (e.code() == 404 || e.code() == 410) true else null
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * true se o animal do aparelho e o da base são o mesmo cadastro (caso de um envio que
      * subiu mas a resposta se perdeu). Brinco igual com dados diferentes é outro animal.
@@ -370,7 +416,7 @@ class SincronizadorRebanho(
         // sem garantirSucesso um 409/422 passava como sucesso: o duplicado era vinculado
         // em silêncio e o erro de validação nunca chegava ao usuário
         api.criarAnimal(animal.paraCriarRequest(loteId, pastoId, paiId, maeId, protocoloId)).garantirSucesso()
-        return api.buscarPorCodigo(animal.brinco).firstOrNull()
+        return api.buscarPorCodigo(animal.brinco).doBrinco(animal.brinco, soAtivo = true)
     }
 
     /** Traz os fornecedores do site e sobe os que só existem no aparelho. */

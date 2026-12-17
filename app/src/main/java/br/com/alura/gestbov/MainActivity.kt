@@ -190,9 +190,20 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: GestBovViewModel by viewModels()
 
+    /** Atalho do ícone do app (pesagem, cadastro, anotação): abre essa tela quando houver sessão. */
+    private var atalhoPendente by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_TELA)?.let { atalhoPendente = it }
+    }
+
     override fun onStart() {
         super.onStart()
         br.com.alura.gestbov.ui.EstadoApp.emPrimeiroPlano = true
+        // abriu o app: as recusas avisadas estão no histórico
+        br.com.alura.gestbov.avisos.AvisosApp.limparRecusas(this)
         // voltou para o app: renova o login de 30 dias (no máximo a cada 6 h)
         viewModel.renovarLoginSeNecessario()
     }
@@ -212,6 +223,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // aberto por um atalho do ícone (só na abertura; girar a tela não repete)
+        if (savedInstanceState == null) atalhoPendente = intent?.getStringExtra(EXTRA_TELA)
         br.com.alura.gestbov.ui.theme.Aparencia.iniciar(this)
         br.com.alura.gestbov.ui.UltimosUsados.iniciar(this)
         enableEdgeToEdge()
@@ -280,6 +293,22 @@ class MainActivity : ComponentActivity() {
                     if (sessao?.usuario != null && br.com.alura.gestbov.ui.perfilTelas(sessao?.usuario?.cargo).cadastrar) {
                         { codigo -> rfidNovo = codigo; origemCadastro = origem; tela = Tela.CADASTRO }
                     } else null
+                // Atalho do ícone: espera o login (o cargo decide se a tela pode abrir)
+                LaunchedEffect(atalhoPendente, sessao?.usuario?.id) {
+                    val pedido = atalhoPendente ?: return@LaunchedEffect
+                    val usuarioAtalho = sessao?.usuario ?: return@LaunchedEffect
+                    val perfil = br.com.alura.gestbov.ui.perfilTelas(usuarioAtalho.cargo)
+                    when (pedido) {
+                        "pesagem" -> if (perfil.pesagem) tela = Tela.PESAGEM
+                        "cadastro" -> if (perfil.cadastrar) {
+                            rfidNovo = null
+                            origemCadastro = Tela.INICIAL
+                            tela = Tela.CADASTRO
+                        }
+                        "anotacao" -> if (perfil.anotacoes) tela = Tela.ANOTACOES
+                    }
+                    atalhoPendente = null
+                }
                 // id local (Room) do animal da ficha. Guarda o id, não o objeto: assim a
                 // ficha sempre mostra a versão atual da lista (depois de editar, sincronizar...)
                 var fichaId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -893,6 +922,7 @@ class MainActivity : ComponentActivity() {
                                                 // lotes, pastos e protocolos da base (e o que ficou guardado no aparelho)
                                                 LaunchedEffect(Unit) { viewModel.atualizarListasCadastro() }
                                                 CadastroAnimaisScreen(
+                                                    faixasEstagio = listasCadastro.faixas,
                                                     brincosExistentes = indiceRebanho.brincos,
                                                     lotesExistentes = nomesLotes,
                                                     pastosExistentes = nomesPastos,
@@ -907,6 +937,19 @@ class MainActivity : ComponentActivity() {
                                                     comprasNoCelular = remember(animais) {
                                                         animais.filter { it.remotoId == null && it.compraId != null }
                                                             .groupingBy { it.compraId!! }.eachCount()
+                                                    },
+                                                    pesosChegadaPorCompra = remember(animais) {
+                                                        animais.mapNotNull { a ->
+                                                            val c = a.compraId ?: return@mapNotNull null
+                                                            val p = a.pesoEntrada ?: return@mapNotNull null
+                                                            c to p
+                                                        }.groupBy({ it.first }, { it.second })
+                                                    },
+                                                    compraDoBrinco = remember(animais) {
+                                                        animais.mapNotNull { a -> a.compraId?.let { a.brinco.trim().lowercase() to it } }.toMap()
+                                                    },
+                                                    comprasNoAparelho = remember(animais) {
+                                                        animais.mapNotNull { it.compraId }.groupingBy { it }.eachCount()
                                                     },
                                                     onAtualizarCompras = viewModel::atualizarCompras,
                                                     onAbrirFichaDoBrinco = { brinco ->
@@ -1389,3 +1432,6 @@ private fun UsuarioDto.podeExcluirAnimais(): Boolean =
 private fun List<String>.nomesUnicos(): List<String> =
     map { it.trim() }.filter { it.isNotEmpty() }
         .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+/** Extra dos atalhos do ícone (res/xml/shortcuts.xml): qual tela abrir. */
+private const val EXTRA_TELA = "tela"

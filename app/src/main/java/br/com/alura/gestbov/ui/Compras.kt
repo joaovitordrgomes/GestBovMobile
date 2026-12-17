@@ -23,7 +23,9 @@ data class CompraResumo(
     /** Quantos animais a compra deve ter (null = não informado). */
     val prevista: Int?,
     /** Já cadastrados na base, de qualquer lugar (site, outros celulares); excluídos não contam. */
-    val cadastrados: Int
+    val cadastrados: Int,
+    /** Peso total comprado (kg), para a quebra de transporte. null = a base não mandou. */
+    val pesoTotal: Double? = null
 ) {
     val rotulo: String get() = numero?.let { "CP-" + it.toString().padStart(4, '0') } ?: "Compra"
 
@@ -68,6 +70,9 @@ fun JsonElement.paraCompras(): List<CompraResumo> {
     }
     fun JsonObject.texto(nome: String): String? =
         get(nome)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+    fun JsonObject.decimal(nome: String): Double? =
+        get(nome)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() }
+            ?.takeIf { it > 0.0 }
     fun JsonObject.inteiro(nome: String): Int? =
         get(nome)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
     return lista.mapNotNull { el ->
@@ -82,7 +87,9 @@ fun JsonElement.paraCompras(): List<CompraResumo> {
             fornecedor = o.texto("fornecedor_nome") ?: fornecedorObj?.texto("nome") ?: o.texto("parceiro_nome"),
             formaPreco = o.texto("forma_preco"),
             prevista = o.inteiro("quantidade_prevista"),
-            cadastrados = o.inteiro("quantidade_animais") ?: 0
+            cadastrados = o.inteiro("quantidade_animais") ?: 0,
+            pesoTotal = listOf("peso_total", "peso_total_kg", "peso_compra", "peso_kg")
+                .firstNotNullOfOrNull { o.decimal(it) }
         )
     }.sortedWith(compareByDescending<CompraResumo> { it.data.orEmpty() }.thenByDescending { it.numero ?: 0 })
 }

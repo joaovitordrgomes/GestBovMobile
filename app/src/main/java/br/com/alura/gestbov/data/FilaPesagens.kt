@@ -23,7 +23,7 @@ fun interface ConferidorPesagem {
  * Envio da fila de pesagens feitas no curral ([PesagemPendente]). Era um trecho privado do
  * ViewModel; separado para poder ser testado sem Android, sem rede e sem banco de verdade.
  *
- * Regras (cada uma tem teste):
+ * Regras:
  *  - envia da mais antiga para a mais nova, com a data e a chave originais (a chave vai no
  *    Idempotency-Key e é a mesma em todo reenvio);
  *  - sem rede ou base fora do ar: PARA e deixa tudo na fila, na mesma ordem;

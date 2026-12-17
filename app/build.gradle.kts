@@ -31,6 +31,9 @@ android {
         }
     }
     compileOptions {
+        // java.time (datas da renovação do login, histórico, resumo) só existe a partir do Android 8:
+        // sem isto o app fecha no Android 7 (minSdk 24)
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -43,6 +46,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(libs.reorderable)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

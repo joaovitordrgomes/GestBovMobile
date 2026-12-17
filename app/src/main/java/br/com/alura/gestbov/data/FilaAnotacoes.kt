@@ -28,8 +28,11 @@ data class ResultadoEnvioAnotacoes(
  *  - envia da mais antiga para a mais nova, sempre com a mesma chave (Idempotency-Key);
  *  - sem rede, base fora do ar, token vencido (401/403) ou muitas chamadas (429): PARA e deixa
  *    tudo na fila, na mesma ordem;
- *  - 404, 405 e 501 também esperam: significa que a base ainda não tem a rota de anotações
- *    (site não atualizado). Descartar a anotação do peão por causa disso seria perder dado;
+ *  - 405 e 501 esperam: a base ainda não tem a rota de anotações (site não atualizado).
+ *    Descartar a anotação do peão por causa disso seria perder dado;
+ *  - 404 pode ser a rota que não existe OU um problema só daquela anotação (ex.: animal
+ *    excluído no site). A fila segue para as próximas; se alguma subir, a rota existe e a do 404
+ *    fica recusada com o motivo. Se nenhuma subir, todas esperam (como antes);
  *  - 201 e 409 = enviada. O 409 significa que a base já gravou esta anotação (mesma chave);
  *  - 422 (e outro 4xx definitivo) = erro do dado: NÃO reenvia igual. A anotação sai da fila mas
  *    fica na lista com o motivo ([AnotacaoCampo.erroEnvio]), para o peão ver e apagar;
@@ -51,6 +54,8 @@ class FilaAnotacoes(
         var recusadas = 0
         val fila = dao.listarPendentes(fazendaId)
         var restantes = fila.size
+        // 404 desta rodada: só viram recusa se ficar provado que a rota existe (alguma subiu)
+        val com404 = mutableListOf<Pair<Long, String>>()
 
         for (a in fila) {
             // animal ligado à anotação: se ainda não subiu, espera o cadastro subir
@@ -78,6 +83,9 @@ class FilaAnotacoes(
                         enviadas++
                         restantes--
                     }
+                    codigo == 404 -> {
+                        com404 += a.id to (e.mensagemDaApi() ?: "a base não encontrou o registro (erro 404)")
+                    }
                     rotaDeAnotacoesAindaNaoExiste(codigo) -> break
                     e.recusaDefinitiva() -> {
                         dao.marcarRecusada(a.id, e.mensagemDaApi() ?: "erro $codigo")
@@ -93,6 +101,13 @@ class FilaAnotacoes(
                 // sem rede ou resposta perdida: continua na fila
                 if (envioPodeTerSidoGravado(e)) dao.marcarTalvezEnviada(a.id)
                 break
+            }
+        }
+        if (enviadas > 0) {
+            for ((id, motivo) in com404) {
+                dao.marcarRecusada(id, motivo)
+                recusadas++
+                restantes--
             }
         }
         ResultadoEnvioAnotacoes(enviadas = enviadas, aguardando = restantes, recusadas = recusadas)

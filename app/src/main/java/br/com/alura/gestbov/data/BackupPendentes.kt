@@ -12,7 +12,8 @@ import com.google.gson.Gson
 import java.io.File
 
 /**
- * Cópia do que está só no celular (animais sem id na base + aplicações e pesagens na fila), num
+ * Cópia do que está só no celular (animais sem id na base + as filas de aplicações, pesagens,
+ * anotações, trocas de lote/pasto e edições), num
  * arquivo JSON em Downloads/GestBov. Downloads é a pasta pública: o arquivo NÃO some se o
  * app for desinstalado (o banco do Room some). Depois de reinstalar, "Restaurar backup"
  * lê o arquivo e devolve os registros para a fila de envio.
@@ -29,8 +30,19 @@ class BackupPendentes(contexto: Context) {
         val geradoEm: Long = 0L,
         val animais: List<Animal> = emptyList(),
         val aplicacoes: List<AplicacaoPendente> = emptyList(),
-        /** Pesagens na fila (backups antigos não têm este campo: volta vazio). */
-        val pesagens: List<PesagemPendente> = emptyList()
+        /**
+         * Os campos abaixo não existem em backups antigos. O Gson ignora o valor padrão do Kotlin
+         * e deixa null nesse caso: por isso são anuláveis (quem lê usa orEmpty()).
+         */
+        val pesagens: List<PesagemPendente>? = null,
+        /** Anotações de campo ainda não enviadas. */
+        val anotacoes: List<AnotacaoCampo>? = null,
+        /** Trocas de lote/pasto na fila (mover vários). */
+        val transferencias: List<TransferenciaPendente>? = null,
+        /** Edições pela ficha na fila. */
+        val edicoes: List<EdicaoPendente>? = null,
+        /** Animais da base com edição na fila: a edição só existe na versão do celular deles. */
+        val animaisEditados: List<Animal>? = null
     )
 
     private fun nomeArquivo(fazendaId: String) = "gestbov-pendentes-${fazendaId.take(8)}.json"

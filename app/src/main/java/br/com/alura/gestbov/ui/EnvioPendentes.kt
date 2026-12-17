@@ -138,10 +138,12 @@ internal fun observacaoComChave(observacao: String?, chave: String): String =
 class EnvioPendentes(
     private val db: AppDatabase,
     private val api: GestBovApi,
-    private val resolvedor: ResolvedorBase
+    private val resolvedor: ResolvedorBase,
+    /** A base recusou um registro da fila: vira notificação (o detalhe vai para o histórico). */
+    private val aoRecusarRegistro: (descricao: String) -> Unit = {}
 ) {
     /**
-     * Fila de pesagens (envio, recusa, reenvio). A lógica está em [FilaPesagens], que tem testes;
+     * Fila de pesagens (envio, recusa, reenvio). A lógica está em [FilaPesagens];
      * aqui só ligamos ela à base, ao Room e ao histórico. Lazy: [api] é criado depois deste ponto.
      */
     val pesagens by lazy {
@@ -157,6 +159,7 @@ class EnvioPendentes(
             },
             conferidor = ConferidorPesagem { remotoId, p -> pesagemJaNaBase(remotoId, p) },
             aoRecusar = { p, motivo ->
+                aoRecusarRegistro("Pesagem do brinco ${p.brinco} (${p.peso.pesoTexto()} kg)")
                 // a base recusar (animal excluído, dado inválido...) é definitivo: o motivo vai para o histórico
                 registrar(
                     listOfNotNull(
@@ -186,7 +189,8 @@ class EnvioPendentes(
             )
             val achou = pagina.items.any { m ->
                 m.tipo == TipoEvento.PESAGEM && m.animal?.id == remotoId && m.data == dia &&
-                        m.resumo?.peso?.let { kotlin.math.abs(it - p.peso) < 0.05 } == true
+                        m.resumo?.peso?.let { kotlin.math.abs(it - p.peso) < 0.05 } == true &&
+                        registradaDepoisDe(m.criadoEm, p.criadoEm)
             }
             if (achou) return true
             cursor = pagina.proximoCursor
@@ -266,6 +270,7 @@ class EnvioPendentes(
                 }
             },
             aoRecusar = { t, motivo ->
+                aoRecusarRegistro("Troca de lote/pasto do brinco ${t.brinco}")
                 registrar(
                     listOfNotNull(
                         evento(
@@ -294,6 +299,7 @@ class EnvioPendentes(
                 ).garantirSucesso()
             },
             aoRecusar = { e, motivo ->
+                aoRecusarRegistro("Edição do brinco ${e.brinco}")
                 registrar(
                     listOfNotNull(
                         evento(
@@ -316,7 +322,14 @@ class EnvioPendentes(
         tentar("pesagens") { pesagens.enviar(fazendaId) }
         tentar("edições") { edicoes.enviar(fazendaId) }
         tentar("transferências") { transferencias.enviar(fazendaId) }
-        tentar("anotações") { anotacoes.enviar(fazendaId) }
+        tentar("anotações") { avisarAnotacoesRecusadas(anotacoes.enviar(fazendaId)) }
+    }
+
+    /** Anotações que a base recusou nesta rodada viram notificação. */
+    fun avisarAnotacoesRecusadas(r: ResultadoEnvioAnotacoes) {
+        if (r.recusadas > 0) {
+            aoRecusarRegistro(if (r.recusadas == 1) "Uma anotação de campo" else "${r.recusadas} anotações de campo")
+        }
     }
 
     private suspend fun tentar(nome: String, bloco: suspend () -> Unit) {
@@ -330,6 +343,7 @@ class EnvioPendentes(
     }
 
     private suspend fun registrarRecusaAplicacao(p: AplicacaoPendente, motivo: String) {
+        aoRecusarRegistro("Aplicação de ${p.itemNome} no brinco ${p.brinco}")
         registrar(
             listOfNotNull(
                 evento(
@@ -366,7 +380,23 @@ class EnvioPendentes(
     private fun Double.pesoTexto(): String =
         String.format(Locale.forLanguageTag("pt-BR"), "%.1f", this).trimEnd('0').trimEnd(',')
 
+    /**
+     * A pesagem da base foi gravada depois que esta foi feita no celular? Uma pesagem igual (mesmo
+     * dia e peso) que já existia ANTES é outra pesagem, e não pode tirar esta da fila. Folga de
+     * 30 min para o relógio do celular adiantado. Sem a hora na resposta, vale como antes.
+     */
+    private fun registradaDepoisDe(criadoEmApi: String?, criadoNoCelular: Long): Boolean {
+        val texto = criadoEmApi?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        val millis = runCatching { java.time.OffsetDateTime.parse(texto).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching {
+                java.time.LocalDateTime.parse(texto).atZone(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            }.getOrNull()
+            ?: return true
+        return millis >= criadoNoCelular - FOLGA_RELOGIO_MS
+    }
+
     private companion object {
+        const val FOLGA_RELOGIO_MS = 30 * 60_000L
         const val TAG = "EnvioPendentes"
         const val MAX_PAGINAS_CONFERENCIA = 50
     }

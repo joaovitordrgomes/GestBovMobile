@@ -147,6 +147,17 @@ fun CadastroAnimaisScreen(
     compras: List<CompraResumo> = emptyList(),
     /** Animais de cada compra que ainda estão só neste celular (id da compra -> quantidade). */
     comprasNoCelular: Map<String, Int> = emptyMap(),
+    /**
+     * Todos os animais de cada compra que estão no aparelho, já enviados ou não. Logo depois de um
+     * cadastro a contagem da base ainda não voltou: isto evita deixar passar do previsto sem aviso.
+     */
+    comprasNoAparelho: Map<String, Int> = emptyMap(),
+    /** Brinco (minúsculo, sem espaços nas pontas) -> id da compra do animal. */
+    compraDoBrinco: Map<String, String> = emptyMap(),
+    /** Pesos de chegada dos animais de cada compra que estão no aparelho (quebra de transporte). */
+    pesosChegadaPorCompra: Map<String, List<Double>> = emptyMap(),
+    /** Faixa de peso dos estágios (do site): o estágio é sugerido pelo peso de entrada. */
+    faixasEstagio: List<FaixaEstagio> = emptyList(),
     /** false = a lista é a guardada no celular (sem internet): a contagem pode estar velha. */
     comprasAtualizadas: Boolean = true,
     onAtualizarCompras: (() -> Unit)? = null,
@@ -231,9 +242,47 @@ fun CadastroAnimaisScreen(
         mutableStateOf(prefsCadastro.getString("ultima_compra", null))
     }
     var escolhendoCompra by remember { mutableStateOf(false) }
+    // Quantos da compra contam como "no celular" para o cartão e a lista de compras. A base pode
+    // demorar (ou falhar, no curral) para devolver a contagem nova; os animais que estão no
+    // aparelho seguram a conta para o "faltam" não pular ao sair e voltar do cadastro.
+    val noCelularPorCompra: Map<String, Int> = remember(compras, comprasNoCelular, comprasNoAparelho) {
+        compras.associate { c ->
+            c.id to (maxOf(c.cadastrados + (comprasNoCelular[c.id] ?: 0), comprasNoAparelho[c.id] ?: 0) - c.cadastrados)
+        }
+    }
+
+    // compra em que o peão já confirmou que vai passar do previsto (não pergunta a cada animal)
+    var compraAcimaConfirmada by rememberSaveable { mutableStateOf<String?>(null) }
+    // cadastro parado esperando a confirmação: (cadastrarOutro, rfidLido, proximoRfid)
+    var pedidoAcimaDoPrevisto by remember { mutableStateOf<Triple<Boolean, String?, String?>?>(null) }
     val hojeApi = remember { System.currentTimeMillis().let { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(it)) } }
     val usaCompras = onAtualizarCompras != null
     val compra = if (usaCompras) compras.firstOrNull { it.id == compraId } else null
+
+    /**
+     * Quebra de transporte: compara o peso médio comprado (peso total / quantidade) com o peso
+     * médio de chegada dos animais já pesados. null = a compra não tem peso total ou ninguém pesado.
+     */
+    fun textoQuebra(c: CompraResumo, chegada: List<Double>): String? {
+        val total = c.pesoTotal ?: return null
+        val qtd = c.prevista?.takeIf { it > 0 } ?: return null
+        if (chegada.isEmpty()) return null
+        val ptBr = java.util.Locale.forLanguageTag("pt-BR")
+        val mediaCompra = total / qtd
+        val mediaChegada = chegada.average()
+        val quebra = (1 - mediaChegada / mediaCompra) * 100
+        val base = String.format(ptBr, "média %.0f kg na chegada × %.0f kg na compra, %d pesados", mediaChegada, mediaCompra, chegada.size)
+        return if (quebra >= 0) String.format(ptBr, "Quebra de transporte: %.1f%% (%s)", quebra, base)
+        else String.format(ptBr, "Sem quebra: chegaram %.1f%% mais pesados (%s)", -quebra, base)
+    }
+
+    /** " nesta compra (CP-0012)", " na compra CP-0003" ou "" (animal sem compra). */
+    fun ondeFoiCadastrado(brincoDono: String): String {
+        val idCompra = compraDoBrinco[brincoDono.trim().lowercase()] ?: return ""
+        if (idCompra == compra?.id) return " nesta compra (${compra?.rotulo})"
+        return compras.firstOrNull { it.id == idCompra }?.let { " na compra ${it.rotulo}" } ?: " em outra compra"
+    }
+
     // abriu o cadastro: busca a contagem nova (o que o site e os outros celulares cadastraram)
     LaunchedEffect(Unit) { onAtualizarCompras?.invoke() }
     // a lista chegou e a compra lembrada não está mais nela (excluída): solta
@@ -241,6 +290,8 @@ fun CadastroAnimaisScreen(
         if (compraId != null && compras.isNotEmpty() && compras.none { it.id == compraId }) compraId = null
     }
     var lote by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_lote", "") ?: "") }
+    // true = o peão trocou o estágio na mão neste animal: o peso não troca mais por ele
+    var loteNaMao by rememberSaveable { mutableStateOf(false) }
     var pasto by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultimo_pasto", "") ?: "") }
     // "nascimento" | "compra" | "transferencia" (os valores que a base aceita) ou vazio
     var origem by rememberSaveable { mutableStateOf(prefsCadastro.getString("ultima_origem", "compra") ?: "compra") }
@@ -456,6 +507,25 @@ fun CadastroAnimaisScreen(
             rfidDonoExistente == null
 
     val lotes = lotesExistentes.limparLotes()
+
+    // Estágio pelo peso de entrada: a faixa de peso de cada estágio vem do site. Um estágio só
+    // cobre o peso = escolhe sozinho (o peão pode trocar). Dois (faixas que se encostam) = só avisa.
+    val pesoParaEstagio = peso.toPesoOrNull()
+    val estagiosDoPeso = remember(pesoParaEstagio, faixasEstagio) {
+        pesoParaEstagio?.let { estagiosPeloPeso(faixasEstagio, it) }.orEmpty()
+    }
+    LaunchedEffect(estagiosDoPeso) {
+        val unico = estagiosDoPeso.singleOrNull() ?: return@LaunchedEffect
+        if (!loteNaMao && !br.com.alura.gestbov.data.mesmoLote(lote, unico.nome)) lote = unico.nome
+    }
+    val ajudaEstagioPeso: String? = when {
+        pesoParaEstagio == null || faixasEstagio.isEmpty() -> null
+        estagiosDoPeso.isEmpty() -> "Nenhum estágio cobre ${formatarPeso(pesoParaEstagio)}: escolha na mão."
+        estagiosDoPeso.size > 1 ->
+            "Pelo peso, pode ser " + estagiosDoPeso.joinToString(" ou ") { br.com.alura.gestbov.data.rotuloEstagio(it.nome) } + ": escolha."
+        br.com.alura.gestbov.data.mesmoLote(lote, estagiosDoPeso.first().nome) -> "Escolhido pelo peso (${formatarPeso(pesoParaEstagio)})."
+        else -> "Pelo peso (${formatarPeso(pesoParaEstagio)}), seria o ${br.com.alura.gestbov.data.rotuloEstagio(estagiosDoPeso.first().nome)}."
+    }
     val pastos = pastosExistentes.limparLotes()
 
 
@@ -464,10 +534,23 @@ fun CadastroAnimaisScreen(
      * [proximoRfid] é o chip de OUTRO animal, lido com este já pronto: este é salvo com o
      * RFID que tem e o chip lido já abre preenchido no próximo cadastro.
      */
+    /** Quantos animais a compra já tem: o maior entre a contagem da base (+ os do celular) e o aparelho. */
+    fun totalDaCompra(c: CompraResumo): Int =
+        maxOf(c.cadastrados + (comprasNoCelular[c.id] ?: 0), comprasNoAparelho[c.id] ?: 0)
+
     fun salvar(cadastrarOutro: Boolean, rfidLido: String? = null, proximoRfid: String? = null) {
         if (rfidLido == null) {
             if (!podeSalvar) return
         } else if (!podeSalvarSemRfid) return
+
+        // Vai passar da quantidade lançada na compra: pergunta antes (a compra pode ter sido
+        // lançada errada no site, então não bloqueia). Uma vez por compra.
+        val c = compra
+        val prevista = c?.prevista
+        if (c != null && prevista != null && compraAcimaConfirmada != c.id && totalDaCompra(c) + 1 > prevista) {
+            pedidoAcimaDoPrevisto = Triple(cadastrarOutro, rfidLido, proximoRfid)
+            return
+        }
 
         salvando = true
 
@@ -512,7 +595,8 @@ fun CadastroAnimaisScreen(
 
             if (resultado.duplicados.isNotEmpty()) {
                 aviso = Aviso(
-                    "O brinco ${resultado.duplicados.first()} já está cadastrado.",
+                    "O brinco ${resultado.duplicados.first()} já está cadastrado" +
+                            ondeFoiCadastrado(resultado.duplicados.first()).ifEmpty { "" } + ".",
                     erro = true
                 )
                 escopo.launch {
@@ -585,6 +669,7 @@ fun CadastroAnimaisScreen(
                     sisbov = ""
                     nome = ""
                     peso = ""
+                    loteNaMao = false // o próximo animal volta a seguir o peso
                     matriz = ""
                     pai = ""
                     observacoes = ""
@@ -613,7 +698,9 @@ fun CadastroAnimaisScreen(
             // chip que já é de um animal da base
             dono != null -> {
                 aviso = Aviso(
-                    "O RFID $codigo já é do brinco $dono.", erro = true,
+                    "O RFID $codigo já é do brinco $dono" +
+                            ondeFoiCadastrado(dono).let { if (it.isEmpty()) "." else ", já cadastrado$it." },
+                    erro = true,
                     acao = onAbrirFichaDoBrinco?.let { abrir -> AcaoAviso("Abrir ficha") { abrir(dono) } }
                 )
             }
@@ -625,7 +712,11 @@ fun CadastroAnimaisScreen(
 
             // chip que acabou de ser gravado no animal anterior
             codigo in rfidsCadastradosSessao -> {
-                aviso = Aviso("O RFID $codigo acabou de ser cadastrado.", erro = true)
+                aviso = Aviso(
+                    "O RFID $codigo acabou de ser cadastrado" +
+                            (compra?.let { " nesta compra (${it.rotulo})" } ?: "") + ".",
+                    erro = true
+                )
             }
 
             // o animal anterior ainda está sendo gravado: guarda este chip para o próximo
@@ -691,6 +782,36 @@ fun CadastroAnimaisScreen(
             dismissButton = {
                 TextButton(onClick = { confirmarSaida = false }) {
                     Text("Continuar editando", color = AccentText)
+                }
+            }
+        )
+    }
+
+    pedidoAcimaDoPrevisto?.let { (outro, rfidLido, proximo) ->
+        val c = compra
+        val total = c?.let { totalDaCompra(it) } ?: 0
+        AlertDialogPadrao(
+            onDismissRequest = { pedidoAcimaDoPrevisto = null },
+            title = { Text("Passou da quantidade da compra") },
+            text = {
+                Text(
+                    "A compra ${c?.rotulo ?: ""} foi lançada com ${c?.prevista ?: 0} " +
+                            "${if (c?.prevista == 1) "animal" else "animais"} e já tem $total. " +
+                            "Este será o ${total + 1}º.\n\nÉ isso mesmo? Se a quantidade da compra " +
+                            "estiver errada, peça para corrigir no site. Depois de confirmar, não " +
+                            "pergunto de novo para esta compra."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pedidoAcimaDoPrevisto = null
+                    compraAcimaConfirmada = c?.id
+                    salvar(cadastrarOutro = outro, rfidLido = rfidLido, proximoRfid = proximo)
+                }) { Text("Cadastrar mesmo assim", color = AccentText) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pedidoAcimaDoPrevisto = null }) {
+                    Text("Cancelar", color = TextSecondary)
                 }
             }
         )
@@ -772,7 +893,7 @@ fun CadastroAnimaisScreen(
     if (escolhendoCompra) {
         EscolherCompraDialog(
             compras = compras,
-            noCelular = comprasNoCelular,
+            noCelular = noCelularPorCompra,
             hoje = hojeApi,
             atual = compra?.id,
             onEscolher = { compraId = it?.id; escolhendoCompra = false },
@@ -995,7 +1116,8 @@ fun CadastroAnimaisScreen(
                         item(key = "compra") {
                             CartaoCompra(
                                 compra = compra,
-                                noCelular = compra?.let { comprasNoCelular[it.id] } ?: 0,
+                                noCelular = compra?.let { noCelularPorCompra[it.id] } ?: 0,
+                                quebra = compra?.let { textoQuebra(it, pesosChegadaPorCompra[it.id].orEmpty()) },
                                 atualizada = comprasAtualizadas,
                                 temCompras = compras.isNotEmpty(),
                                 onEscolher = { escolhendoCompra = true },
@@ -1015,7 +1137,12 @@ fun CadastroAnimaisScreen(
                                     placeholder = "Número de identificação",
                                     teclado = KeyboardType.Number,
                                     isError = brincoDuplicado,
-                                    ajuda = if (brincoDuplicado) "Este brinco já está cadastrado." else null,
+                                    ajuda = if (brincoDuplicado) {
+                                        "Este brinco já está cadastrado" + ondeFoiCadastrado(brinco).ifEmpty {
+                                            if (compra != null && brincosCadastradosSessao.any { it.equals(brinco.trim(), ignoreCase = true) })
+                                                " nesta compra (${compra.rotulo})" else ""
+                                        } + "."
+                                    } else null,
                                     imeAction = ImeAction.Next,
                                     focusRequester = focoBrinco,
                                     aoAvancar = { avancarPara(indiceIdentificacao, focoRfid) }
@@ -1043,7 +1170,8 @@ fun CadastroAnimaisScreen(
                                     aoAvancar = { avancarPara(indiceCaracteristicas, focoCategoria) },
                                     isError = rfidDonoExistente != null,
                                     ajuda = when {
-                                        rfidDonoExistente != null -> "Já é do brinco $rfidDonoExistente."
+                                        rfidDonoExistente != null ->
+                                            "Já é do brinco $rfidDonoExistente" + ondeFoiCadastrado(rfidDonoExistente) + "."
                                         rfid.isBlank() -> "Obrigatório."
                                         bastaoConectado -> "Bastão pronto."
                                         else -> null
@@ -1199,14 +1327,14 @@ fun CadastroAnimaisScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 SelecaoDropdown(
                                     valor = lote,
-                                    onChange = { lote = it },
+                                    onChange = { lote = it; loteNaMao = true },
                                     rotulo = "Estágio *",
                                     opcoes = lotes,
                                     placeholder = "Selecione ou digite",
                                     imeAction = ImeAction.Next,
                                     focusRequester = focoLote,
                                     aoAvancar = { avancarPara(indiceSanidade, focoProtocolo) },
-                                    ajuda = if (lote.isBlank()) "Obrigatório." else null,
+                                    ajuda = if (lote.isBlank()) "Obrigatório." else ajudaEstagioPeso,
                                 )
 
                                 SelecaoDropdown(

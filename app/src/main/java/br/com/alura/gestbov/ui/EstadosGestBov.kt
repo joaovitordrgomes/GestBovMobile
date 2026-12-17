@@ -125,8 +125,19 @@ data class ListasCadastro(
     val pastos: List<String> = emptyList(),
     val protocolos: List<String> = emptyList(),
     /** Por que a lista de protocolos da base não veio (null = veio, ou ainda não tentou). */
-    val erroProtocolos: String? = null
+    val erroProtocolos: String? = null,
+    /** Faixa de peso de cada estágio (só os que têm peso mínimo ou máximo no site). */
+    val faixas: List<FaixaEstagio> = emptyList()
 )
+
+/** Estágio com a faixa de peso lançada no site (null = sem limite daquele lado). */
+data class FaixaEstagio(val nome: String, val pesoMin: Double?, val pesoMax: Double?, val numero: Int? = null) {
+    fun cobre(kg: Double): Boolean = (pesoMin == null || kg >= pesoMin) && (pesoMax == null || kg <= pesoMax)
+}
+
+/** Estágios cuja faixa cobre o [kg], na ordem do estágio. Vazio = nenhum. */
+fun estagiosPeloPeso(faixas: List<FaixaEstagio>, kg: Double): List<FaixaEstagio> =
+    faixas.filter { it.cobre(kg) }.sortedWith(compareBy({ it.numero ?: Int.MAX_VALUE }, { it.pesoMin ?: 0.0 }))
 
 /** Animal em que a aplicação em lote não deu certo, com o motivo para mostrar na tela. */
 data class FalhaAplicacao(val animalId: Long, val brinco: String, val motivo: String)

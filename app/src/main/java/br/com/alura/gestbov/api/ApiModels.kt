@@ -168,7 +168,13 @@ data class LoteDto(
     val nome: String? = null,
     val ativo: Boolean? = null,
     @SerializedName("pasto_id") val pastoId: String? = null,
-    @SerializedName("pasto_nome") val pastoNome: String? = null
+    @SerializedName("pasto_nome") val pastoNome: String? = null,
+    /** Número do estágio (1, 2, 3...). */
+    val estagio: Int? = null,
+    /** Faixa de peso do estágio (kg): o cadastro sugere o estágio pelo peso de entrada. */
+    @SerializedName("peso_min") val pesoMin: Double? = null,
+    @SerializedName("peso_max") val pesoMax: Double? = null,
+    @SerializedName("peso_meta") val pesoMeta: Double? = null
 )
 
 data class PastoDto(

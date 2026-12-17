@@ -78,6 +78,7 @@ import br.com.alura.gestbov.data.TipoAnotacao
 import br.com.alura.gestbov.data.sugereTratamento
 import br.com.alura.gestbov.data.tratadaEm
 import br.com.alura.gestbov.data.Evento
+import br.com.alura.gestbov.api.deDataParaMillis
 import br.com.alura.gestbov.data.Sexo
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.ui.theme.AccentIcon
@@ -324,6 +325,7 @@ fun FichaScreen(
         }
 
         item(key = "resumo") { CardResumo(animal, ficha) }
+        item(key = "desempenho") { CardDesempenho(animal, ficha, eventosAnimal) }
 
         item(key = "historicoAtividades") {
             CardHistoricoAtividades(
@@ -598,6 +600,56 @@ private fun CardResumo(animal: Animal, ficha: FichaSanitaria) {
         if (animal.observacoes.isNotBlank()) {
             InfoCampo("Observações", animal.observacoes)
         }
+    }
+}
+
+/** Ganho por dia (GMD) e previsão de saída para abate. */
+@Composable
+private fun CardDesempenho(animal: Animal, ficha: FichaSanitaria, eventos: List<Evento>) {
+    val d = ficha.detalhe
+    val pesoAbate = br.com.alura.gestbov.ui.theme.Aparencia.pesoAbateKg
+    val desempenho = remember(eventos, d?.dataEntrada, d?.pesoEntrada, animal.pesoAtual, animal.pesoEntrada, pesoAbate) {
+        val pesoEntrada = d?.pesoEntrada ?: animal.pesoEntrada
+        val entradaEm = d?.dataEntrada?.take(10)?.deDataParaMillis()
+            ?: animal.criadoEm.takeIf { pesoEntrada != null }
+        calcularDesempenho(pontosDePeso(eventos, entradaEm, pesoEntrada), animal.pesoAtual, pesoAbate.toDouble())
+    }
+    CardFicha("Desempenho") {
+        if (desempenho == null) {
+            Text(
+                "O ganho por dia aparece depois de duas pesagens (ou do peso de entrada e uma pesagem).",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            return@CardFicha
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCampo(
+                "Ganho por dia (última pesagem)",
+                desempenho.gmdRecente?.let { g ->
+                    textoGmd(g) + (desempenho.diasRecente?.let { " em $it ${if (it == 1) "dia" else "dias"}" } ?: "")
+                } ?: "—",
+                Modifier.weight(1f)
+            )
+            InfoCampo(
+                "Desde ${desempenho.desde?.toDataTexto() ?: "a entrada"}",
+                desempenho.gmdGeral?.let { textoGmd(it) } ?: "—",
+                Modifier.weight(1f)
+            )
+        }
+        InfoCampo(
+            "Previsão de saída ($pesoAbate kg)",
+            when {
+                desempenho.jaNoPeso -> "Já está no peso de saída."
+                desempenho.previsaoAbate != null -> "Por volta de ${desempenho.previsaoAbate.toDataTexto()}"
+                else -> "Sem previsão: o animal não está ganhando peso."
+            }
+        )
+        Text(
+            "O peso de saída muda nas configurações do app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
     }
 }
 

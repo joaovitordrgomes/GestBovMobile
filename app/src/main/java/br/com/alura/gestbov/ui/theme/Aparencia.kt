@@ -32,6 +32,11 @@ object Aparencia {
     val OPCOES_SEGUNDOS_DESFAZER = listOf(3, 5, 8, 10)
     const val SEGUNDOS_DESFAZER_PADRAO = 5
 
+    /** Peso de saída (abate) usado na previsão da ficha. */
+    const val PESO_ABATE_PADRAO = 540
+    const val PESO_ABATE_MINIMO = 300
+    const val PESO_ABATE_MAXIMO = 900
+
     var escalaFonte by mutableStateOf(FONTE_NORMAL)
         private set
     var altoContraste by mutableStateOf(false)
@@ -44,6 +49,18 @@ object Aparencia {
         private set
     /** Mandar o que ficou no celular quando a internet voltar, mesmo com o app fechado. */
     var envioSegundoPlano by mutableStateOf(true)
+        private set
+    /** Peso de saída para abate (kg): a ficha prevê quando o animal chega nele. */
+    var pesoAbateKg by mutableStateOf(PESO_ABATE_PADRAO)
+        private set
+    /** Notificação: registros só no celular há mais de 1 dia. */
+    var avisoParados by mutableStateOf(true)
+        private set
+    /** Notificação: a base recusou um registro (pesagem, aplicação, cadastro...). */
+    var avisoRecusas by mutableStateOf(true)
+        private set
+    /** Notificação: animais que saíram da carência. */
+    var avisoCarencia by mutableStateOf(true)
         private set
     /** Botão "?" flutuante de ajuda. Arrastar até a lixeira desliga; Configurações religa. */
     var botaoAjuda by mutableStateOf(true)
@@ -67,6 +84,10 @@ object Aparencia {
         salvarAoLerBastao = p.getBoolean("salvar_ao_ler_bastao", false)
         falarPesagem = p.getBoolean("falar_pesagem", false)
         envioSegundoPlano = p.getBoolean("envio_segundo_plano", true)
+        avisoParados = p.getBoolean("aviso_parados", true)
+        pesoAbateKg = p.getInt("peso_abate_kg", PESO_ABATE_PADRAO).coerceIn(PESO_ABATE_MINIMO, PESO_ABATE_MAXIMO)
+        avisoRecusas = p.getBoolean("aviso_recusas", true)
+        avisoCarencia = p.getBoolean("aviso_carencia", true)
         botaoAjuda = p.getBoolean("botao_ajuda", true)
         ajudaX = p.getFloat("ajuda_x", AJUDA_X_PADRAO).coerceIn(0f, 1f)
         ajudaY = p.getFloat("ajuda_y", AJUDA_Y_PADRAO).coerceIn(0f, 1f)
@@ -95,6 +116,27 @@ object Aparencia {
         val v = valor.coerceIn(OPCOES_SEGUNDOS_DESFAZER.first(), OPCOES_SEGUNDOS_DESFAZER.last())
         segundosDesfazer = v
         prefs?.edit()?.putInt("segundos_desfazer", v)?.apply()
+    }
+
+    fun definirPesoAbate(kg: Int) {
+        val v = kg.coerceIn(PESO_ABATE_MINIMO, PESO_ABATE_MAXIMO)
+        pesoAbateKg = v
+        prefs?.edit()?.putInt("peso_abate_kg", v)?.apply()
+    }
+
+    fun definirAvisoParados(valor: Boolean) {
+        avisoParados = valor
+        prefs?.edit()?.putBoolean("aviso_parados", valor)?.apply()
+    }
+
+    fun definirAvisoRecusas(valor: Boolean) {
+        avisoRecusas = valor
+        prefs?.edit()?.putBoolean("aviso_recusas", valor)?.apply()
+    }
+
+    fun definirAvisoCarencia(valor: Boolean) {
+        avisoCarencia = valor
+        prefs?.edit()?.putBoolean("aviso_carencia", valor)?.apply()
     }
 
     fun definirEnvioSegundoPlano(valor: Boolean) {

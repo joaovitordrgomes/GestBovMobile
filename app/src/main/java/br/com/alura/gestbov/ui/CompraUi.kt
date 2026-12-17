@@ -64,7 +64,9 @@ fun CartaoCompra(
     atualizada: Boolean,
     temCompras: Boolean,
     onEscolher: () -> Unit,
-    onTirar: () -> Unit
+    onTirar: () -> Unit,
+    /** "Quebra de transporte: 3,2% ..." (null = sem dados para calcular). */
+    quebra: String? = null
 ) {
     val forma = RoundedCornerShape(16.dp)
     if (compra == null) {
@@ -113,6 +115,9 @@ fun CartaoCompra(
             fontWeight = FontWeight.Bold,
             color = cor
         )
+        quebra?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        }
         if (compra.exigePeso) {
             Text("Compra por kg/@: o peso de entrada é obrigatório.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
