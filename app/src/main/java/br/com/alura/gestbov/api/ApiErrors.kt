@@ -68,6 +68,16 @@ private fun HttpException.pareceSessao(): Boolean {
  */
 fun HttpException.ehSemPermissao(): Boolean = code() == 403 && !pareceSessao()
 
+/** O `code` do erro da base (ex.: "foto_ja_registrada"). null = a base não mandou. */
+fun HttpException.codigoDaBase(): String? = codigoApi()
+
+/**
+ * O `detail` como a base mandou, sem trocar por frase do app: as de [mensagemDoCodigo] falam de
+ * estágio e compra, e não servem para foto.
+ */
+fun HttpException.detalheOriginal(): String =
+    mensagemBrutaDaApi() ?: "A base recusou a operação (erro ${code()})."
+
 private fun HttpException.mensagemBrutaDaApi(): String? {
     return try {
         val corpo = corpoErro()

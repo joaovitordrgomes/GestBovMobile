@@ -1,14 +1,18 @@
 package br.com.alura.gestbov.api
 
 import com.google.gson.JsonElement
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -92,6 +96,23 @@ interface GestBovApi {
         @Path("animal_id") animalId: String,
         @Body body: CriarPesagemRequest,
         @Header("Idempotency-Key") chave: String? = null
+    ): Response<JsonElement>
+
+    /**
+     * Foto da pesagem. Contrato em docs/fotos.md do backend. Campo null não é enviado. Use a API de
+     * [ApiClient.criarParaFotos]: o limite de tempo normal é curto para o tamanho do arquivo.
+     */
+    @Multipart
+    @POST("animais/{animal_id}/fotos")
+    suspend fun enviarFoto(
+        @Path("animal_id") animalId: String,
+        /** Gerada na hora da foto, a mesma em todo reenvio. */
+        @Header("Idempotency-Key") chave: String,
+        @Part arquivo: MultipartBody.Part,
+        @Part("posicao") posicao: RequestBody,
+        @Part("tirada_em") tiradaEm: RequestBody,
+        @Part("peso_kg") pesoKg: RequestBody?,
+        @Part("pesagem_id") pesagemId: RequestBody?
     ): Response<JsonElement>
 
     // ------------------------------------------------------- anotações de campo

@@ -364,6 +364,7 @@ private fun DetalhesEventoScreen(
         TipoEvento.SAIDA -> "Saída"
         TipoEvento.TRANSFERENCIA -> "Transferência"
         TipoEvento.ANOTACAO -> "Anotação de campo"
+        TipoEvento.FOTO -> "Foto da pesagem"
         else -> "Outro registro"
     }
 

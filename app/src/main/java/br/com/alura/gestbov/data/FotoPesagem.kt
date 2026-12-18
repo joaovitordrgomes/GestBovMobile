@@ -132,9 +132,9 @@ interface FotoPesagemDao {
     /** A pesagem subiu: agora as fotos dela podem ir. */
     @Query(
         "UPDATE fotos_pesagem SET pesagemId = :pesagemId, animalRemotoId = :animalRemotoId " +
-            "WHERE fazendaId = :fazendaId AND pesagemChave = :pesagemChave AND estado = 'PENDENTE'"
+            "WHERE pesagemChave = :pesagemChave AND estado = 'PENDENTE'"
     )
-    suspend fun vincularPesagem(fazendaId: String, pesagemChave: String, pesagemId: String, animalRemotoId: String): Int
+    suspend fun vincularPesagem(pesagemChave: String, pesagemId: String, animalRemotoId: String): Int
 
     /** A base recusou a pesagem: as fotos dela não sobem. */
     @Query(
@@ -142,6 +142,28 @@ interface FotoPesagemDao {
             "WHERE fazendaId = :fazendaId AND pesagemChave = :pesagemChave AND estado = 'PENDENTE'"
     )
     suspend fun recusarDaPesagem(fazendaId: String, pesagemChave: String, motivo: String): Int
+
+    /**
+     * A próxima que já pode subir: pesagem com id na base, ou (animal que não estava na base ao
+     * pesar) cadastro já enviado. As que ainda esperam não travam as outras.
+     */
+    @Query(
+        "SELECT f.* FROM fotos_pesagem f WHERE f.fazendaId = :fazendaId AND f.estado = 'PENDENTE' " +
+            "AND f.proximaTentativaEm <= :agora " +
+            "AND ((f.pesagemId IS NOT NULL AND f.animalRemotoId IS NOT NULL) OR (f.semPesagem = 1 " +
+            "AND EXISTS (SELECT 1 FROM animais a WHERE a.id = f.animalId AND a.remotoId IS NOT NULL))) " +
+            "ORDER BY f.id LIMIT 1"
+    )
+    suspend fun proxima(fazendaId: String, agora: Long): FotoPesagem?
+
+    /** Sem id da pesagem e sem a pesagem na fila (ou sem o animal): não teriam como subir nunca. */
+    @Query(
+        "SELECT f.* FROM fotos_pesagem f WHERE f.fazendaId = :fazendaId AND f.estado = 'PENDENTE' " +
+            "AND ((f.semPesagem = 0 AND f.pesagemId IS NULL AND NOT EXISTS " +
+            "(SELECT 1 FROM pesagens_pendentes p WHERE p.chave = f.pesagemChave)) " +
+            "OR (f.semPesagem = 1 AND NOT EXISTS (SELECT 1 FROM animais a WHERE a.id = f.animalId)))"
+    )
+    suspend fun listarSemDestino(fazendaId: String): List<FotoPesagem>
 
     /** A base recusou a foto: guarda o motivo e tira da fila. */
     @Query("UPDATE fotos_pesagem SET estado = 'RECUSADA', erroEnvio = :motivo WHERE id = :id")

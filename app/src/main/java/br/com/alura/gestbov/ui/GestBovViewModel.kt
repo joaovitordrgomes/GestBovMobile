@@ -82,6 +82,7 @@ import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.data.AppDatabase
+import br.com.alura.gestbov.data.ArquivosFoto
 import br.com.alura.gestbov.data.BackupPendentes
 import android.net.Uri
 import kotlinx.coroutines.FlowPreview
@@ -1358,6 +1359,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     brinco = original.brinco
                     naBase = original.remotoId != null
                     dao.atualizarPeso(original.id, peso)
+                    val chave = novaChaveAplicacao()
                     // animal da base: o peso também entra na fila (tudo ou nada). Animal só no
                     // aparelho: o peso sobe junto com o cadastro.
                     if (naBase) {
@@ -1368,10 +1370,11 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                                 brinco = original.brinco,
                                 peso = peso,
                                 dataMillis = System.currentTimeMillis(),
-                                chave = novaChaveAplicacao()
+                                chave = chave
                             )
                         )
                     }
+                    ligarFotos(fazendaId, original.id, peso, chave.takeIf { naBase })
                     true
                 }
                 if (!achou) {
@@ -1400,6 +1403,39 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 onResultado("Não consegui gravar a pesagem: ${e.message ?: "erro desconhecido"}")
             }
+        }
+    }
+
+    private val arquivosFoto = ArquivosFoto(app)
+
+    /**
+     * As fotos tiradas deste animal entram na fila, presas à pesagem que acabou de ser gravada.
+     * [pesagemChave] null = animal que ainda não está na base: a foto vai só com o peso. A foto é
+     * opcional: se algo falhar aqui, a pesagem é gravada do mesmo jeito.
+     */
+    private suspend fun ligarFotos(fazendaId: String, animalId: Long, peso: Double, pesagemChave: String?) {
+        try {
+            db.fotoPesagemDao().ligarRascunhos(
+                fazendaId, animalId, peso, pesagemChave, semPesagem = pesagemChave == null
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Fotos: não consegui ligar à pesagem: $e")
+        }
+    }
+
+    /** Animal excluído: as fotos dele que não subiram saem junto, com os arquivos. */
+    private suspend fun apagarFotosDoAnimal(animalId: Long) {
+        try {
+            val dao = db.fotoPesagemDao()
+            val fotos = dao.listarDoAnimal(animalId)
+            fotos.forEach { dao.excluir(it.id) }
+            kotlinx.coroutines.withContext(Dispatchers.IO) { fotos.forEach { arquivosFoto.apagar(it.arquivo) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Fotos: não consegui apagar as do animal: $e")
         }
     }
 
@@ -1777,6 +1813,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             db.pesagemPendenteDao().excluirDoAnimal(animal.id)
             db.transferenciaPendenteDao().excluirDoAnimal(animal.id)
             db.edicaoPendenteDao().excluirDoAnimal(animal.id)
+            apagarFotosDoAnimal(animal.id)
             _errosAnimais.update { it - animal.id }
             registrarEventos(
                 listOfNotNull(
@@ -1808,6 +1845,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 val aplicacoes = db.aplicacaoPendenteDao()
                 aplicacoes.listar(fazendaId).filter { it.animalId in ids }.forEach { aplicacoes.excluir(it.id) }
                 alvos.forEach { dao.excluir(it) }
+                alvos.forEach { apagarFotosDoAnimal(it.id) }
                 _errosAnimais.update { it - ids }
                 if (_errosAnimais.value.isEmpty()) _erroEnvio.value = null
             }

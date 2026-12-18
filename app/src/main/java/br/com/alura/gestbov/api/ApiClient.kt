@@ -36,15 +36,39 @@ object ApiClient {
     fun criar(
         tokenProvider: () -> String?,
         aoNaoAutorizado: () -> Unit
+    ): GestBovApi = criar(
+        tokenProvider, aoNaoAutorizado,
+        esperaSegundos = timeoutSegundos,
+        // Teto da chamada inteira (conectar + enviar + esperar + ler). Sem ele, três limites de
+        // 60 s separados poderiam somar vários minutos numa única chamada.
+        tetoSegundos = timeoutSegundos * 2
+    )
+
+    /**
+     * Só para o envio de fotos: até 10 MB em internet fraca não passam nos 2 minutos das outras
+     * chamadas, e a base pode levar mais de 1 minuto para responder (acordar + tratar a imagem).
+     */
+    fun criarParaFotos(
+        tokenProvider: () -> String?,
+        aoNaoAutorizado: () -> Unit
+    ): GestBovApi = criar(
+        tokenProvider, aoNaoAutorizado,
+        esperaSegundos = timeoutSegundos * 2,
+        tetoSegundos = timeoutSegundos * 8
+    )
+
+    private fun criar(
+        tokenProvider: () -> String?,
+        aoNaoAutorizado: () -> Unit,
+        esperaSegundos: Long,
+        tetoSegundos: Long
     ): GestBovApi {
         val client = OkHttpClient.Builder()
             // O Render hiberna: a 1ª chamada do dia pode levar ~30–50s.
             .connectTimeout(timeoutSegundos, TimeUnit.SECONDS)
-            .readTimeout(timeoutSegundos, TimeUnit.SECONDS)
+            .readTimeout(esperaSegundos, TimeUnit.SECONDS)
             .writeTimeout(timeoutSegundos, TimeUnit.SECONDS)
-            // Teto da chamada inteira (conectar + enviar + esperar + ler). Sem ele, três limites de
-            // 60 s separados poderiam somar vários minutos numa única chamada.
-            .callTimeout(timeoutSegundos * 2, TimeUnit.SECONDS)
+            .callTimeout(tetoSegundos, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val token = tokenProvider()
                 // o token só vai para o servidor da API, nunca para outro host

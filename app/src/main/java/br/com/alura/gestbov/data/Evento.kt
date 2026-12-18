@@ -19,6 +19,9 @@ object TipoEvento {
 
     /** Anotação de campo (doente, bicheira, cerca caída...). Só nasce no aparelho. */
     const val ANOTACAO = "anotacao"
+
+    /** Foto da pesagem que a base recusou. Só nasce no aparelho. */
+    const val FOTO = "foto"
 }
 
 /**

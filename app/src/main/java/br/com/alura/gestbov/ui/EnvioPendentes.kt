@@ -21,6 +21,7 @@ import br.com.alura.gestbov.api.CriarAnotacaoCampoRequest
 import br.com.alura.gestbov.api.paraInstanteApi
 import br.com.alura.gestbov.data.PesagemPendente
 import com.google.gson.Gson
+import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.combine
 import android.net.Network
@@ -151,14 +152,16 @@ class EnvioPendentes(
             dao = db.pesagemPendenteDao(),
             buscarAnimal = { db.animalDao().porId(it) },
             enviador = { remotoId, dataMillis, peso, chave ->
-                api.registrarPesagem(
+                val resposta = api.registrarPesagem(
                     remotoId,
                     CriarPesagemRequest(data = dataMillis.paraDataApi(), peso = peso),
                     chave
                 ).garantirSucesso()
+                liberarFotos(chave, idDaPesagem(resposta.body()), remotoId)
             },
             conferidor = ConferidorPesagem { remotoId, p -> pesagemJaNaBase(remotoId, p) },
             aoRecusar = { p, motivo ->
+                recusarFotos(p, motivo)
                 aoRecusarRegistro("Pesagem do brinco ${p.brinco} (${p.peso.pesoTexto()} kg)")
                 // a base recusar (animal excluído, dado inválido...) é definitivo: o motivo vai para o histórico
                 registrar(
@@ -187,16 +190,43 @@ class EnvioPendentes(
             val pagina = api.listarMovimentacoes(
                 de = dia, ate = dia, tipos = TipoEvento.PESAGEM, cursor = cursor
             )
-            val achou = pagina.items.any { m ->
+            val achou = pagina.items.firstOrNull { m ->
                 m.tipo == TipoEvento.PESAGEM && m.animal?.id == remotoId && m.data == dia &&
                         m.resumo?.peso?.let { kotlin.math.abs(it - p.peso) < 0.05 } == true &&
                         registradaDepoisDe(m.criadoEm, p.criadoEm)
             }
-            if (achou) return true
+            if (achou != null) {
+                liberarFotos(p.chave, achou.id, remotoId)
+                return true
+            }
             cursor = pagina.proximoCursor
             paginas++
         } while (cursor != null && paginas < MAX_PAGINAS_CONFERENCIA)
         return false
+    }
+
+    /** O id que a base deu à pesagem (no 201 e também no 200 do reenvio). */
+    private fun idDaPesagem(corpo: JsonElement?): String? =
+        corpo?.takeIf { it.isJsonObject }?.asJsonObject?.get("id")
+            ?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+
+    /**
+     * A pesagem está na base: as fotos dela ganham o id e podem subir. Falha aqui nunca vira falha
+     * da pesagem, que já foi registrada.
+     */
+    private suspend fun liberarFotos(chave: String?, pesagemId: String?, remotoId: String) {
+        if (chave.isNullOrBlank() || pesagemId.isNullOrBlank()) return
+        tentar("ligação das fotos") { db.fotoPesagemDao().vincularPesagem(chave, pesagemId, remotoId) }
+    }
+
+    /** A base recusou a pesagem: as fotos dela ficam recusadas junto, sem subir. */
+    private suspend fun recusarFotos(p: PesagemPendente, motivo: String) {
+        if (p.chave.isBlank()) return
+        tentar("recusa das fotos") {
+            db.fotoPesagemDao().recusarDaPesagem(
+                p.fazendaId, p.chave, "A base recusou a pesagem desta foto ($motivo)."
+            )
+        }
     }
 
     /**
