@@ -101,6 +101,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -502,6 +503,28 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { fazendaId ->
             if (fazendaId == null) flowOf(0)
             else db.anotacaoCampoDao().contarPendentes(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Fotos da pesagem esperando para subir. Fora de [pendentes]: têm envio próprio (Wi-Fi). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendentesFotos: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.fotoPesagemDao().contarPendentes(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Todas as fotos que só existem neste celular (inclusive recusadas): o que se perde ao sair. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val fotosNoCelular: StateFlow<Int> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(0)
+            else db.fotoPesagemDao().contarTodas(fazendaId)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -946,11 +969,13 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
      * aviso "Sair e apagar"); devolve false e nada é apagado. Confirmado, o backup é regravado
      * na hora (o automático espera 2 s) antes de apagar, para o "Restaurar backup" ter tudo.
      *
+     * Fotos da pesagem também pedem a confirmação, e não entram no backup: são perdidas mesmo.
+     *
      * @return true = saiu; false = há pendências e faltou a confirmação.
      */
     fun logout(confirmado: Boolean = false): Boolean {
         val haviaPendentes = pendentes.value > 0
-        if (haviaPendentes && !confirmado) return false
+        if ((haviaPendentes || fotosNoCelular.value > 0) && !confirmado) return false
         val fazendaId = _sessao.value?.fazendaId
         backupComRegistros = false
         bastao.desconectar(esquecer = false)
@@ -973,6 +998,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             // antes de apagar (se falhar, o aviso de "registros perdidos" já foi dado ao usuário)
             if (salvarBackupAntes) gravarBackup(fazendaId)
             try {
+                val fotos = db.fotoPesagemDao().arquivosDaFazenda(fazendaId)
                 db.withTransaction {
                     db.animalDao().apagarDaFazenda(fazendaId)
                     CacheCompras.apagar(getApplication(), fazendaId)
@@ -984,7 +1010,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     db.transferenciaPendenteDao().apagarDaFazenda(fazendaId)
                     db.edicaoPendenteDao().apagarDaFazenda(fazendaId)
                     db.anotacaoCampoDao().apagarDaFazenda(fazendaId)
+                    db.fotoPesagemDao().apagarDaFazenda(fazendaId)
                 }
+                withContext(Dispatchers.IO) { fotos.forEach { arquivosFoto.apagar(it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2469,7 +2497,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
         // desde quando há registros só no celular (para o aviso de "dados parados")
         viewModelScope.launch {
-            pendentes.collect { AvisosApp.pendentesMudaram(ctx, it) }
+            combine(pendentes, pendentesFotos) { p, f -> p + f }
+                .collect { AvisosApp.pendentesMudaram(ctx, it) }
         }
         // fim da carência de cada animal: guardado para avisar quando acabar
         viewModelScope.launch {
@@ -2479,6 +2508,60 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         withContext(Dispatchers.IO) { AvisosApp.guardarCarencias(ctx, fazendaId, mapa) }
                     }
                 }
+        }
+    }
+
+    private val envioFotos by lazy {
+        EnvioFotos(
+            db = db,
+            api = ApiClient.criarParaFotos(
+                tokenProvider = { _sessao.value?.token },
+                aoNaoAutorizado = { sessaoExpirada() }
+            ),
+            arquivos = arquivosFoto
+        ) { AvisosApp.registroRecusado(getApplication(), it) }
+    }
+
+    init {
+        viewModelScope.launch {
+            // arquivo sem registro (ex.: o app fechou no meio de uma foto)
+            runCatching {
+                val emUso = db.fotoPesagemDao().arquivosEmUso()
+                withContext(Dispatchers.IO) { arquivosFoto.limparSobras(emUso) }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        viewModelScope.launch { enviarFotosComAppAberto() }
+    }
+
+    /**
+     * Com o app aberto, as fotos sobem sozinhas, fora da sincronização: só com a fila de pesagens
+     * vazia e numa rede que sirva ([redeServeParaFotos]). Sem foto na fila, fica parado esperando.
+     * Com o app fechado, quem envia é o [EnvioFotosWorker].
+     */
+    private suspend fun enviarFotosComAppAberto() {
+        val ctx = getApplication<Application>()
+        while (true) {
+            val fazendaId = combine(
+                _sessao.map { it?.fazendaId }.distinctUntilChanged(), pendentesFotos, pendentesPesagens
+            ) { fazenda, fotos, pesagens -> fazenda.takeIf { fotos > 0 && pesagens == 0 } }
+                .filterNotNull()
+                .first()
+
+            fun podeEnviar() = EstadoApp.emPrimeiroPlano && _sessao.value?.fazendaId == fazendaId &&
+                    redeServeParaFotos(ctx)
+
+            var falhou = false
+            if (podeEnviar()) {
+                try {
+                    falhou = envioFotos.enviar(fazendaId) { podeEnviar() }.falhou
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Fotos: envio falhou: $e")
+                    falhou = true
+                }
+            }
+            kotlinx.coroutines.delay(if (falhou) ESPERA_FOTOS_FALHA_MS else ESPERA_FOTOS_MS)
         }
     }
 
@@ -2505,6 +2588,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         @androidx.annotation.VisibleForTesting
         @Volatile
         var arquivoSync: String = "gestbov_sync"
+
+        /** De quanto em quanto tempo confere se já dá para mandar foto (só com foto na fila). */
+        private const val ESPERA_FOTOS_MS = 15_000L
+        private const val ESPERA_FOTOS_FALHA_MS = 60_000L
 
         private const val FICHA_FRESCA_MS = 60_000L
         private const val ITENS_FRESCOS_MS = 5 * 60_000L

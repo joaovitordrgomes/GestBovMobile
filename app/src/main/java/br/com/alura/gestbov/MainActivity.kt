@@ -219,6 +219,9 @@ class MainActivity : ComponentActivity() {
         if (br.com.alura.gestbov.ui.theme.Aparencia.envioSegundoPlano && viewModel.pendentes.value > 0) {
             br.com.alura.gestbov.ui.EnvioSegundoPlano.agendar(this)
         }
+        if (br.com.alura.gestbov.ui.theme.Aparencia.envioSegundoPlano && viewModel.pendentesFotos.value > 0) {
+            br.com.alura.gestbov.ui.EnvioFotosSegundoPlano.agendar(this)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -369,6 +372,8 @@ class MainActivity : ComponentActivity() {
                 val pendentesPesagens by viewModel.pendentesPesagens.collectAsStateWithLifecycle()
                 val pendentesTransferencias by viewModel.pendentesTransferencias.collectAsStateWithLifecycle()
                 val pendentesEdicoes by viewModel.pendentesEdicoes.collectAsStateWithLifecycle()
+                val pendentesFotos by viewModel.pendentesFotos.collectAsStateWithLifecycle()
+                val fotosNoCelular by viewModel.fotosNoCelular.collectAsStateWithLifecycle()
                 val enviando by viewModel.enviando.collectAsStateWithLifecycle()
                 val erroEnvio by viewModel.erroEnvio.collectAsStateWithLifecycle()
                 // selo do sino: alertas que pedem ação (a tela Alertas monta a mesma lista)
@@ -421,9 +426,9 @@ class MainActivity : ComponentActivity() {
                 // O usuário pode fechar o aviso. Ele só volta se algo mudar (conexão, contagem
                 // ou o motivo do erro); um erro que não some não fica na tela para sempre.
                 var faixaFechada by rememberSaveable { mutableStateOf<String?>(null) }
-                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$pendentesPesagens|$pendentesTransferencias|$pendentesEdicoes|$erroEnvio"
+                val chaveFaixa = "$online|$pendentesAnimais|$pendentesAplicacoes|$pendentesPesagens|$pendentesTransferencias|$pendentesEdicoes|${pendentesFotos > 0}|$erroEnvio"
                 val mostrarFaixa = usuario != null && pronto && splashMinimoConcluido &&
-                        (!online || pendentes > 0) && !tecladoAberto && faixaFechada != chaveFaixa && !tourAberto
+                        (!online || pendentes > 0 || pendentesFotos > 0) && !tecladoAberto && faixaFechada != chaveFaixa && !tourAberto
 
                 CompositionLocalProvider(LocalTour provides estadoTour) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -611,15 +616,7 @@ class MainActivity : ComponentActivity() {
                                                         onDismissRequest = { confirmarSaida = false },
                                                         title = { Text("Dados ainda não enviados") },
                                                         text = {
-                                                            Text(
-                                                                (if (pendentes == 1) {
-                                                                    "Há 1 registro que ainda não subiu para a base. "
-                                                                } else {
-                                                                    "Há $pendentes registros que ainda não subiram para a base. "
-                                                                }) + "Ao sair, os dados da fazenda são apagados deste celular " +
-                                                                        "e esses registros serão PERDIDOS.\n\n" +
-                                                                        "Conecte-se à internet e espere o envio terminar antes de sair."
-                                                            )
+                                                            Text(br.com.alura.gestbov.ui.textoSairDaConta(pendentes, fotosNoCelular))
                                                         },
                                                         confirmButton = {
                                                             TextButton(onClick = {
@@ -1014,6 +1011,8 @@ class MainActivity : ComponentActivity() {
                                 pendentesPesagens = pendentesPesagens,
                                 pendentesTransferencias = pendentesTransferencias,
                                 pendentesEdicoes = pendentesEdicoes,
+                                pendentesFotos = pendentesFotos,
+                                fotosSoNoWifi = !br.com.alura.gestbov.ui.theme.Aparencia.fotosDadosMoveis,
                                 onEnviarAgora = viewModel::sincronizar,
                                 erro = erroEnvio,
                                 enviando = enviando,

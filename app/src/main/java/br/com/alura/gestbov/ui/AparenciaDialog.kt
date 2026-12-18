@@ -311,8 +311,18 @@ private fun OpcoesAvancadas(
             onMudar = { ligado ->
                 Aparencia.definirEnvioSegundoPlano(ligado)
                 // desligou: cancela o que estava agendado (ligar agenda ao sair do app)
-                if (!ligado) EnvioSegundoPlano.cancelar(contexto)
+                if (!ligado) {
+                    EnvioSegundoPlano.cancelar(contexto)
+                    EnvioFotosSegundoPlano.cancelar(contexto)
+                }
             }
+        )
+        LinhaSwitch(
+            titulo = "Enviar fotos pelos dados móveis",
+            descricao = "Desligado, as fotos da pesagem só sobem no Wi-Fi. Ligado, gastam o pacote de " +
+                    "internet do celular. As pesagens sobem em qualquer internet.",
+            marcado = Aparencia.fotosDadosMoveis,
+            onMudar = Aparencia::definirFotosDadosMoveis
         )
         LinhaSwitch(
             titulo = "Avisar dados não enviados",
@@ -322,7 +332,7 @@ private fun OpcoesAvancadas(
         )
         LinhaSwitch(
             titulo = "Avisar recusas da base",
-            descricao = "Notificação quando uma pesagem, aplicação, cadastro ou anotação não entra na base.",
+            descricao = "Notificação quando uma pesagem, foto, aplicação, cadastro ou anotação não entra na base.",
             marcado = Aparencia.avisoRecusas,
             onMudar = Aparencia::definirAvisoRecusas
         )

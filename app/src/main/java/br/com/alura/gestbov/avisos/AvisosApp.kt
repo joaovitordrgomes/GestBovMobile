@@ -109,13 +109,15 @@ object AvisosApp {
         if (agora - p.getLong("ultimo_aviso_parados", 0L) < UM_DIA_MS) return
         Aparencia.iniciar(ctx)
         if (!Aparencia.avisoParados) return
+        val fotos = db.fotoPesagemDao().contarPendentes(fazendaId).first()
         val dias = ((agora - desde) / UM_DIA_MS).toInt().coerceAtLeast(1)
         mostrar(
             ctx, ID_PARADOS, android.R.drawable.stat_notify_sync,
             "Dados ainda não enviados",
             "${if (n == 1) "1 registro está" else "$n registros estão"} só no celular há " +
                     "${if (dias == 1) "mais de 1 dia" else "$dias dias"}. Abra o GestBov onde tiver " +
-                    "internet (perto da sede) para enviar para a base."
+                    "internet (perto da sede) para enviar para a base." +
+                    if (fotos > 0 && !Aparencia.fotosDadosMoveis) " As fotos da pesagem só sobem no Wi-Fi." else ""
         )
         p.edit().putLong("ultimo_aviso_parados", agora).apply()
     }
@@ -126,7 +128,8 @@ object AvisosApp {
                 db.pesagemPendenteDao().contar(fazendaId).first() +
                 db.transferenciaPendenteDao().contar(fazendaId).first() +
                 db.edicaoPendenteDao().contar(fazendaId).first() +
-                db.anotacaoCampoDao().contarPendentes(fazendaId).first()
+                db.anotacaoCampoDao().contarPendentes(fazendaId).first() +
+                db.fotoPesagemDao().contarPendentes(fazendaId).first()
 
     // ---------------------------------------------------------- recusas da base
 

@@ -50,6 +50,9 @@ object Aparencia {
     /** Mandar o que ficou no celular quando a internet voltar, mesmo com o app fechado. */
     var envioSegundoPlano by mutableStateOf(true)
         private set
+    /** Fotos da pesagem também pelos dados móveis. Desligado = só no Wi-Fi. */
+    var fotosDadosMoveis by mutableStateOf(false)
+        private set
     /** Peso de saída para abate (kg): a ficha prevê quando o animal chega nele. */
     var pesoAbateKg by mutableStateOf(PESO_ABATE_PADRAO)
         private set
@@ -84,6 +87,7 @@ object Aparencia {
         salvarAoLerBastao = p.getBoolean("salvar_ao_ler_bastao", false)
         falarPesagem = p.getBoolean("falar_pesagem", false)
         envioSegundoPlano = p.getBoolean("envio_segundo_plano", true)
+        fotosDadosMoveis = p.getBoolean("fotos_dados_moveis", false)
         avisoParados = p.getBoolean("aviso_parados", true)
         pesoAbateKg = p.getInt("peso_abate_kg", PESO_ABATE_PADRAO).coerceIn(PESO_ABATE_MINIMO, PESO_ABATE_MAXIMO)
         avisoRecusas = p.getBoolean("aviso_recusas", true)
@@ -142,6 +146,11 @@ object Aparencia {
     fun definirEnvioSegundoPlano(valor: Boolean) {
         envioSegundoPlano = valor
         prefs?.edit()?.putBoolean("envio_segundo_plano", valor)?.apply()
+    }
+
+    fun definirFotosDadosMoveis(valor: Boolean) {
+        fotosDadosMoveis = valor
+        prefs?.edit()?.putBoolean("fotos_dados_moveis", valor)?.apply()
     }
 
     fun definirBotaoAjuda(valor: Boolean) {

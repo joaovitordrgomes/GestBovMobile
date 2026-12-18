@@ -183,6 +183,9 @@ interface FotoPesagemDao {
     @Query("SELECT arquivo FROM fotos_pesagem")
     suspend fun arquivosEmUso(): List<String>
 
+    @Query("SELECT arquivo FROM fotos_pesagem WHERE fazendaId = :fazendaId")
+    suspend fun arquivosDaFazenda(fazendaId: String): List<String>
+
     /** Logout: o que é desta fazenda sai do aparelho. Quem chama apaga os arquivos. */
     @Query("DELETE FROM fotos_pesagem WHERE fazendaId = :fazendaId")
     suspend fun apagarDaFazenda(fazendaId: String)

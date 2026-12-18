@@ -28,3 +28,11 @@ Problemas achados ao planejar a foto na pesagem (18/12/2026). **Não foram corri
 - **O que acontece:** o texto diz que as pesagens "serão perdidas", mas a sessão fica no banco e volta
   ao reabrir a tela.
 - **Ideia:** trocar o texto, ou apagar a sessão ao escolher "Sair assim mesmo".
+
+## 4. Sair da conta não apaga a lista de pesagem em andamento
+
+- **Onde:** `GestBovViewModel.apagarDadosLocais` (não chama `sessaoPesagemDao().limpar()`).
+- **O que acontece:** a lista não finalizada continua no celular depois de sair e aparece para o
+  próximo login, com animais que podem não ser daquela fazenda.
+- **Ideia:** limpar a sessão junto com as outras tabelas (e avisar antes, porque essas pesagens não
+  entram na conta do "Dados ainda não enviados").

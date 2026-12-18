@@ -54,7 +54,11 @@ fun FaixaConexao(
     /** Trocas de lote/pasto (mover animais) feitas sem internet, esperando envio. */
     pendentesTransferencias: Int = 0,
     /** Edições pela ficha feitas sem internet, esperando envio. */
-    pendentesEdicoes: Int = 0
+    pendentesEdicoes: Int = 0,
+    /** Fotos da pesagem esperando envio. Sobem sozinhas: não contam para o "Enviar agora". */
+    pendentesFotos: Int = 0,
+    /** true = as fotos só sobem no Wi-Fi (a faixa avisa). */
+    fotosSoNoWifi: Boolean = false
 ) {
     val pendentes = pendentesAnimais + pendentesAplicacoes + pendentesPesagens + pendentesTransferencias + pendentesEdicoes
     val partes = listOfNotNull(
@@ -63,12 +67,14 @@ fun FaixaConexao(
         pendentesPesagens.takeIf { it > 0 }?.let { "$it ${if (it == 1) "pesagem" else "pesagens"}" },
         pendentesTransferencias.takeIf { it > 0 }
             ?.let { "$it ${if (it == 1) "troca de lote/pasto" else "trocas de lote/pasto"}" },
-        pendentesEdicoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "edição" else "edições"}" }
+        pendentesEdicoes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "edição" else "edições"}" },
+        pendentesFotos.takeIf { it > 0 }
+            ?.let { "$it ${if (it == 1) "foto" else "fotos"}" + if (fotosSoNoWifi) " (só no Wi-Fi)" else "" }
     )
     val textoPendentes = (if (partes.size > 1) partes.dropLast(1).joinToString(", ") + " e " + partes.last()
     else partes.joinToString("")) + " aguardando envio"
     val texto = when {
-        !online && pendentes > 0 -> "Sem internet · $textoPendentes"
+        !online && partes.isNotEmpty() -> "Sem internet · $textoPendentes"
         !online -> "Sem internet · o que você cadastrar fica salvo no celular"
         else -> textoPendentes
     }
