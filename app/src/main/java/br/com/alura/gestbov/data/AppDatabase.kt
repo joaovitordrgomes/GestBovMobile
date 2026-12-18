@@ -11,9 +11,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         Animal::class, Lote::class, Evento::class, Fornecedor::class,
         AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class,
-        AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class
+        AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class,
+        FotoPesagem::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun anotacaoCampoDao(): AnotacaoCampoDao
     abstract fun transferenciaPendenteDao(): TransferenciaPendenteDao
     abstract fun edicaoPendenteDao(): EdicaoPendenteDao
+    abstract fun fotoPesagemDao(): FotoPesagemDao
 
     companion object {
         @Volatile
@@ -335,6 +337,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v20 -> v21: fotos (opcionais) tiradas na pesagem. Só cria tabela nova. */
+        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `fotos_pesagem` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`fazendaId` TEXT NOT NULL, `animalId` INTEGER NOT NULL, " +
+                            "`brinco` TEXT NOT NULL, `posicao` TEXT NOT NULL, `arquivo` TEXT NOT NULL, " +
+                            "`chave` TEXT NOT NULL, `tiradaEm` INTEGER NOT NULL, `peso` REAL, " +
+                            "`pesagemChave` TEXT, `pesagemId` TEXT, `animalRemotoId` TEXT, " +
+                            "`semPesagem` INTEGER NOT NULL, `estado` TEXT NOT NULL, `erroEnvio` TEXT, " +
+                            "`tentativas` INTEGER NOT NULL, `proximaTentativaEm` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_fotos_pesagem_chave` " +
+                            "ON `fotos_pesagem` (`chave`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_fotos_pesagem_fazendaId_estado` " +
+                            "ON `fotos_pesagem` (`fazendaId`, `estado`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_fotos_pesagem_pesagemChave` " +
+                            "ON `fotos_pesagem` (`pesagemChave`)"
+                )
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
@@ -342,7 +372,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                 MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                 MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                MIGRATION_19_20
+                MIGRATION_19_20, MIGRATION_20_21
             )
         }
 
