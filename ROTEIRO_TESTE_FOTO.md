@@ -132,7 +132,7 @@ Invoke-RestMethod "$api/animais/$animal/fotos/ID_DA_FOTO" -Method Delete -Header
 
 - [ ] Repita as partes 1, 3 e 5 com o app **release**. Ele é gerado de outro jeito (R8) e pode falhar
       onde o de desenvolvimento funciona.
-- [ ] Aumente o `versionCode` em `app/build.gradle.kts` (hoje é 2).
+- [x] `versionCode` em `app/build.gradle.kts` aumentado de 2 para 3.
 - [ ] Veja o `PENDENCIAS.md`: 4 problemas antigos, para corrigir em outra branch.
 
 ## Se algo falhar
