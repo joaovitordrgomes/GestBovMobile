@@ -676,7 +676,17 @@ class MainActivity : ComponentActivity() {
                                                 BackHandler { tela = Tela.INICIAL }
                                                 // Ao abrir: puxa o rebanho (pula se sincronizou há menos de 2 min)
                                                 LaunchedEffect(Unit) { viewModel.sincronizarSeDesatualizado() }
+                                                val fotosRascunho by viewModel.fotosRascunho.collectAsStateWithLifecycle()
+                                                val fotosRecusadas by viewModel.fotosRecusadas.collectAsStateWithLifecycle()
                                                 PesagemScreen(
+                                                    fotos = br.com.alura.gestbov.ui.FotosDaPesagem(
+                                                        rascunhos = fotosRascunho,
+                                                        recusadas = fotosRecusadas,
+                                                        arquivos = viewModel.arquivosFoto,
+                                                        onTirada = viewModel::guardarFoto,
+                                                        onDescartar = viewModel::descartarFoto,
+                                                        onManterSo = viewModel::manterFotosSo
+                                                    ),
                                                     animais = animais,
                                                     bastao = viewModel.bastao,
                                                     balanca = viewModel.balanca,

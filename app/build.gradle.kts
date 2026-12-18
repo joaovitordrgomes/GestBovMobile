@@ -75,6 +75,11 @@ dependencies {
     // envio do que ficou no celular quando a internet volta, mesmo com o app fechado
     implementation(libs.androidx.work.runtime.ktx)
 
+    // câmera da foto (opcional) da pesagem
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+
     implementation(libs.retrofit)
     implementation(libs.converter.gson)
     implementation(libs.okhttp)

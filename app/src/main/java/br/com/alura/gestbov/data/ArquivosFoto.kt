@@ -3,7 +3,11 @@ package br.com.alura.gestbov.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.ExifInterface
+import android.os.Build
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -18,7 +22,8 @@ import kotlin.math.roundToInt
  */
 class ArquivosFoto(contexto: Context) {
 
-    private val pasta = File(contexto.applicationContext.noBackupFilesDir, "fotos_pesagem")
+    private val app = contexto.applicationContext
+    private val pasta = File(app.noBackupFilesDir, "fotos_pesagem")
 
     fun arquivo(nome: String): File = File(pasta, nome)
 
@@ -48,6 +53,73 @@ class ArquivosFoto(contexto: Context) {
         pasta.listFiles().orEmpty()
             .filter { it.name !in usados && agora - it.lastModified() > UMA_HORA_MS }
             .forEach { it.delete() }
+    }
+
+    /**
+     * A câmera costuma gravar Make, Model e FocalLength. Em celular que não grava, completa com o
+     * que o Android informa, porque a estimativa de peso depende deles.
+     */
+    fun completarExif(nome: String) {
+        val foto = arquivo(nome)
+        val copia = arquivo("$nome.exif.tmp")
+        try {
+            val exif = ExifInterface(foto.path)
+            val faltam = mutableMapOf<String, String>()
+            if (exif.getAttribute(ExifInterface.TAG_MAKE).isNullOrBlank()) faltam[ExifInterface.TAG_MAKE] = Build.MANUFACTURER
+            if (exif.getAttribute(ExifInterface.TAG_MODEL).isNullOrBlank()) faltam[ExifInterface.TAG_MODEL] = Build.MODEL
+            if (exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0) <= 0.0) {
+                focalDaCameraTraseira()?.let {
+                    faltam[ExifInterface.TAG_FOCAL_LENGTH] = "${(it * 1000).roundToInt()}/1000"
+                }
+            }
+            if (faltam.isEmpty()) return
+            foto.copyTo(copia, overwrite = true)
+            ExifInterface(copia.path).apply {
+                faltam.forEach { (tag, valor) -> setAttribute(tag, valor) }
+                saveAttributes()
+            }
+            copia.renameTo(foto)
+        } catch (e: Exception) {
+            Log.w(TAG, "Não consegui completar os dados da foto: $e")
+        } finally {
+            copia.delete()
+        }
+    }
+
+    /** Distância focal (mm) da câmera traseira principal, a primeira que o Android lista. */
+    private fun focalDaCameraTraseira(): Float? = try {
+        val gerente = app.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        gerente.cameraIdList.asSequence()
+            .map { gerente.getCameraCharacteristics(it) }
+            .firstOrNull { it.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
+            ?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            ?.firstOrNull()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** A foto pequena e já na orientação certa, para mostrar na tela. null = não deu para abrir. */
+    fun miniatura(nome: String, lado: Int): Bitmap? = try {
+        val caminho = arquivo(nome).path
+        val medida = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(caminho, medida)
+        var passo = 1
+        while (max(medida.outWidth, medida.outHeight) / (passo * 2) >= lado) passo *= 2
+        val lida = BitmapFactory.decodeFile(caminho, BitmapFactory.Options().apply { inSampleSize = passo })
+        val giro = when (
+            ExifInterface(caminho).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        ) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (lida == null || giro == 0f) lida
+        else Bitmap.createBitmap(lida, 0, 0, lida.width, lida.height, Matrix().apply { postRotate(giro) }, true)
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     /**

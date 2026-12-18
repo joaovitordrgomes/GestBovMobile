@@ -206,7 +206,9 @@ fun PesagemScreen(
     /** Brinco lido na tela inicial: entra sozinho ao abrir (uma vez). */
     codigoInicial: String? = null,
     onCodigoInicialUsado: () -> Unit = {},
-    onSessaoAtualizada: (Int, String) -> Unit = { _, _ -> }
+    onSessaoAtualizada: (Int, String) -> Unit = { _, _ -> },
+    /** Fotos (opcionais) dos animais pesados. null = sem foto nesta tela. */
+    fotos: FotosDaPesagem? = null
 ) {
     // curral: a tela não apaga sozinha
     ManterTelaLigada()
@@ -602,6 +604,25 @@ fun PesagemScreen(
         }
     }
 
+    // ---- foto (opcional): do animal que está na tela já com peso, ou do último que entrou na lista
+    val ultimoPesado = pesagens.firstOrNull()
+    // outro animal na balança, ainda sem brinco lido: a foto sairia com o brinco errado
+    val outroNaBalanca = pesoCapturado != null ||
+            (conectada && !semSinal && vivo != null && vivo.kg >= PESO_MINIMO_ANIMAL_KG &&
+                    ultimoPesado != null && !capturaAindaVale(ultimoPesado.peso, vivo.kg))
+    val alvoFoto: AlvoFoto? = when {
+        modoTeste || ocupado || !sessaoRestaurada || confirmarVariacao != null -> null
+        animal != null -> pesoParaSalvar?.let { AlvoFoto(animal.id, animal.brinco, it) }
+        ultimoPesado != null && !outroNaBalanca ->
+            AlvoFoto(ultimoPesado.animalId, ultimoPesado.brinco, ultimoPesado.peso)
+        else -> null
+    }
+    // animal que saiu da lista sem ser gravado (X, desfazer, trocar de animal): as fotos saem junto
+    val animaisComFoto = pesagens.map { it.animalId }.toSet() + setOfNotNull(animalId)
+    LaunchedEffect(sessaoRestaurada, animaisComFoto, fotos?.rascunhos?.size) {
+        if (sessaoRestaurada) fotos?.onManterSo?.invoke(animaisComFoto)
+    }
+
     // ---- o que o visor mostra
     val situacao = when {
         balanca == null || !balanca.disponivel -> SituacaoVisor.SEM_BLUETOOTH
@@ -652,6 +673,14 @@ fun PesagemScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 aviso?.let { AvisoComAcao(it.texto, it.erro, it.acao) }
+
+                if (fotos != null) {
+                    AcaoFotoPesagem(
+                        alvo = alvoFoto,
+                        fotos = fotos,
+                        onAviso = { texto, acao -> aviso = AvisoPesagem(texto, erro = false, acao = acao) }
+                    )
+                }
 
                 if (pesagens.isNotEmpty() && !ocupado) {
                     TextButton(
@@ -881,6 +910,7 @@ fun PesagemScreen(
                             variacao = pesoParaSalvar?.let { textoVariacao(animal.pesoAtual, it) },
                             onLimpar = if (ocupado) null else ({ animalId = null; aviso = null })
                         )
+                        MiniaturasFotos(fotos, animal.id, habilitado = !ocupado)
                         if (animalForaDoLote) {
                             val textoLote = if (animal.lote.isBlank()) {
                                 "Este animal está sem estágio cadastrado."
@@ -967,6 +997,10 @@ fun PesagemScreen(
                 }
             }
 
+            if (fotos != null && fotos.recusadas.isNotEmpty()) {
+                item { FotosRecusadas(fotos) }
+            }
+
             // ------------------------------------------------ 3. pesados
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1017,10 +1051,13 @@ fun PesagemScreen(
             }
 
             items(pesagens, key = { it.animalId }) { p ->
-                LinhaPesagem(
-                    p = p,
-                    onRemover = if (ocupado) null else ({ pesagens.remove(p); aviso = null })
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinhaPesagem(
+                        p = p,
+                        onRemover = if (ocupado) null else ({ pesagens.remove(p); aviso = null })
+                    )
+                    MiniaturasFotos(fotos, p.animalId, habilitado = !ocupado)
+                }
             }
         }
     }

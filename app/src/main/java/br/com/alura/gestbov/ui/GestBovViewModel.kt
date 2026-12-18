@@ -80,6 +80,7 @@ import br.com.alura.gestbov.data.comDestino
 import br.com.alura.gestbov.data.jaEstaNoDestino
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Fornecedor
+import br.com.alura.gestbov.data.FotoPesagem
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.data.AppDatabase
 import br.com.alura.gestbov.data.ArquivosFoto
@@ -1434,7 +1435,106 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val arquivosFoto = ArquivosFoto(app)
+    val arquivosFoto = ArquivosFoto(app)
+
+    /** Fotos dos animais da lista de pesagem, ainda não gravadas. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val fotosRascunho: StateFlow<List<FotoPesagem>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.fotoPesagemDao().observarRascunhos(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Fotos que a base recusou: ficam até o usuário descartar. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val fotosRecusadas: StateFlow<List<FotoPesagem>> = _sessao
+        .map { it?.fazendaId }
+        .distinctUntilChanged()
+        .flatMapLatest { fazendaId ->
+            if (fazendaId == null) flowOf(emptyList())
+            else db.fotoPesagemDao().observarRecusadas(fazendaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * A câmera gravou o arquivo: registra a foto como rascunho do animal. Uma por posição: tirar
+     * de novo substitui. Só entra na fila de envio quando a pesagem é gravada ([ligarFotos]).
+     */
+    fun guardarFoto(animalId: Long, brinco: String, foto: FotoTirada) {
+        val fazendaId = _sessao.value?.fazendaId
+        val nome = "${foto.chave}.jpg"
+        viewModelScope.launch {
+            try {
+                if (fazendaId == null) {
+                    apagarArquivosDeFoto(listOf(nome))
+                    return@launch
+                }
+                val dao = db.fotoPesagemDao()
+                // primeiro o registro: se o app fechar agora, a foto não se perde
+                val antigas = db.withTransaction {
+                    val mesmas = dao.listarRascunhos(fazendaId)
+                        .filter { it.animalId == animalId && it.posicao == foto.posicao.codigo }
+                    mesmas.forEach { dao.excluir(it.id) }
+                    dao.inserir(
+                        FotoPesagem(
+                            fazendaId = fazendaId,
+                            animalId = animalId,
+                            brinco = brinco,
+                            posicao = foto.posicao.codigo,
+                            arquivo = nome,
+                            chave = foto.chave,
+                            tiradaEm = foto.tiradaEm
+                        )
+                    )
+                    mesmas.map { it.arquivo }
+                }
+                withContext(Dispatchers.IO) { arquivosFoto.completarExif(nome) }
+                apagarArquivosDeFoto(antigas)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Fotos: não consegui guardar: $e")
+            }
+        }
+    }
+
+    /** O usuário descartou uma foto ainda não gravada, ou uma recusada. */
+    fun descartarFoto(foto: FotoPesagem) {
+        viewModelScope.launch {
+            try {
+                if (db.fotoPesagemDao().descartar(foto.id) > 0) apagarArquivosDeFoto(listOf(foto.arquivo))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Fotos: não consegui descartar: $e")
+            }
+        }
+    }
+
+    /** Animal saiu da lista sem ser gravado (X, desfazer): as fotos dele saem junto. */
+    fun manterFotosSo(animais: Set<Long>) {
+        val fazendaId = _sessao.value?.fazendaId ?: return
+        viewModelScope.launch {
+            try {
+                // lê do banco, não da tela: as da pesagem recém-gravada já não são rascunho
+                val dao = db.fotoPesagemDao()
+                val sobras = dao.listarRascunhos(fazendaId).filter { it.animalId !in animais }
+                    .filter { dao.descartar(it.id) > 0 }
+                apagarArquivosDeFoto(sobras.map { it.arquivo })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Fotos: não consegui limpar as sobras: $e")
+            }
+        }
+    }
+
+    private suspend fun apagarArquivosDeFoto(nomes: List<String>) {
+        if (nomes.isNotEmpty()) withContext(Dispatchers.IO) { nomes.forEach { arquivosFoto.apagar(it) } }
+    }
 
     /**
      * As fotos tiradas deste animal entram na fila, presas à pesagem que acabou de ser gravada.

@@ -176,6 +176,10 @@ interface FotoPesagemDao {
     @Query("DELETE FROM fotos_pesagem WHERE id = :id")
     suspend fun excluir(id: Long)
 
+    /** Descarte pelo usuário: a que já está na fila de envio não sai por aqui. */
+    @Query("DELETE FROM fotos_pesagem WHERE id = :id AND estado != 'PENDENTE'")
+    suspend fun descartar(id: Long): Int
+
     @Query("SELECT * FROM fotos_pesagem WHERE animalId = :animalId")
     suspend fun listarDoAnimal(animalId: Long): List<FotoPesagem>
 
