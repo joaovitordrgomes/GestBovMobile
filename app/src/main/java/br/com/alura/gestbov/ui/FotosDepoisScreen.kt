@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
@@ -39,11 +41,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +59,7 @@ import androidx.core.content.ContextCompat
 import br.com.alura.gestbov.balanca.textoKg
 import br.com.alura.gestbov.data.ArquivosFoto
 import br.com.alura.gestbov.data.PesadoDoDia
+import br.com.alura.gestbov.data.PosicaoFoto
 import br.com.alura.gestbov.data.chaveFotos
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
@@ -69,6 +74,7 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import br.com.alura.gestbov.ui.theme.campo
 import br.com.alura.gestbov.ui.theme.spLimitado
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,7 +106,10 @@ fun FotosDepoisScreen(
     var aviso by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // texto, é erro?
     var pedindoId by rememberSaveable { mutableStateOf<Long?>(null) }
     var fotografandoId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var revisando by remember { mutableStateOf<Pair<Long, FotoTirada>?>(null) }
+    // sobrevive ao giro: fechar a câmera com o celular deitado gira a tela e recria a activity
+    var revisando by rememberSaveable(stateSaver = FotoEmRevisaoSaver) {
+        mutableStateOf<Pair<Long, FotoTirada>?>(null)
+    }
 
     fun pesado(id: Long?) = pesados.firstOrNull { it.id == id }
 
@@ -243,6 +252,7 @@ fun FotosDepoisScreen(
         if (p == null) {
             // o animal saiu da lista enquanto a câmera estava aberta (pesagem recusada, outro dia)
             LaunchedEffect(nome) {
+                delay(3_000) // app reaberto: a lista ainda pode estar carregando do banco
                 onDescartarArquivo(nome)
                 revisando = null
                 aviso = "Esse animal não está mais na lista: a foto foi descartada." to true
@@ -256,10 +266,15 @@ fun FotosDepoisScreen(
             },
             title = { Text("Brinco ${p.brinco} · ${textoKg(p.peso)} kg") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // celular deitado: sobra pouca altura, e a foto tem que aparecer inteira
+                val alturaFoto = if (LocalConfiguration.current.screenHeightDp < 480) 150.dp else 260.dp
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     ImagemArquivo(
                         nome, arquivos, 1080, null,
-                        Modifier.fillMaxWidth().height(260.dp), ContentScale.Fit
+                        Modifier.fillMaxWidth().height(alturaFoto), ContentScale.Fit
                     )
                     Text(
                         "Ficou bom? O animal aparece inteiro e de lado? Confira se é o brinco certo.",
@@ -295,6 +310,20 @@ fun FotosDepoisScreen(
         )
     }
 }
+
+/** A foto em conferência: id em pesados_do_dia, chave, hora e posição. */
+private val FotoEmRevisaoSaver = listSaver<Pair<Long, FotoTirada>?, Any>(
+    save = { revisao ->
+        if (revisao == null) emptyList()
+        else listOf(
+            revisao.first, revisao.second.chave, revisao.second.tiradaEm, revisao.second.posicao.codigo
+        )
+    },
+    restore = { v ->
+        val posicao = PosicaoFoto.deCodigo(v[3] as String) ?: PosicaoFoto.LATERAL_ESQUERDA
+        (v[0] as Long) to FotoTirada(v[1] as String, v[2] as Long, posicao)
+    }
+)
 
 /** Uma linha grande (de luva): brinco bem visível, peso, hora e se já tem foto. */
 @Composable
