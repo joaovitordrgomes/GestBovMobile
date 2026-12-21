@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
@@ -164,6 +165,10 @@ fun TelaInicialScreen(
     ultimaPesagem: Map<String, Long> = emptyMap(),
     eventos: List<br.com.alura.gestbov.data.Evento> = emptyList(),
     errosAnimais: Map<Long, String> = emptyMap(),
+    /** Foto depois da pesagem: quantos foram pesados hoje e quantos já têm foto. */
+    pesadosHoje: Int = 0,
+    fotografadosHoje: Int = 0,
+    onAbrirFotosDepois: () -> Unit = {},
     anotacoesDe: (Long) -> kotlinx.coroutines.flow.Flow<List<br.com.alura.gestbov.data.AnotacaoCampo>> = {
         kotlinx.coroutines.flow.flowOf(emptyList())
     }
@@ -252,6 +257,9 @@ fun TelaInicialScreen(
             onCompartilharResumo = onCompartilharResumo,
             operacoesAtivas = operacoesAtivas,
             perfil = perfil,
+            pesadosHoje = pesadosHoje,
+            fotografadosHoje = fotografadosHoje,
+            onAbrirFotosDepois = onAbrirFotosDepois,
             modifier = Modifier.weight(1f)
         )
     }
@@ -389,7 +397,10 @@ fun Conteudo(
     resumoDia: br.com.alura.gestbov.ui.ResumoDia? = null,
     onCompartilharResumo: () -> Unit = {},
     operacoesAtivas: List<OperacaoAtiva> = emptyList(),
-    perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO
+    perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO,
+    pesadosHoje: Int = 0,
+    fotografadosHoje: Int = 0,
+    onAbrirFotosDepois: () -> Unit = {}
 ) {
     val lazyListState = rememberLazyListState()
 
@@ -441,6 +452,18 @@ fun Conteudo(
                     operacoes = operacoesAtivas,
                     onAbrirPesagem = onAbrirPesagem,
                     onAbrirManejo = onAbrirManejo
+                )
+            }
+        }
+
+        // só aparece em dia de pesagem: fotografar os pesados no pasto
+        if (perfil.pesagem && pesadosHoje > 0) {
+            item {
+                CardAtalhoLargo(
+                    titulo = "Fotografar pesados de hoje",
+                    descricao = "$fotografadosHoje de $pesadosHoje com foto · toque e escolha o brinco",
+                    icone = Icons.Outlined.PhotoCamera,
+                    onClick = onAbrirFotosDepois
                 )
             }
         }

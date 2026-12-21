@@ -89,6 +89,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.alura.gestbov.data.chaveFotos
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
@@ -149,13 +150,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, MOVER, ANOTACOES, HISTORICO, CENTRAL, ALERTAS }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, MOVER, ANOTACOES, HISTORICO, CENTRAL, ALERTAS, FOTOS_DEPOIS }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.MOVER, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.MOVER, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS, Tela.FOTOS_DEPOIS -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -184,6 +185,7 @@ private fun Tela.paraAjuda(): TopicoAjuda = when (this) {
     Tela.HISTORICO -> TopicoAjuda.HISTORICO
     Tela.CENTRAL -> TopicoAjuda.CENTRAL
     Tela.ALERTAS -> TopicoAjuda.ALERTAS
+    Tela.FOTOS_DEPOIS -> TopicoAjuda.PESAGEM
 }
 
 class MainActivity : ComponentActivity() {
@@ -374,6 +376,8 @@ class MainActivity : ComponentActivity() {
                 val pendentesEdicoes by viewModel.pendentesEdicoes.collectAsStateWithLifecycle()
                 val pendentesFotos by viewModel.pendentesFotos.collectAsStateWithLifecycle()
                 val fotosNoCelular by viewModel.fotosNoCelular.collectAsStateWithLifecycle()
+                val pesadosHoje by viewModel.pesadosHoje.collectAsStateWithLifecycle()
+                val fotosDepois by viewModel.fotosDepois.collectAsStateWithLifecycle()
                 val enviando by viewModel.enviando.collectAsStateWithLifecycle()
                 val erroEnvio by viewModel.erroEnvio.collectAsStateWithLifecycle()
                 // selo do sino: alertas que pedem ação (a tela Alertas monta a mesma lista)
@@ -548,6 +552,9 @@ class MainActivity : ComponentActivity() {
                                                     eventos = eventos,
                                                     errosAnimais = errosAnimais,
                                                     anotacoesDe = viewModel::anotacoesDoAnimal,
+                                                    pesadosHoje = pesadosHoje.size,
+                                                    fotografadosHoje = pesadosHoje.count { (fotosDepois[it.chaveFotos()] ?: 0) > 0 },
+                                                    onAbrirFotosDepois = { tela = Tela.FOTOS_DEPOIS },
                                                     onCompartilharResumo = {
                                                         compartilharNoWhatsApp(
                                                             ctx,
@@ -783,6 +790,18 @@ class MainActivity : ComponentActivity() {
                                                         fichaAbrirAplicacao = true
                                                         tela = Tela.FICHA
                                                     }
+                                                )
+                                            }
+
+                                            Tela.FOTOS_DEPOIS -> {
+                                                BackHandler { tela = Tela.INICIAL }
+                                                br.com.alura.gestbov.ui.FotosDepoisScreen(
+                                                    pesados = pesadosHoje,
+                                                    fotografados = fotosDepois,
+                                                    arquivos = viewModel.arquivosFoto,
+                                                    onUsarFoto = viewModel::guardarFotoDepois,
+                                                    onDescartarArquivo = viewModel::descartarArquivoFoto,
+                                                    onVoltar = { tela = Tela.INICIAL }
                                                 )
                                             }
 

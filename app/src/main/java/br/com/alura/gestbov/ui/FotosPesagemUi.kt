@@ -279,14 +279,25 @@ private fun ImagemFoto(
     lado: Int,
     modifier: Modifier = Modifier,
     escala: ContentScale = ContentScale.Crop
+) = ImagemArquivo(foto.arquivo, arquivos, lado, PosicaoFoto.rotuloDe(foto.posicao), modifier, escala)
+
+/** Mostra o arquivo de uma foto (pequeno e já na orientação certa). */
+@Composable
+internal fun ImagemArquivo(
+    nome: String,
+    arquivos: ArquivosFoto,
+    lado: Int,
+    descricao: String?,
+    modifier: Modifier = Modifier,
+    escala: ContentScale = ContentScale.Crop
 ) {
-    val imagem by produceState<ImageBitmap?>(null, foto.arquivo, lado) {
+    val imagem by produceState<ImageBitmap?>(null, nome, lado) {
         value = null // trocou de foto: não mostra a anterior
         // logo depois de tirada, o arquivo ainda pode estar sendo fechado: tenta mais de uma vez
         var tentativas = 0
         while (value == null && tentativas < 4) {
             if (tentativas > 0) delay(400)
-            value = withContext(Dispatchers.IO) { arquivos.miniatura(foto.arquivo, lado) }?.asImageBitmap()
+            value = withContext(Dispatchers.IO) { arquivos.miniatura(nome, lado) }?.asImageBitmap()
             tentativas++
         }
     }
@@ -294,7 +305,7 @@ private fun ImagemFoto(
     Box(modifier.clip(forma).background(SageSurface), contentAlignment = Alignment.Center) {
         val pronta = imagem
         if (pronta != null) {
-            Image(pronta, contentDescription = PosicaoFoto.rotuloDe(foto.posicao), contentScale = escala, modifier = Modifier.matchParentSize())
+            Image(pronta, contentDescription = descricao, contentScale = escala, modifier = Modifier.matchParentSize())
         } else {
             Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(28.dp))
         }

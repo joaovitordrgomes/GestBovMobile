@@ -86,6 +86,9 @@ interface PesadoDoDiaDao {
     suspend fun apagarDaFazenda(fazendaId: String)
 }
 
+/** Chave das fotos tiradas depois desta pesagem (pesar de novo começa a contagem do zero). */
+fun PesadoDoDia.chaveFotos(): String = "$fazendaId|$animalId|$pesadoEm"
+
 /** Meia-noite de hoje, na hora do celular: a foto só vale no mesmo dia da pesagem. */
 fun inicioDeHoje(agora: Long = System.currentTimeMillis()): Long =
     Calendar.getInstance().apply {
