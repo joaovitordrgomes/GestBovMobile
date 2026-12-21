@@ -81,6 +81,8 @@ import br.com.alura.gestbov.data.jaEstaNoDestino
 import br.com.alura.gestbov.data.Evento
 import br.com.alura.gestbov.data.Fornecedor
 import br.com.alura.gestbov.data.FotoPesagem
+import br.com.alura.gestbov.data.PesadoDoDia
+import br.com.alura.gestbov.data.inicioDeHoje
 import br.com.alura.gestbov.data.TipoEvento
 import br.com.alura.gestbov.data.AppDatabase
 import br.com.alura.gestbov.data.ArquivosFoto
@@ -1012,6 +1014,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                     db.edicaoPendenteDao().apagarDaFazenda(fazendaId)
                     db.anotacaoCampoDao().apagarDaFazenda(fazendaId)
                     db.fotoPesagemDao().apagarDaFazenda(fazendaId)
+                    db.pesadoDoDiaDao().apagarDaFazenda(fazendaId)
                 }
                 withContext(Dispatchers.IO) { fotos.forEach { arquivosFoto.apagar(it) } }
             } catch (e: CancellationException) {
@@ -1382,6 +1385,7 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 var pesoAnterior: Double? = null
                 var brinco = ""
                 var naBase = false
+                var pesagemChave: String? = null
                 val achou = db.withTransaction {
                     val original = dao.porId(animal.id) ?: return@withTransaction false
                     pesoAnterior = original.pesoAtual
@@ -1404,12 +1408,14 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     ligarFotos(fazendaId, original.id, peso, chave.takeIf { naBase })
+                    pesagemChave = chave.takeIf { naBase }
                     true
                 }
                 if (!achou) {
                     onResultado("Animal não encontrado neste aparelho. Atualize a lista e tente de novo.")
                     return@launch
                 }
+                lembrarPesado(fazendaId, animal.id, brinco, peso, pesagemChave)
                 // toda pesagem vira registro no histórico (mesmo com o peso igual ao anterior)
                 registrarEventos(
                     listOfNotNull(
@@ -1553,9 +1559,35 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Guarda o animal na lista da foto depois da pesagem. Fora da transação da pesagem e sem
+     * lançar erro: a foto é opcional e nunca pode atrapalhar a pesagem.
+     */
+    private suspend fun lembrarPesado(
+        fazendaId: String, animalId: Long, brinco: String, peso: Double, pesagemChave: String?
+    ) {
+        try {
+            db.pesadoDoDiaDao().guardar(
+                PesadoDoDia(
+                    fazendaId = fazendaId,
+                    animalId = animalId,
+                    brinco = brinco,
+                    peso = peso,
+                    pesadoEm = System.currentTimeMillis(),
+                    pesagemChave = pesagemChave
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Pesados do dia: não consegui guardar: $e")
+        }
+    }
+
     /** Animal excluído: as fotos dele que não subiram saem junto, com os arquivos. */
     private suspend fun apagarFotosDoAnimal(animalId: Long) {
         try {
+            db.pesadoDoDiaDao().excluirDoAnimal(animalId)
             val dao = db.fotoPesagemDao()
             val fotos = dao.listarDoAnimal(animalId)
             fotos.forEach { dao.excluir(it.id) }
@@ -2628,6 +2660,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val emUso = db.fotoPesagemDao().arquivosEmUso()
                 withContext(Dispatchers.IO) { arquivosFoto.limparSobras(emUso) }
+                // pesagem de mais de 2 dias já não serve para a foto depois
+                db.pesadoDoDiaDao().apagarAntes(inicioDeHoje() - 2 * 24 * 60 * 60 * 1000L)
             }.onFailure { if (it is CancellationException) throw it }
         }
         viewModelScope.launch { enviarFotosComAppAberto() }

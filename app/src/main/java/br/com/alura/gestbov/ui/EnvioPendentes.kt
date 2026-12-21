@@ -217,11 +217,13 @@ class EnvioPendentes(
     private suspend fun liberarFotos(chave: String?, pesagemId: String?, remotoId: String) {
         if (chave.isNullOrBlank() || pesagemId.isNullOrBlank()) return
         tentar("ligação das fotos") { db.fotoPesagemDao().vincularPesagem(chave, pesagemId, remotoId) }
+        tentar("ligação dos pesados do dia") { db.pesadoDoDiaDao().vincularPesagem(chave, pesagemId, remotoId) }
     }
 
     /** A base recusou a pesagem: as fotos dela ficam recusadas junto, sem subir. */
     private suspend fun recusarFotos(p: PesagemPendente, motivo: String) {
         if (p.chave.isBlank()) return
+        tentar("pesados do dia") { db.pesadoDoDiaDao().excluirDaPesagem(p.chave) }
         tentar("recusa das fotos") {
             db.fotoPesagemDao().recusarDaPesagem(
                 p.fazendaId, p.chave, "A base recusou a pesagem desta foto ($motivo)."

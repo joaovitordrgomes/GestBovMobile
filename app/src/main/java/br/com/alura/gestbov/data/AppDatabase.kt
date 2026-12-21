@@ -12,9 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Animal::class, Lote::class, Evento::class, Fornecedor::class,
         AplicacaoPendente::class, PesagemPendente::class, SessaoPesagemEntity::class,
         AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class,
-        FotoPesagem::class
+        FotoPesagem::class, PesadoDoDia::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transferenciaPendenteDao(): TransferenciaPendenteDao
     abstract fun edicaoPendenteDao(): EdicaoPendenteDao
     abstract fun fotoPesagemDao(): FotoPesagemDao
+    abstract fun pesadoDoDiaDao(): PesadoDoDiaDao
 
     companion object {
         @Volatile
@@ -365,6 +366,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v21 -> v22: animais pesados recentemente, para a foto depois da pesagem. Só cria tabela nova. */
+        internal val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pesados_do_dia` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`fazendaId` TEXT NOT NULL, `animalId` INTEGER NOT NULL, " +
+                            "`brinco` TEXT NOT NULL, `peso` REAL NOT NULL, `pesadoEm` INTEGER NOT NULL, " +
+                            "`pesagemChave` TEXT, `pesagemId` TEXT, `animalRemotoId` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_pesados_do_dia_fazendaId_animalId` " +
+                            "ON `pesados_do_dia` (`fazendaId`, `animalId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pesados_do_dia_pesagemChave` " +
+                            "ON `pesados_do_dia` (`pesagemChave`)"
+                )
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
@@ -372,7 +394,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                 MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                 MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                MIGRATION_19_20, MIGRATION_20_21
+                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22
             )
         }
 
