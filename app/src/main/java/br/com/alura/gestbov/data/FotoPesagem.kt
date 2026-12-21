@@ -75,6 +75,10 @@ data class FotoPesagem(
      * gerar pesagem: a foto vai só com o peso, depois do cadastro.
      */
     val semPesagem: Boolean = false,
+    /** Ângulo da câmera com o horizonte no clique, em graus (negativo = para baixo). null = sem sensor. */
+    val inclinacao: Double? = null,
+    /** Quanto a foto saiu tombada, em graus (positivo = sentido horário). null = sem medida. */
+    val rotacao: Double? = null,
     /** Um dos valores de [EstadoFoto]. */
     val estado: String = EstadoFoto.RASCUNHO,
     /** Motivo da recusa (o "detail" da base). */

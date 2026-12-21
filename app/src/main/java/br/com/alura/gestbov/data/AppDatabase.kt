@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AnotacaoCampo::class, TransferenciaPendente::class, EdicaoPendente::class,
         FotoPesagem::class, PesadoDoDia::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -387,6 +387,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v22 -> v23: inclinação do celular em cada foto. Só acrescenta duas colunas, vazias nas fotos antigas. */
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `fotos_pesagem` ADD COLUMN `inclinacao` REAL")
+                db.execSQL("ALTER TABLE `fotos_pesagem` ADD COLUMN `rotacao` REAL")
+            }
+        }
+
         /** Todas as migrações, em ordem (o teste de migração usa a mesma lista do app). */
         internal val MIGRACOES: Array<Migration> by lazy {
             arrayOf(
@@ -394,7 +402,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                 MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                 MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22
+                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
             )
         }
 
