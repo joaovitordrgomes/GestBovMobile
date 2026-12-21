@@ -1494,7 +1494,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                             posicao = foto.posicao.codigo,
                             arquivo = nome,
                             chave = foto.chave,
-                            tiradaEm = foto.tiradaEm
+                            tiradaEm = foto.tiradaEm,
+                            inclinacao = foto.inclinacao?.inclinacao,
+                            rotacao = foto.inclinacao?.rotacao
                         )
                     )
                     mesmas.map { it.arquivo }
@@ -1657,6 +1659,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         pesagemId = p.pesagemId,
                         animalRemotoId = p.animalRemotoId,
                         semPesagem = p.semPesagem || pesagemPerdida,
+                        inclinacao = foto.inclinacao?.inclinacao,
+                        rotacao = foto.inclinacao?.rotacao,
                         estado = EstadoFoto.PENDENTE
                     )
                 )

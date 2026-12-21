@@ -80,7 +80,9 @@ data class FotoTirada(
     val chave: String,
     /** Momento do toque (millis). */
     val tiradaEm: Long,
-    val posicao: PosicaoFoto
+    val posicao: PosicaoFoto,
+    /** Como o celular estava no clique. null = sem sensor: a foto vale do mesmo jeito. */
+    val inclinacao: InclinacaoFoto? = null
 )
 
 /**
@@ -215,6 +217,12 @@ private fun ConteudoCamera(
         onDispose { sensor.disable() }
     }
 
+    val medidor = remember { MedidorInclinacao(contexto) }
+    DisposableEffect(medidor) {
+        medidor.ligar()
+        onDispose { medidor.desligar() }
+    }
+
     DisposableEffect(dono) {
         var aberta = true
         var provedor: ProcessCameraProvider? = null
@@ -256,13 +264,20 @@ private fun ConteudoCamera(
                 tirando = false
                 return@launch
             }
+            // reserva, caso o celular não avise o instante exato da captura (onCaptureStarted)
+            var inclinacao = medidor.medir(captura.targetRotation)
             captura.takePicture(
                 ImageCapture.OutputFileOptions.Builder(destino).build(),
                 ContextCompat.getMainExecutor(contexto),
                 object : ImageCapture.OnImageSavedCallback {
+                    override fun onCaptureStarted() {
+                        medidor.medir(captura.targetRotation)?.let { inclinacao = it }
+                    }
+
                     override fun onImageSaved(resultado: ImageCapture.OutputFileResults) {
                         tirando = false
-                        aoTirar(foto)
+                        Log.i(TAG, "Foto tirada: $inclinacao")
+                        aoTirar(foto.copy(inclinacao = inclinacao))
                     }
 
                     override fun onError(e: ImageCaptureException) {

@@ -311,17 +311,19 @@ fun FotosDepoisScreen(
     }
 }
 
-/** A foto em conferência: id em pesados_do_dia, chave, hora e posição. */
-private val FotoEmRevisaoSaver = listSaver<Pair<Long, FotoTirada>?, Any>(
+/** A foto em conferência: id em pesados_do_dia, chave, hora, posição e inclinação. */
+private val FotoEmRevisaoSaver = listSaver<Pair<Long, FotoTirada>?, Any?>(
     save = { revisao ->
         if (revisao == null) emptyList()
         else listOf(
-            revisao.first, revisao.second.chave, revisao.second.tiradaEm, revisao.second.posicao.codigo
+            revisao.first, revisao.second.chave, revisao.second.tiradaEm, revisao.second.posicao.codigo,
+            revisao.second.inclinacao?.inclinacao, revisao.second.inclinacao?.rotacao
         )
     },
     restore = { v ->
         val posicao = PosicaoFoto.deCodigo(v[3] as String) ?: PosicaoFoto.LATERAL_ESQUERDA
-        (v[0] as Long) to FotoTirada(v[1] as String, v[2] as Long, posicao)
+        val inclinacao = (v[4] as Double?)?.let { InclinacaoFoto(it, v[5] as Double?) }
+        (v[0] as Long) to FotoTirada(v[1] as String, v[2] as Long, posicao, inclinacao)
     }
 )
 
