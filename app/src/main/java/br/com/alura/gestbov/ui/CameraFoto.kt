@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.util.Log
 import android.util.Size
 import android.view.OrientationEventListener
+import android.view.WindowManager
 import android.view.Surface as TelaAndroid
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,11 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.alura.gestbov.data.ArquivosFoto
@@ -96,11 +101,40 @@ fun CameraFotoDialog(
 ) {
     Dialog(
         onDismissRequest = onFechar,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = Build.VERSION.SDK_INT < 35 // ver JanelaTelaInteira
+        )
     ) {
+        JanelaTelaInteira()
         LetraDoAppEmJanela {
             ConteudoCamera(titulo, jaTiradas, arquivos, onTirada, onFechar)
         }
+    }
+}
+
+/**
+ * No Android 15+ a janela do diálogo fica entre as barras do sistema, mas o conteúdo é medido com a
+ * altura da tela inteira: sobrava por baixo, com "Voltar sem foto" atrás da barra de navegação. Aqui
+ * a janela pega a tela toda, e o safeDrawingPadding do conteúdo desconta as barras. Nas versões
+ * anteriores fica como era.
+ */
+@Composable
+private fun JanelaTelaInteira() {
+    val vista = LocalView.current
+    DisposableEffect(vista) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            (vista.parent as? DialogWindowProvider)?.window?.let { janela ->
+                janela.attributes = janela.attributes.apply {
+                    width = WindowManager.LayoutParams.MATCH_PARENT
+                    height = WindowManager.LayoutParams.MATCH_PARENT
+                    fitInsetsTypes = 0
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
+        }
+        onDispose { }
     }
 }
 
@@ -295,7 +329,7 @@ private fun ConteudoCamera(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize()) {
                 AndroidView(factory = { visor }, modifier = Modifier.weight(1f).fillMaxHeight())
