@@ -9,7 +9,7 @@ O peão pesa no curral, solta o gado e, no mesmo dia, fotografa no pasto escolhe
 - O app fala com a base de **produção**: use animais de teste, já cadastrados na base e com brinco
   fácil de achar. Três bastam (a parte 3 pede mais).
 - Instale **por cima** do app atual. Depois disso não volte para a `main` nem para a
-  `feat/foto-pesagem` no mesmo celular: o banco não aceita voltar de versão (22 -> 21) e o app fecha
+  `feat/foto-pesagem` no mesmo celular: o banco não aceita voltar de versão (23 -> 22 ou menos) e o app fecha
   ao abrir.
 - Em Configurações > Avançado: "Enviar com o app fechado" **ligado** e "Enviar fotos pelos dados
   móveis" **desligado**.
@@ -106,7 +106,28 @@ Use o script da parte 7 do `ROTEIRO_TESTE_FOTO.md`, trocando só o brinco. Confi
 - [ ] O animal da foto é o do brinco.
 - [ ] Nenhuma foto repetida, e nenhuma das descartadas (2.5 e 2.8) no servidor.
 
-## 8. Resultado
+## 8. Inclinação do celular
+
+O app mede a inclinação sozinho, na hora do clique, nos dois jeitos de tirar foto. Nada muda na tela.
+
+**Só aparece no servidor com a API nova** (branch `feat/fotos-inclinacao` do backend, com a migration
+042). A API antiga aceita a foto e ignora a inclinação, sem erro. Antes disso, confira no Logcat do
+Android Studio: filtre por `CameraFoto` e veja a linha "Foto tirada".
+
+| # | Faça | Esperado |
+|---|---|---|
+| 8.1 | Celular em pé, câmera reta para a frente | `inclinacao` perto de 0 e `rotacao` perto de 0 |
+| 8.2 | Aponte para um objeto no chão, a uns 5 metros | `inclinacao` negativa, por volta de -15 |
+| 8.3 | Aponte para cima | `inclinacao` positiva |
+| 8.4 | Repita o 8.2 com o celular deitado, para os dois lados | Quase os mesmos números do 8.2 |
+| 8.5 | Entorte o celular um pouco no sentido horário | `rotacao` positiva |
+| 8.6 | Com a API nova: use a foto e confira com o script da parte 7 | `inclinacao_graus` e `rotacao_graus` iguais aos do Logcat |
+
+**Teste da trena, antes da coleta grande:** ponha um objeto no chão a 3, 5 e 8 metros medidos. Com o
+**centro** da foto na base do objeto, tire 3 fotos de cada distância e anote a altura do celular até o
+chão. A distância calculada é `altura / tangente(inclinação sem o sinal)`. Compare com a trena.
+
+## 9. Resultado
 
 | Parte | Passou? | Observação |
 |---|---|---|
@@ -117,6 +138,7 @@ Use o script da parte 7 do `ROTEIRO_TESTE_FOTO.md`, trocando só o brinco. Confi
 | 5. Envio | | |
 | 6. Casos especiais | | |
 | 7. Servidor | | |
+| 8. Inclinação | | |
 
 Se algo falhar, anote o número do passo, o modelo do celular e o texto do aviso. No Android Studio,
 o Logcat filtrado por `GestBov`, `EnvioFotos`, `CameraFoto` ou `ArquivosFoto` mostra o motivo.

@@ -59,7 +59,9 @@ class EnvioFotos(
                 posicao = foto.posicao.comoCampo(),
                 tiradaEm = foto.tiradaEm.paraInstanteApi().comoCampo(),
                 pesoKg = foto.peso?.toString()?.comoCampo(),
-                pesagemId = foto.pesagemId?.comoCampo()
+                pesagemId = foto.pesagemId?.comoCampo(),
+                inclinacao = foto.inclinacao?.toString()?.comoCampo(),
+                rotacao = foto.rotacao?.toString()?.comoCampo()
             ).garantirSucesso()
         }
     )

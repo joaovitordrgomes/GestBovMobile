@@ -100,7 +100,7 @@ $animal = @(Invoke-RestMethod "$api/animais/codigo/$brinco" -Headers $h)[0].id
 
 # fotos do animal, da mais nova para a mais antiga
 $fotos = (Invoke-RestMethod "$api/animais/$animal/fotos" -Headers $h).itens
-$fotos | Format-List id, posicao, peso_kg, pesagem_id, tirada_em, recebido_em, camera_modelo, distancia_focal_mm, largura_original, altura_original
+$fotos | Format-List id, posicao, peso_kg, pesagem_id, tirada_em, recebido_em, camera_modelo, distancia_focal_mm, inclinacao_graus, rotacao_graus, largura_original, altura_original
 
 # pesagens do animal: o id e o peso têm que bater com as fotos
 $pesagens = Invoke-RestMethod "$api/animais/$animal/pesagens" -Headers $h

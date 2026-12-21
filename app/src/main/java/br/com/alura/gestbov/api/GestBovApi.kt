@@ -112,7 +112,10 @@ interface GestBovApi {
         @Part("posicao") posicao: RequestBody,
         @Part("tirada_em") tiradaEm: RequestBody,
         @Part("peso_kg") pesoKg: RequestBody?,
-        @Part("pesagem_id") pesagemId: RequestBody?
+        @Part("pesagem_id") pesagemId: RequestBody?,
+        /** Como o celular estava no clique. A API de antes da migration 042 ignora os dois, sem erro. */
+        @Part("inclinacao_graus") inclinacao: RequestBody?,
+        @Part("rotacao_graus") rotacao: RequestBody?
     ): Response<JsonElement>
 
     // ------------------------------------------------------- anotações de campo
