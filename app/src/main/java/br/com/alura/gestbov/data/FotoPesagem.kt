@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
  *
  * O app não pergunta mais o lado (o peão não tem tempo no curral): a foto nova grava
  * [SEM_POSICAO] e sobe sem o campo, e a posição é marcada depois, olhando a imagem (PATCH do
- * backend, migration 043). As fotos de antes continuam com o lado que foi escolhido.
+ * backend, migration 044). As fotos de antes continuam com o lado que foi escolhido.
  */
 enum class PosicaoFoto(val codigo: String, val rotulo: String) {
     LATERAL_ESQUERDA("lateral_esquerda", "Lateral esquerda"),

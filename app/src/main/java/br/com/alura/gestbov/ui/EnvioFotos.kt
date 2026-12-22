@@ -56,7 +56,7 @@ class EnvioFotos(
                 arquivo = MultipartBody.Part.createFormData(
                     "arquivo", foto.arquivo, arquivos.arquivo(foto.arquivo).asRequestBody(JPEG)
                 ),
-                // foto nova vai sem posição: a base marca depois (migration 043)
+                // foto nova vai sem posição: a base marca depois (migration 044)
                 posicao = foto.posicao.takeIf { it.isNotBlank() }?.comoCampo(),
                 tiradaEm = foto.tiradaEm.paraInstanteApi().comoCampo(),
                 pesoKg = foto.peso?.toString()?.comoCampo(),

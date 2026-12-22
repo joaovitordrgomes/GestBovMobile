@@ -109,7 +109,7 @@ interface GestBovApi {
         /** Gerada na hora da foto, a mesma em todo reenvio. */
         @Header("Idempotency-Key") chave: String,
         @Part arquivo: MultipartBody.Part,
-        /** null = foto sem posição (app novo). Só a API da migration 043 em diante aceita. */
+        /** null = foto sem posição (app novo). Só a API da migration 044 em diante aceita. */
         @Part("posicao") posicao: RequestBody?,
         @Part("tirada_em") tiradaEm: RequestBody,
         @Part("peso_kg") pesoKg: RequestBody?,

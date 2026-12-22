@@ -6,9 +6,9 @@ O peão pesa no curral, solta o gado e, no mesmo dia, fotografa no pasto escolhe
 
 ## Antes de começar
 
-- **Foto sem lado:** a base de produção precisa estar com a migration 043 e a API da
+- **Foto sem lado:** a base de produção precisa estar com a migration 044 e a API da
   `feat/fotos-sem-posicao` (backend) **antes** de instalar este app. Sem isso a foto é recusada (422 em
-  `posicao`) e fica presa na fila. Confira em `docs/migrations.md` › 043 do backend.
+  `posicao`) e fica presa na fila. Confira em `docs/migrations.md` › 044 do backend.
 - O app fala com a base de **produção**: use animais de teste, já cadastrados na base e com brinco
   fácil de achar. Três bastam (a parte 3 pede mais).
 - Instale **por cima** do app atual. Depois disso não volte para a `main` nem para a
