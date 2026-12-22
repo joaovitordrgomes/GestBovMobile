@@ -6,6 +6,9 @@ O peão pesa no curral, solta o gado e, no mesmo dia, fotografa no pasto escolhe
 
 ## Antes de começar
 
+- **Foto sem lado:** a base de produção precisa estar com a migration 043 e a API da
+  `feat/fotos-sem-posicao` (backend) **antes** de instalar este app. Sem isso a foto é recusada (422 em
+  `posicao`) e fica presa na fila. Confira em `docs/migrations.md` › 043 do backend.
 - O app fala com a base de **produção**: use animais de teste, já cadastrados na base e com brinco
   fácil de achar. Três bastam (a parte 3 pede mais).
 - Instale **por cima** do app atual. Depois disso não volte para a `main` nem para a
@@ -36,7 +39,7 @@ O contador conta só as fotos tiradas **depois**. O animal do 1.5 entra na lista
 | # | Faça | Esperado |
 |---|---|---|
 | 2.1 | Toque no cartão | Lista dos pesados hoje, com brinco, peso e hora certos |
-| 2.2 | Toque num animal | A câmera abre com o brinco e o peso dele, em "Lateral esquerda" |
+| 2.2 | Toque num animal | A câmera abre com o brinco e o peso dele, **sem** botões de lado |
 | 2.3 | Toque em "Voltar sem foto" | Volta para a lista, sem foto |
 | 2.4 | Tire a foto | Abre a conferência, com a foto na posição certa, o brinco e o peso |
 | 2.5 | Toque em "Tirar de novo" | A câmera abre de novo, no mesmo animal |
@@ -100,7 +103,7 @@ Use o script da parte 7 do `ROTEIRO_TESTE_FOTO.md`, trocando só o brinco. Confi
 - [ ] `peso_kg` é o peso da pesagem, e não outro.
 - [ ] `pesagem_id` é o id da pesagem **de hoje** desse animal (vazio só no caso 6.2).
 - [ ] `tirada_em` é a hora da foto, depois da pesagem. O servidor mostra em UTC: 3 horas a mais.
-- [ ] `posicao` é a escolhida na câmera.
+- [ ] `posicao` vem `null` nas fotos novas (o lado é marcado depois).
 - [ ] `distancia_focal_mm` e `camera_modelo` estão preenchidos.
 - [ ] A foto tirada com o celular deitado (parte 4) abre na posição certa.
 - [ ] O animal da foto é o do brinco.

@@ -4,6 +4,9 @@ Teste manual no celular da branch `feat/foto-pesagem`. Não usa Espresso.
 
 ## Antes de começar
 
+- **Foto sem lado:** a base de produção precisa estar com a migration 043 e a API da
+  `feat/fotos-sem-posicao` (backend) **antes** de instalar este app. Sem isso a foto é recusada (422 em
+  `posicao`) e fica presa na fila. Confira em `docs/migrations.md` › 043 do backend.
 - O app fala com a base de **produção**: use um animal de teste.
 - Instale **por cima** do app atual. Não volte para a `main` no mesmo celular: o banco do app não
   aceita voltar de versão (21 -> 20) e o app fecha ao abrir.
@@ -31,9 +34,9 @@ Teste manual no celular da branch `feat/foto-pesagem`. Não usa Espresso.
 | 2.3 | Ligue o Modo teste (cargo dev) | O botão some |
 | 2.4 | Com um animal na lista, ponha outro na balança sem ler o brinco | O botão some, e volta quando o brinco é lido e há peso |
 | 2.5 | Toque no botão pela 1ª vez e **negue** a câmera | Aparece o aviso, e a pesagem segue normal |
-| 2.6 | Toque de novo e permita | A câmera abre em "Lateral esquerda" |
-| 2.7 | Tire uma foto com o celular deitado e outra em pé | As duas miniaturas aparecem na posição certa |
-| 2.8 | Tire de novo numa posição que já tem foto | O botão diz "substitui" e fica só a nova |
+| 2.6 | Toque de novo e permita | A câmera abre só com "Tirar foto" e "Voltar sem foto", **sem** botões de lado |
+| 2.7 | Tire uma foto com o celular deitado, confira em "Ficou bom?" e toque em "Usar foto". Repita em pé | Cada foto abre a conferência antes de valer; as duas miniaturas aparecem em pé, escritas "Foto" |
+| 2.8 | Tire outra e, na conferência, toque em "Tirar de novo"; depois feche a conferência (voltar do Android) | "Tirar de novo" reabre a câmera; fechar não guarda nada. Nenhuma das duas vira miniatura |
 | 2.9 | Toque na miniatura e em "Descartar foto" | A foto some |
 | 2.10 | Tire uma foto e use "Desfazer última pesagem" | A pesagem e a foto somem |
 | 2.11 | Abra a câmera e toque em "Voltar sem foto" | Volta para a pesagem, sem foto |
@@ -43,7 +46,7 @@ Teste manual no celular da branch `feat/foto-pesagem`. Não usa Espresso.
 
 | # | Faça | Esperado |
 |---|---|---|
-| 3.1 | Pese, tire lateral esquerda e traseira, finalize | A pesagem sobe primeiro |
+| 3.1 | Pese, tire e use duas fotos, finalize | A pesagem sobe primeiro |
 | 3.2 | Espere com o app aberto | A faixa mostra as fotos e some quando subirem |
 | 3.3 | Confira no servidor (parte 7) | 2 fotos, com `peso_kg` e `pesagem_id` preenchidos |
 
@@ -114,7 +117,7 @@ Confira em cada foto:
 
 - [ ] `peso_kg` é o peso gravado na pesagem.
 - [ ] `pesagem_id` é o id da pesagem dela (vazio só no caso 6.3).
-- [ ] `posicao` é a escolhida na tela.
+- [ ] `posicao` vem `null` nas fotos novas (o lado é marcado depois, `PATCH`; `docs/fotos.md` do backend).
 - [ ] `tirada_em` é a hora da foto, não a do envio. O servidor mostra em UTC: 3 horas a mais.
 - [ ] `distancia_focal_mm` e `camera_modelo` estão preenchidos. Sem a distância focal, a estimativa de
       peso perde uma informação importante: anote o modelo do celular.
