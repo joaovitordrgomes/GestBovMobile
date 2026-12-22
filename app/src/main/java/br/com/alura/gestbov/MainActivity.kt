@@ -692,6 +692,7 @@ class MainActivity : ComponentActivity() {
                                                         arquivos = viewModel.arquivosFoto,
                                                         onTirada = viewModel::guardarFoto,
                                                         onDescartar = viewModel::descartarFoto,
+                                                        onDescartarArquivo = viewModel::descartarArquivoFoto,
                                                         onManterSo = viewModel::manterFotosSo
                                                     ),
                                                     animais = animais,

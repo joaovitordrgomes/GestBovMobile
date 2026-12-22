@@ -69,8 +69,11 @@ class FotosDaPesagem(
     val rascunhos: List<FotoPesagem>,
     val recusadas: List<FotoPesagem>,
     val arquivos: ArquivosFoto,
+    /** A foto foi conferida ("Usar foto"): vira rascunho do animal. */
     val onTirada: (animalId: Long, brinco: String, foto: FotoTirada) -> Unit,
     val onDescartar: (FotoPesagem) -> Unit,
+    /** Apaga o arquivo de uma foto que não vai ser usada ("Tirar de novo", fechar a revisão). */
+    val onDescartarArquivo: (nome: String) -> Unit,
     /** Apaga os rascunhos de quem saiu da lista (X, desfazer...). Recebe quem continua. */
     val onManterSo: (animais: Set<Long>) -> Unit
 ) {
@@ -102,6 +105,9 @@ fun AcaoFotoPesagem(
     val temCamera = remember { contexto.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     var pedindo by rememberSaveable(stateSaver = alvoSaver) { mutableStateOf<AlvoFoto?>(null) }
     var fotografando by rememberSaveable(stateSaver = alvoSaver) { mutableStateOf<AlvoFoto?>(null) }
+    // a foto em conferência e de quem ela é; sobrevivem ao giro, como a câmera
+    var revisandoAlvo by rememberSaveable(stateSaver = alvoSaver) { mutableStateOf<AlvoFoto?>(null) }
+    var revisandoFoto by rememberSaveable(stateSaver = FotoTiradaSaver) { mutableStateOf<FotoTirada?>(null) }
 
     val permissao = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
@@ -162,10 +168,39 @@ fun AcaoFotoPesagem(
             titulo = a.texto,
             arquivos = fotos.arquivos,
             onTirada = { foto ->
-                fotos.onTirada(a.animalId, a.brinco, foto)
                 fotografando = null
+                revisandoAlvo = a
+                revisandoFoto = foto
             },
             onFechar = { fotografando = null }
+        )
+    }
+
+    val a = revisandoAlvo
+    val foto = revisandoFoto
+    if (a != null && foto != null) {
+        val nome = "${foto.chave}.jpg"
+        fun fechar() {
+            revisandoAlvo = null
+            revisandoFoto = null
+        }
+        RevisaoFotoDialog(
+            titulo = a.texto,
+            nomeArquivo = nome,
+            arquivos = fotos.arquivos,
+            onUsar = {
+                fechar()
+                fotos.onTirada(a.animalId, a.brinco, foto)
+            },
+            onTirarDeNovo = {
+                fechar()
+                fotos.onDescartarArquivo(nome)
+                fotografando = a
+            },
+            onDescartar = {
+                fechar()
+                fotos.onDescartarArquivo(nome)
+            }
         )
     }
 }

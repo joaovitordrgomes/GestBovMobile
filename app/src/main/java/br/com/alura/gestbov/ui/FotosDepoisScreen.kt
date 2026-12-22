@@ -16,23 +16,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -46,8 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,8 +56,6 @@ import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
 import br.com.alura.gestbov.ui.theme.Border
 import br.com.alura.gestbov.ui.theme.DangerText
-import br.com.alura.gestbov.ui.theme.OnBrand
-import br.com.alura.gestbov.ui.theme.PrimaryGreen
 import br.com.alura.gestbov.ui.theme.SageSurface
 import br.com.alura.gestbov.ui.theme.SuccessText
 import br.com.alura.gestbov.ui.theme.Surface
@@ -257,53 +247,25 @@ fun FotosDepoisScreen(
             }
             return@let
         }
-        AlertDialogPadrao(
-            onDismissRequest = {
-                onDescartarArquivo(nome)
+        RevisaoFotoDialog(
+            titulo = "Brinco ${p.brinco} · ${textoKg(p.peso)} kg",
+            nomeArquivo = nome,
+            arquivos = arquivos,
+            onUsar = {
                 revisando = null
-            },
-            title = { Text("Brinco ${p.brinco} · ${textoKg(p.peso)} kg") },
-            text = {
-                // celular deitado: sobra pouca altura, e a foto tem que aparecer inteira
-                val alturaFoto = if (LocalConfiguration.current.screenHeightDp < 480) 150.dp else 260.dp
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ImagemArquivo(
-                        nome, arquivos, 1080, null,
-                        Modifier.fillMaxWidth().height(alturaFoto), ContentScale.Fit
-                    )
-                    Text(
-                        "Ficou bom? O animal aparece inteiro e de lado? Confira se é o brinco certo.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                onUsarFoto(p, foto) { erro ->
+                    aviso = if (erro == null) "Foto do brinco ${p.brinco} guardada. Ela sobe sozinha." to false
+                    else erro to true
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        revisando = null
-                        onUsarFoto(p, foto) { erro ->
-                            aviso = if (erro == null) "Foto do brinco ${p.brinco} guardada. Ela sobe sozinha." to false
-                            else erro to true
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
-                ) { Text("Usar foto", style = MaterialTheme.typography.titleSmall) }
+            onTirarDeNovo = {
+                onDescartarArquivo(nome)
+                revisando = null
+                fotografandoId = p.id
             },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        onDescartarArquivo(nome)
-                        revisando = null
-                        fotografandoId = p.id
-                    },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Tirar de novo", style = MaterialTheme.typography.titleSmall, color = TextPrimary) }
+            onDescartar = {
+                onDescartarArquivo(nome)
+                revisando = null
             }
         )
     }
