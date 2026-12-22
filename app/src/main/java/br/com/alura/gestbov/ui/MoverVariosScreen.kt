@@ -506,7 +506,7 @@ private fun Lendo(
                     OutlinedTextField(
                         value = brincoManual,
                         onValueChange = onBrincoManual,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.visivelComTeclado().weight(1f),
                         singleLine = true,
                         label = { Text("Brinco") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

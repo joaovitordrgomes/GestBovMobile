@@ -1,5 +1,7 @@
 package br.com.alura.gestbov
 
+import br.com.alura.gestbov.ui.visivelComTeclado
+
 import br.com.alura.gestbov.ui.AlertDialogPadrao
 import br.com.alura.gestbov.ui.BotaoAjuda
 import br.com.alura.gestbov.ui.TopicoAjuda
@@ -1303,7 +1305,7 @@ fun CardLogin(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it; onCampoEditado() },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 64.dp),
                     placeholder = { Text("seu@email.com") },
                     leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                     singleLine = true,
@@ -1330,7 +1332,7 @@ fun CardLogin(
                         if (!senhaLongaDemais) password = it
                         onCampoEditado()
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 64.dp),
                     placeholder = { Text("Digite sua senha") },
                     leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                     trailingIcon = {

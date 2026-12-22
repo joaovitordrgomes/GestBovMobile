@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package br.com.alura.gestbov.ui
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -159,7 +163,9 @@ fun FotosDepoisScreen(
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding)
+                // teclado aberto: a lista encolhe (sem contar a barra de baixo) e o campo sobe
+                .consumeWindowInsets(padding).imePadding(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -188,7 +194,7 @@ fun FotosDepoisScreen(
                     OutlinedTextField(
                         value = busca,
                         onValueChange = { busca = it.filter { c -> c.isDigit() }.take(8) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                        modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 64.dp),
                         textStyle = MaterialTheme.typography.campo,
                         placeholder = { Text("Últimos números do brinco", style = MaterialTheme.typography.bodyLarge) },
                         singleLine = true,

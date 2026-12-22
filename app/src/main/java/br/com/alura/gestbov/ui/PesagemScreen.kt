@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package br.com.alura.gestbov.ui
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -742,7 +746,10 @@ fun PesagemScreen(
             state = listaTour,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                // teclado aberto: a lista encolhe (sem contar a barra de baixo) e o campo sobe
+                .consumeWindowInsets(padding)
+                .imePadding(),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -868,7 +875,7 @@ fun PesagemScreen(
                             onValueChange = { novo ->
                                 pesoManual = novo.filter { it.isDigit() || it == ',' || it == '.' }
                             },
-                            modifier = Modifier
+                            modifier = Modifier.visivelComTeclado()
                                 .fillMaxWidth()
                                 .heightIn(min = 68.dp),
                             textStyle = MaterialTheme.typography.campo,
@@ -953,7 +960,7 @@ fun PesagemScreen(
                         OutlinedTextField(
                             value = brincoManual,
                             onValueChange = { brincoManual = it.filterNot { c -> c.isWhitespace() } },
-                            modifier = Modifier
+                            modifier = Modifier.visivelComTeclado()
                                 .weight(1f)
                                 .heightIn(min = 68.dp),
                             textStyle = MaterialTheme.typography.campo,

@@ -193,7 +193,7 @@ fun NovoProtocoloDialog(
                                             doses[item.id] = novo
                                         }
                                     },
-                                    modifier = Modifier
+                                    modifier = Modifier.visivelComTeclado()
                                         .fillMaxWidth()
                                         .padding(start = 48.dp),
                                     singleLine = true,

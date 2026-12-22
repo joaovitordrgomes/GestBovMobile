@@ -305,7 +305,7 @@ fun CampoRotulado(
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
+            modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
             textStyle = MaterialTheme.typography.campo,
             placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
             singleLine = singleLine,
@@ -382,7 +382,7 @@ fun CampoData(
                 campo = TextFieldValue(formatado, TextRange(posicao))
                 if (formatado != valor) onChange(formatado)
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
+            modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
             textStyle = MaterialTheme.typography.campo,
             placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
             singleLine = true,
@@ -568,7 +568,7 @@ fun SelecaoDropdown(
             OutlinedTextField(
                 value = valor,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
+                modifier = Modifier.visivelComTeclado().fillMaxWidth().heightIn(min = 68.dp).comFoco(focusRequester),
                 textStyle = MaterialTheme.typography.campo,
                 placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyLarge) },
                 singleLine = true,
