@@ -36,3 +36,18 @@ Problemas achados ao planejar a foto na pesagem (18/12/2026). **Não foram corri
   próximo login, com animais que podem não ser daquela fazenda.
 - **Ideia:** limpar a sessão junto com as outras tabelas (e avisar antes, porque essas pesagens não
   entram na conta do "Dados ainda não enviados").
+
+## 5. Com o app aberto, o que ficou na fila não sobe sozinho quando a internet volta
+
+- **Onde:** `GestBovViewModel.redeCallback` e `sincronizar()`.
+- **O que acontece:** visto no teste 5.2 (A14, 22/12): modo avião → Wi-Fi de volta, app aberto na
+  tela; 2 min e meio depois a pesagem e a foto continuavam na fila ("1 registro aguardando envio"),
+  e só subiram no botão Sincronizar. A mensagem promete "vou tentar novamente mais tarde", mas com o
+  app aberto não há nova tentativa: o `onAvailable` dispara assim que o Wi-Fi conecta, provavelmente
+  antes de a rede ter internet de verdade; essa tentativa falha e nada agenda outra (o
+  `EnvioSegundoPlano` só é agendado no `onStop`).
+- **Como confirmar:** Logcat com a tag do ViewModel durante o 5.2: deve aparecer "Falha ao
+  sincronizar" logo depois de ligar o Wi-Fi.
+- **Ideia:** disparar no `onCapabilitiesChanged` quando a rede ganha `NET_CAPABILITY_VALIDATED`, ou
+  tentar de novo com espera crescente enquanto houver pendentes. Mexe no fluxo da sincronização:
+  só com o OK do time.
