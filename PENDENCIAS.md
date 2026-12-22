@@ -5,6 +5,9 @@ Problemas achados ao planejar a foto na pesagem (18/12/2026). **Não foram corri
 
 ## 1. Data da pesagem é a de "Finalizar", não a de pesar
 
+- **Prioridade baixa (22/12):** na fazenda a pesagem é feita e finalizada de uma vez, no mesmo
+  manejo. Só vira problema se alguém deixar a pesagem aberta de um dia para o outro.
+
 - **Onde:** `GestBovViewModel.registrarPesagem` (`dataMillis = System.currentTimeMillis()`).
 - **O que acontece:** a lista só é gravada em "Finalizar e salvar". Sessão recuperada e finalizada no
   dia seguinte sobe com a data errada, e isso afeta o ganho por dia.

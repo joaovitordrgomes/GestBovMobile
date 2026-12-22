@@ -15,7 +15,6 @@ Uma página para levar no celular ou impressa.
 - **Sem internet:** dá para pesar e fotografar normalmente. Quando a internet volta, o app envia sozinho.
 - **Sair da pesagem sem finalizar:** as pesagens ficam guardadas e voltam ao abrir a Pesagem de novo,
   mas só vão para a base depois de **"Finalizar e salvar"**.
-- **Atenção:** a data da pesagem é a hora do "Finalizar e salvar" (pendência 1). Finalize no mesmo dia.
 
 ## Na manhã, por ordem
 
