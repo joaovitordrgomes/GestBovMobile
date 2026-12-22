@@ -807,16 +807,40 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     /** false = aparelho sem internet. Sem a permissão de rede, assume true (não mostra falso aviso). */
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
+    /**
+     * true entre a rede voltar e a primeira sincronização com ela. O onAvailable chega assim que o
+     * Wi-Fi conecta, antes de ter internet de verdade: sincronizar ali falhava e, com o app aberto,
+     * nada tentava de novo (pendência 5). Agora espera o Android confirmar a internet
+     * (NET_CAPABILITY_VALIDATED) ou, no celular que não avisa, [ESPERA_REDE_MS].
+     */
+    private val redeVoltando = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Sobe o que ficou no aparelho, uma vez por volta da rede. Chamado da thread do Android. */
+    private fun sincronizarAoVoltarRede() {
+        if (redeVoltando.compareAndSet(true, false) && pendentes.value > 0) sincronizar()
+    }
+
     private val redeCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             val estavaOffline = !_online.value
             _online.value = true
-            // voltou a internet: sobe o que ficou no aparelho
-            if (estavaOffline && pendentes.value > 0) sincronizar()
+            if (estavaOffline) {
+                redeVoltando.set(true)
+                // reserva: celular que não manda o "internet confirmada"
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(ESPERA_REDE_MS)
+                    sincronizarAoVoltarRede()
+                }
+            }
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capacidades: NetworkCapabilities) {
+            if (capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) sincronizarAoVoltarRede()
         }
 
         override fun onLost(network: Network) {
             _online.value = false
+            redeVoltando.set(false)
         }
     }
 
@@ -2844,6 +2868,8 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "GestBovViewModel"
+        /** Rede voltou e o Android não confirmou a internet: sincroniza mesmo assim depois disto. */
+        private const val ESPERA_REDE_MS = 10_000L
         /** Quantas fotos sem posição a tela de classificar pede de uma vez. */
         private const val LIMITE_CLASSIFICAR = 30
         private const val SEM_CONEXAO_CLASSIFICAR =

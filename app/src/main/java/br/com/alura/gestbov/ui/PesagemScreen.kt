@@ -1080,14 +1080,18 @@ fun PesagemScreen(
                     if (temNaoSalvas) {
                         Text(
                             "${if (totalParaSalvar == 1) "1 pesagem ainda não foi salva" else "$totalParaSalvar pesagens ainda não foram salvas"}. " +
-                                    "Se sair agora, ${if (totalParaSalvar == 1) "ela será perdida" else "elas serão perdidas"}."
+                                    "${if (totalParaSalvar == 1) "Ela fica guardada e volta" else "Elas ficam guardadas e voltam"} quando você abrir a Pesagem de novo, " +
+                                    "mas só ${if (totalParaSalvar == 1) "vai" else "vão"} para a base depois de \"Finalizar e salvar\"."
                         )
                     }
                     if (conferencia != null && faltaPesar) {
                         Text("Estágio ${conferencia.lote}: ${conferencia.resumo()}.")
                     }
                     TextButton(onClick = { confirmarSaida = false; onVoltar() }) {
-                        Text("Sair assim mesmo", color = MaterialTheme.colorScheme.error)
+                        Text(
+                            if (temNaoSalvas) "Sair e terminar depois" else "Sair assim mesmo",
+                            color = if (temNaoSalvas) TextSecondary else MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             },

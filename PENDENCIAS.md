@@ -24,6 +24,9 @@ Problemas achados ao planejar a foto na pesagem (18/12/2026). **Não foram corri
 
 ## 3. Aviso ao sair da pesagem diz que tudo será perdido, mas não é
 
+- **Corrigida na `feat/campo-1.2` (1.2):** o texto diz que as pesagens ficam guardadas e voltam ao
+  reabrir, e o botão virou "Sair e terminar depois".
+
 - **Onde:** `PesagemScreen`, diálogo "Há pesagens sem salvar".
 - **O que acontece:** o texto diz que as pesagens "serão perdidas", mas a sessão fica no banco e volta
   ao reabrir a tela.
@@ -38,6 +41,10 @@ Problemas achados ao planejar a foto na pesagem (18/12/2026). **Não foram corri
   entram na conta do "Dados ainda não enviados").
 
 ## 5. Com o app aberto, o que ficou na fila não sobe sozinho quando a internet volta
+
+- **Corrigida na `feat/campo-1.2` (1.2):** a sincronização da volta da rede espera o Android
+  confirmar a internet (`NET_CAPABILITY_VALIDATED`) ou, sem esse aviso, 10 s. Uma vez por volta da
+  rede. Testar com o 5.2 do roteiro (modo avião → Wi-Fi, app aberto, sem tocar em Sincronizar).
 
 - **Onde:** `GestBovViewModel.redeCallback` e `sincronizar()`.
 - **O que acontece:** visto no teste 5.2 (A14, 22/12): modo avião → Wi-Fi de volta, app aberto na
