@@ -60,6 +60,10 @@ import br.com.alura.gestbov.api.origemParaApi
 import br.com.alura.gestbov.api.PastoDto
 import br.com.alura.gestbov.api.UsuarioDto
 import br.com.alura.gestbov.api.garantirSucesso
+import br.com.alura.gestbov.api.FotoParaClassificarDto
+import br.com.alura.gestbov.api.FotosSemPosicaoResponse
+import br.com.alura.gestbov.api.MarcarPosicaoRequest
+import br.com.alura.gestbov.data.PosicaoFoto
 import br.com.alura.gestbov.api.renovarLogin
 import br.com.alura.gestbov.api.mensagemDaApi
 import br.com.alura.gestbov.api.mensagemDeLogin
@@ -1673,6 +1677,41 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Foto que o peão não quis usar (ou a câmera foi fechada na conferência). */
+    // ------------------------------------------- classificar fotos (só dev, só online)
+
+    /**
+     * Fotos que subiram sem posição, da base (não ficam no celular). [onResultado] recebe a lista
+     * ou o motivo de não ter vindo.
+     */
+    fun carregarFotosSemPosicao(onResultado: (FotosSemPosicaoResponse?, String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                onResultado(api.fotosSemPosicao(LIMITE_CLASSIFICAR), null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Classificar fotos: não consegui listar: $e")
+                onResultado(null, e.mensagemDaApi() ?: SEM_CONEXAO_CLASSIFICAR)
+            }
+        }
+    }
+
+    /** Marca o lado da foto na base. [onResultado] recebe null (deu certo) ou o motivo. */
+    fun marcarPosicaoFoto(foto: FotoParaClassificarDto, posicao: PosicaoFoto, onResultado: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                api.marcarPosicaoFoto(foto.animalId, foto.id, MarcarPosicaoRequest(posicao.codigo))
+                    .garantirSucesso()
+                onResultado(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Classificar fotos: não consegui marcar ${foto.id}: $e")
+                onResultado(e.mensagemDaApi() ?: SEM_CONEXAO_CLASSIFICAR)
+            }
+        }
+    }
+
     fun descartarArquivoFoto(nome: String) {
         viewModelScope.launch { apagarArquivosDeFoto(listOf(nome)) }
     }
@@ -2805,6 +2844,10 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "GestBovViewModel"
+        /** Quantas fotos sem posição a tela de classificar pede de uma vez. */
+        private const val LIMITE_CLASSIFICAR = 30
+        private const val SEM_CONEXAO_CLASSIFICAR =
+            "Não consegui falar com a base. Confira a internet e tente de novo."
         /** Renovar o login no máximo a cada 6 h (cada renovação dá mais 30 dias). */
         private const val RENOVAR_LOGIN_A_CADA_MS = 6 * 60 * 60 * 1000L
         private const val LIMITE_ANOTACOES_NA_TELA = 40

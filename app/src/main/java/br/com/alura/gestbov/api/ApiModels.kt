@@ -261,3 +261,27 @@ data class MovimentacoesResposta(
     val items: List<MovimentacaoDto> = emptyList(),
     @SerializedName("proximo_cursor") val proximoCursor: String? = null
 )
+
+// ------------------------------------------------ classificar fotos (só dev)
+
+/** Uma foto sem posição, de GET /animais/fotos/sem-posicao (docs/fotos.md do backend). */
+data class FotoParaClassificarDto(
+    val id: String,
+    @SerializedName("animal_id") val animalId: String,
+    val brinco: String? = null,
+    @SerializedName("peso_kg") val pesoKg: Double? = null,
+    @SerializedName("tirada_em") val tiradaEm: String? = null,
+    /** Miniatura assinada (até 400 px). */
+    @SerializedName("miniatura_url") val miniaturaUrl: String? = null,
+    @SerializedName("inclinacao_graus") val inclinacao: Double? = null,
+    @SerializedName("rotacao_graus") val rotacao: Double? = null
+)
+
+data class FotosSemPosicaoResponse(
+    /** Quantas faltam ao todo na fazenda (pode passar do tamanho de [itens]). */
+    val total: Int = 0,
+    val itens: List<FotoParaClassificarDto> = emptyList()
+)
+
+/** Body do PATCH: um dos códigos de [br.com.alura.gestbov.data.PosicaoFoto]. */
+data class MarcarPosicaoRequest(val posicao: String)

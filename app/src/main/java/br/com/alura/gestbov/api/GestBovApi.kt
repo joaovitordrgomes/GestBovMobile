@@ -119,6 +119,18 @@ interface GestBovApi {
         @Part("rotacao_graus") rotacao: RequestBody?
     ): Response<JsonElement>
 
+    /** Fotos sem posição da fazenda, para a tela de classificar (só admin e dev na base). */
+    @GET("animais/fotos/sem-posicao")
+    suspend fun fotosSemPosicao(@Query("limite") limite: Int = 30): FotosSemPosicaoResponse
+
+    /** Marca o lado de uma foto, olhando a imagem. A base grava quem marcou e quando. */
+    @PATCH("animais/{animal_id}/fotos/{foto_id}")
+    suspend fun marcarPosicaoFoto(
+        @Path("animal_id") animalId: String,
+        @Path("foto_id") fotoId: String,
+        @Body body: MarcarPosicaoRequest
+    ): Response<JsonElement>
+
     // ------------------------------------------------------- anotações de campo
 
     /**
