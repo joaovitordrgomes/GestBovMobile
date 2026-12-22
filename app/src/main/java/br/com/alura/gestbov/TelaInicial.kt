@@ -169,6 +169,9 @@ fun TelaInicialScreen(
     pesadosHoje: Int = 0,
     fotografadosHoje: Int = 0,
     onAbrirFotosDepois: () -> Unit = {},
+    /** Só o cargo dev vê o atalho para marcar o lado das fotos que subiram sem lado. */
+    modoDesenvolvedor: Boolean = false,
+    onAbrirClassificarFotos: () -> Unit = {},
     anotacoesDe: (Long) -> kotlinx.coroutines.flow.Flow<List<br.com.alura.gestbov.data.AnotacaoCampo>> = {
         kotlinx.coroutines.flow.flowOf(emptyList())
     }
@@ -260,6 +263,8 @@ fun TelaInicialScreen(
             pesadosHoje = pesadosHoje,
             fotografadosHoje = fotografadosHoje,
             onAbrirFotosDepois = onAbrirFotosDepois,
+            modoDesenvolvedor = modoDesenvolvedor,
+            onAbrirClassificarFotos = onAbrirClassificarFotos,
             modifier = Modifier.weight(1f)
         )
     }
@@ -400,7 +405,9 @@ fun Conteudo(
     perfil: br.com.alura.gestbov.ui.PerfilTelas = br.com.alura.gestbov.ui.PerfilTelas.COMPLETO,
     pesadosHoje: Int = 0,
     fotografadosHoje: Int = 0,
-    onAbrirFotosDepois: () -> Unit = {}
+    onAbrirFotosDepois: () -> Unit = {},
+    modoDesenvolvedor: Boolean = false,
+    onAbrirClassificarFotos: () -> Unit = {}
 ) {
     val lazyListState = rememberLazyListState()
 
@@ -464,6 +471,17 @@ fun Conteudo(
                     descricao = "$fotografadosHoje de $pesadosHoje com foto · toque e escolha o brinco",
                     icone = Icons.Outlined.PhotoCamera,
                     onClick = onAbrirFotosDepois
+                )
+            }
+        }
+
+        if (modoDesenvolvedor) {
+            item {
+                CardAtalhoLargo(
+                    titulo = "Classificar fotos (dev)",
+                    descricao = "Marque de que lado é cada foto que subiu sem lado",
+                    icone = Icons.Outlined.PhotoCamera,
+                    onClick = onAbrirClassificarFotos
                 )
             }
         }

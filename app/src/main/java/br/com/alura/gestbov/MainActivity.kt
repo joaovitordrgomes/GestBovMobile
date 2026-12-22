@@ -150,13 +150,13 @@ import br.com.alura.gestbov.ui.theme.TextPrimary
 import br.com.alura.gestbov.ui.theme.TextSecondary
 import android.util.Log
 
-private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, MOVER, ANOTACOES, HISTORICO, CENTRAL, ALERTAS, FOTOS_DEPOIS }
+private enum class Tela { INICIAL, ANIMAIS, CADASTRO, FICHA, MANEJO, PESAGEM, CONFERENCIA, MOVER, ANOTACOES, HISTORICO, CENTRAL, ALERTAS, FOTOS_DEPOIS, CLASSIFICAR_FOTOS }
 
 /** Profundidade da tela: entrar mais fundo desliza da direita, voltar desliza da esquerda. */
 private val Tela.nivel: Int
     get() = when (this) {
         Tela.INICIAL -> 0
-        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.MOVER, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS, Tela.FOTOS_DEPOIS -> 1
+        Tela.ANIMAIS, Tela.MANEJO, Tela.PESAGEM, Tela.CONFERENCIA, Tela.MOVER, Tela.ANOTACOES, Tela.HISTORICO, Tela.CENTRAL, Tela.ALERTAS, Tela.FOTOS_DEPOIS, Tela.CLASSIFICAR_FOTOS -> 1
         Tela.CADASTRO, Tela.FICHA -> 2
     }
 
@@ -186,6 +186,7 @@ private fun Tela.paraAjuda(): TopicoAjuda = when (this) {
     Tela.CENTRAL -> TopicoAjuda.CENTRAL
     Tela.ALERTAS -> TopicoAjuda.ALERTAS
     Tela.FOTOS_DEPOIS -> TopicoAjuda.PESAGEM
+    Tela.CLASSIFICAR_FOTOS -> TopicoAjuda.PESAGEM
 }
 
 class MainActivity : ComponentActivity() {
@@ -555,6 +556,8 @@ class MainActivity : ComponentActivity() {
                                                     pesadosHoje = pesadosHoje.size,
                                                     fotografadosHoje = pesadosHoje.count { (fotosDepois[it.chaveFotos()] ?: 0) > 0 },
                                                     onAbrirFotosDepois = { tela = Tela.FOTOS_DEPOIS },
+                                                    modoDesenvolvedor = usuario.ehDev(),
+                                                    onAbrirClassificarFotos = { tela = Tela.CLASSIFICAR_FOTOS },
                                                     onCompartilharResumo = {
                                                         compartilharNoWhatsApp(
                                                             ctx,
@@ -804,6 +807,20 @@ class MainActivity : ComponentActivity() {
                                                     onDescartarArquivo = viewModel::descartarArquivoFoto,
                                                     onVoltar = { tela = Tela.INICIAL }
                                                 )
+                                            }
+
+                                            Tela.CLASSIFICAR_FOTOS -> {
+                                                BackHandler { tela = Tela.INICIAL }
+                                                // só dev: quem não é volta para o início (cargo mudou, outra conta)
+                                                if (!usuario.ehDev()) {
+                                                    LaunchedEffect(Unit) { tela = Tela.INICIAL }
+                                                } else {
+                                                    br.com.alura.gestbov.ui.ClassificarFotosScreen(
+                                                        onCarregar = viewModel::carregarFotosSemPosicao,
+                                                        onMarcar = viewModel::marcarPosicaoFoto,
+                                                        onVoltar = { tela = Tela.INICIAL }
+                                                    )
+                                                }
                                             }
 
                                             Tela.CENTRAL -> {
@@ -1464,3 +1481,9 @@ private fun List<String>.nomesUnicos(): List<String> =
 
 /** Extra dos atalhos do ícone (res/xml/shortcuts.xml): qual tela abrir. */
 private const val EXTRA_TELA = "tela"
+
+/** Cargo dev (ou "desenvolvedor"): vê as ferramentas de dev, como classificar fotos. */
+private fun br.com.alura.gestbov.api.UsuarioDto?.ehDev(): Boolean {
+    val cargo = this?.cargo?.trim() ?: return false
+    return cargo.equals("dev", ignoreCase = true) || cargo.equals("desenvolvedor", ignoreCase = true)
+}
