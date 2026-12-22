@@ -8,7 +8,13 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** De que lado a foto foi tirada. O [codigo] é o valor da API: não renomeie. */
+/**
+ * De que lado a foto foi tirada. O [codigo] é o valor da API: não renomeie.
+ *
+ * O app não pergunta mais o lado (o peão não tem tempo no curral): a foto nova grava
+ * [SEM_POSICAO] e sobe sem o campo, e a posição é marcada depois, olhando a imagem (PATCH do
+ * backend, migration 043). As fotos de antes continuam com o lado que foi escolhido.
+ */
 enum class PosicaoFoto(val codigo: String, val rotulo: String) {
     LATERAL_ESQUERDA("lateral_esquerda", "Lateral esquerda"),
     LATERAL_DIREITA("lateral_direita", "Lateral direita"),
@@ -16,8 +22,14 @@ enum class PosicaoFoto(val codigo: String, val rotulo: String) {
     CIMA("cima", "Cima");
 
     companion object {
+        /** Foto ainda não classificada: vai para a base sem o campo posicao. */
+        const val SEM_POSICAO = ""
+
         fun deCodigo(codigo: String): PosicaoFoto? = values().firstOrNull { it.codigo == codigo }
-        fun rotuloDe(codigo: String): String = deCodigo(codigo)?.rotulo ?: codigo
+
+        /** Rótulo para a tela; null = sem posição (a tela mostra só "Foto"). */
+        fun rotuloDe(codigo: String): String? =
+            if (codigo.isBlank()) null else deCodigo(codigo)?.rotulo ?: codigo
     }
 }
 
@@ -54,8 +66,8 @@ data class FotoPesagem(
     /** id local (Room) do animal. */
     val animalId: Long,
     val brinco: String,
-    /** Um dos valores de [PosicaoFoto.codigo]. */
-    val posicao: String,
+    /** Um dos valores de [PosicaoFoto.codigo], ou [PosicaoFoto.SEM_POSICAO] (fotos novas). */
+    val posicao: String = PosicaoFoto.SEM_POSICAO,
     /** Nome do arquivo dentro da pasta de [ArquivosFoto]. */
     val arquivo: String,
     /** UUID gerado NA HORA da foto. Vai no Idempotency-Key, o mesmo em todo reenvio. */

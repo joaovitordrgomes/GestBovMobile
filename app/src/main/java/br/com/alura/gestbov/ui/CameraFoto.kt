@@ -46,7 +46,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -61,7 +60,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.alura.gestbov.data.ArquivosFoto
-import br.com.alura.gestbov.data.PosicaoFoto
 import br.com.alura.gestbov.ui.theme.DangerText
 import br.com.alura.gestbov.ui.theme.LetraDoAppEmJanela
 import br.com.alura.gestbov.ui.theme.OnBrand
@@ -80,14 +78,14 @@ data class FotoTirada(
     val chave: String,
     /** Momento do toque (millis). */
     val tiradaEm: Long,
-    val posicao: PosicaoFoto,
     /** Como o celular estava no clique. null = sem sensor: a foto vale do mesmo jeito. */
     val inclinacao: InclinacaoFoto? = null
 )
 
 /**
  * A câmera da pesagem, em tela cheia por cima da tela: a pesagem, o bastão e a balança continuam
- * funcionando por trás. Um toque tira a foto e fecha, para o peão voltar logo ao curral.
+ * funcionando por trás. Um toque tira a foto e fecha, para o peão voltar logo ao curral. Não
+ * pergunta o lado do animal: a posição é marcada depois, olhando a foto (ver [PosicaoFoto]).
  *
  * Resolução: a padrão do celular (cerca de 12 MP), nunca o modo de 50 MP. Sem zoom e sem flash:
  * o zoom invalidaria a distância focal, que a estimativa de peso usa, e o flash assusta o gado.
@@ -95,8 +93,6 @@ data class FotoTirada(
 @Composable
 fun CameraFotoDialog(
     titulo: String,
-    /** Códigos das posições que este animal já tem: tirar de novo substitui. */
-    jaTiradas: Set<String>,
     arquivos: ArquivosFoto,
     onTirada: (FotoTirada) -> Unit,
     onFechar: () -> Unit
@@ -111,7 +107,7 @@ fun CameraFotoDialog(
     ) {
         JanelaTelaInteira()
         LetraDoAppEmJanela {
-            ConteudoCamera(titulo, jaTiradas, arquivos, onTirada, onFechar)
+            ConteudoCamera(titulo, arquivos, onTirada, onFechar)
         }
     }
 }
@@ -143,7 +139,6 @@ private fun JanelaTelaInteira() {
 @Composable
 private fun ConteudoCamera(
     titulo: String,
-    jaTiradas: Set<String>,
     arquivos: ArquivosFoto,
     onTirada: (FotoTirada) -> Unit,
     onFechar: () -> Unit
@@ -153,13 +148,6 @@ private fun ConteudoCamera(
     val escopo = rememberCoroutineScope()
     val aoTirar by rememberUpdatedState(onTirada)
 
-    // começa na lateral esquerda; se ela já foi tirada, na próxima que falta
-    var codigoPosicao by rememberSaveable {
-        mutableStateOf(
-            (PosicaoFoto.values().firstOrNull { it.codigo !in jaTiradas } ?: PosicaoFoto.LATERAL_ESQUERDA).codigo
-        )
-    }
-    val posicao = PosicaoFoto.deCodigo(codigoPosicao) ?: PosicaoFoto.LATERAL_ESQUERDA
     var pronta by remember { mutableStateOf(false) }
     var tirando by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
@@ -254,7 +242,7 @@ private fun ConteudoCamera(
         if (tirando || !pronta) return
         tirando = true
         erro = null
-        val foto = FotoTirada(UUID.randomUUID().toString(), System.currentTimeMillis(), posicao)
+        val foto = FotoTirada(UUID.randomUUID().toString(), System.currentTimeMillis())
         escopo.launch {
             val destino = withContext(Dispatchers.IO) {
                 if (arquivos.temEspaco()) arquivos.novo(foto.chave) else null
@@ -300,19 +288,6 @@ private fun ConteudoCamera(
         ) {
             Text(titulo, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
             erro?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = DangerText) }
-            PosicaoFoto.values().toList().chunked(2).forEach { par ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    par.forEach { p ->
-                        BotaoPosicao(
-                            posicao = p,
-                            escolhida = p == posicao,
-                            jaTirada = p.codigo in jaTiradas,
-                            onClick = { codigoPosicao = p.codigo },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
             Button(
                 onClick = { tirar() },
                 enabled = pronta && !tirando,
@@ -329,7 +304,6 @@ private fun ConteudoCamera(
                     when {
                         tirando -> "Salvando…"
                         !pronta -> "Abrindo a câmera…"
-                        posicao.codigo in jaTiradas -> "Tirar de novo (substitui)"
                         else -> "Tirar foto"
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -356,33 +330,6 @@ private fun ConteudoCamera(
                 controles(Modifier.fillMaxWidth())
             }
         }
-    }
-}
-
-/** Botão grande (de luva) de uma posição. A escolhida fica cheia; "✓" = já tem foto. */
-@Composable
-private fun BotaoPosicao(
-    posicao: PosicaoFoto,
-    escolhida: Boolean,
-    jaTirada: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val texto = (if (jaTirada) "✓ " else "") + posicao.rotulo
-    val forma = RoundedCornerShape(14.dp)
-    if (escolhida) {
-        Button(
-            onClick = onClick,
-            modifier = modifier.heightIn(min = 60.dp),
-            shape = forma,
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen, contentColor = OnBrand)
-        ) { Text(texto, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier.heightIn(min = 60.dp),
-            shape = forma
-        ) { Text(texto, style = MaterialTheme.typography.titleSmall, color = TextPrimary, textAlign = TextAlign.Center) }
     }
 }
 

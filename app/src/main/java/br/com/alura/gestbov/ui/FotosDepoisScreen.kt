@@ -59,7 +59,6 @@ import androidx.core.content.ContextCompat
 import br.com.alura.gestbov.balanca.textoKg
 import br.com.alura.gestbov.data.ArquivosFoto
 import br.com.alura.gestbov.data.PesadoDoDia
-import br.com.alura.gestbov.data.PosicaoFoto
 import br.com.alura.gestbov.data.chaveFotos
 import br.com.alura.gestbov.ui.theme.AccentText
 import br.com.alura.gestbov.ui.theme.Background
@@ -236,7 +235,6 @@ fun FotosDepoisScreen(
     pesado(fotografandoId)?.let { p ->
         CameraFotoDialog(
             titulo = "Brinco ${p.brinco} · ${textoKg(p.peso)} kg",
-            jaTiradas = emptySet(),
             arquivos = arquivos,
             onTirada = { foto ->
                 fotografandoId = null
@@ -311,19 +309,18 @@ fun FotosDepoisScreen(
     }
 }
 
-/** A foto em conferência: id em pesados_do_dia, chave, hora, posição e inclinação. */
+/** A foto em conferência: id em pesados_do_dia, chave, hora e inclinação. */
 private val FotoEmRevisaoSaver = listSaver<Pair<Long, FotoTirada>?, Any?>(
     save = { revisao ->
         if (revisao == null) emptyList()
         else listOf(
-            revisao.first, revisao.second.chave, revisao.second.tiradaEm, revisao.second.posicao.codigo,
+            revisao.first, revisao.second.chave, revisao.second.tiradaEm,
             revisao.second.inclinacao?.inclinacao, revisao.second.inclinacao?.rotacao
         )
     },
     restore = { v ->
-        val posicao = PosicaoFoto.deCodigo(v[3] as String) ?: PosicaoFoto.LATERAL_ESQUERDA
-        val inclinacao = (v[4] as Double?)?.let { InclinacaoFoto(it, v[5] as Double?) }
-        (v[0] as Long) to FotoTirada(v[1] as String, v[2] as Long, posicao, inclinacao)
+        val inclinacao = (v[3] as Double?)?.let { InclinacaoFoto(it, v[4] as Double?) }
+        (v[0] as Long) to FotoTirada(v[1] as String, v[2] as Long, inclinacao)
     }
 )
 

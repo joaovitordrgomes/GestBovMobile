@@ -56,7 +56,8 @@ class EnvioFotos(
                 arquivo = MultipartBody.Part.createFormData(
                     "arquivo", foto.arquivo, arquivos.arquivo(foto.arquivo).asRequestBody(JPEG)
                 ),
-                posicao = foto.posicao.comoCampo(),
+                // foto nova vai sem posição: a base marca depois (migration 043)
+                posicao = foto.posicao.takeIf { it.isNotBlank() }?.comoCampo(),
                 tiradaEm = foto.tiradaEm.paraInstanteApi().comoCampo(),
                 pesoKg = foto.peso?.toString()?.comoCampo(),
                 pesagemId = foto.pesagemId?.comoCampo(),
@@ -88,7 +89,8 @@ class EnvioFotos(
                         fazendaId = f.fazendaId,
                         tipo = TipoEvento.FOTO,
                         brinco = f.brinco,
-                        titulo = "Foto NÃO enviada: ${PosicaoFoto.rotuloDe(f.posicao).lowercase()}",
+                        titulo = PosicaoFoto.rotuloDe(f.posicao)
+                            ?.let { "Foto NÃO enviada: ${it.lowercase()}" } ?: "Foto NÃO enviada",
                         detalhe = f.erroEnvio,
                         dataHora = System.currentTimeMillis(),
                         comHora = true

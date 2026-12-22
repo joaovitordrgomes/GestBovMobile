@@ -1468,8 +1468,9 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * A câmera gravou o arquivo: registra a foto como rascunho do animal. Uma por posição: tirar
-     * de novo substitui. Só entra na fila de envio quando a pesagem é gravada ([ligarFotos]).
+     * A câmera gravou o arquivo (e o peão conferiu): registra a foto como rascunho do animal. Cada
+     * foto é uma a mais (sem lado, nada a substituir); a errada sai pela miniatura, "Descartar".
+     * Só entra na fila de envio quando a pesagem é gravada ([ligarFotos]).
      */
     fun guardarFoto(animalId: Long, brinco: String, foto: FotoTirada) {
         val fazendaId = _sessao.value?.fazendaId
@@ -1482,27 +1483,19 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val dao = db.fotoPesagemDao()
                 // primeiro o registro: se o app fechar agora, a foto não se perde
-                val antigas = db.withTransaction {
-                    val mesmas = dao.listarRascunhos(fazendaId)
-                        .filter { it.animalId == animalId && it.posicao == foto.posicao.codigo }
-                    mesmas.forEach { dao.excluir(it.id) }
-                    dao.inserir(
-                        FotoPesagem(
-                            fazendaId = fazendaId,
-                            animalId = animalId,
-                            brinco = brinco,
-                            posicao = foto.posicao.codigo,
-                            arquivo = nome,
-                            chave = foto.chave,
-                            tiradaEm = foto.tiradaEm,
-                            inclinacao = foto.inclinacao?.inclinacao,
-                            rotacao = foto.inclinacao?.rotacao
-                        )
+                dao.inserir(
+                    FotoPesagem(
+                        fazendaId = fazendaId,
+                        animalId = animalId,
+                        brinco = brinco,
+                        arquivo = nome,
+                        chave = foto.chave,
+                        tiradaEm = foto.tiradaEm,
+                        inclinacao = foto.inclinacao?.inclinacao,
+                        rotacao = foto.inclinacao?.rotacao
                     )
-                    mesmas.map { it.arquivo }
-                }
+                )
                 withContext(Dispatchers.IO) { arquivosFoto.completarExif(nome) }
-                apagarArquivosDeFoto(antigas)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1650,7 +1643,6 @@ class GestBovViewModel(app: Application) : AndroidViewModel(app) {
                         fazendaId = p.fazendaId,
                         animalId = p.animalId,
                         brinco = p.brinco,
-                        posicao = foto.posicao.codigo,
                         arquivo = nome,
                         chave = foto.chave,
                         tiradaEm = foto.tiradaEm,

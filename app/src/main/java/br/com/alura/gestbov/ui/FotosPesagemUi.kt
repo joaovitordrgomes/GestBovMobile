@@ -160,7 +160,6 @@ fun AcaoFotoPesagem(
     fotografando?.let { a ->
         CameraFotoDialog(
             titulo = a.texto,
-            jaTiradas = fotos.doAnimal(a.animalId).map { it.posicao }.toSet(),
             arquivos = fotos.arquivos,
             onTirada = { foto ->
                 fotos.onTirada(a.animalId, a.brinco, foto)
@@ -186,7 +185,7 @@ fun MiniaturasFotos(fotos: FotosDaPesagem?, animalId: Long, habilitado: Boolean)
             ) {
                 ImagemFoto(f, fotos.arquivos, LADO_MINIATURA, Modifier.size(80.dp))
                 Text(
-                    PosicaoFoto.rotuloDe(f.posicao),
+                    PosicaoFoto.rotuloDe(f.posicao) ?: "Foto",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -197,7 +196,7 @@ fun MiniaturasFotos(fotos: FotosDaPesagem?, animalId: Long, habilitado: Boolean)
     lista.firstOrNull { it.id == abertaId }?.let { f ->
         AlertDialogPadrao(
             onDismissRequest = { abertaId = null },
-            title = { Text("Brinco ${f.brinco} · ${PosicaoFoto.rotuloDe(f.posicao)}") },
+            title = { Text(tituloFoto(f)) },
             text = {
                 ImagemFoto(
                     f, fotos.arquivos, LADO_GRANDE,
@@ -250,7 +249,7 @@ fun FotosRecusadas(fotos: FotosDaPesagem) {
                             ImagemFoto(f, fotos.arquivos, LADO_MINIATURA, Modifier.size(80.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Brinco ${f.brinco} · ${PosicaoFoto.rotuloDe(f.posicao)}",
+                                    tituloFoto(f),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = TextPrimary
                                 )
@@ -279,7 +278,11 @@ private fun ImagemFoto(
     lado: Int,
     modifier: Modifier = Modifier,
     escala: ContentScale = ContentScale.Crop
-) = ImagemArquivo(foto.arquivo, arquivos, lado, PosicaoFoto.rotuloDe(foto.posicao), modifier, escala)
+) = ImagemArquivo(foto.arquivo, arquivos, lado, tituloFoto(foto), modifier, escala)
+
+/** "Brinco 24 · Traseira", ou só "Brinco 24" na foto sem posição. */
+private fun tituloFoto(f: FotoPesagem): String =
+    "Brinco ${f.brinco}" + (PosicaoFoto.rotuloDe(f.posicao)?.let { " · $it" } ?: "")
 
 /** Mostra o arquivo de uma foto (pequeno e já na orientação certa). */
 @Composable
