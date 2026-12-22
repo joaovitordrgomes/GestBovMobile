@@ -463,8 +463,8 @@ fun Conteudo(
             }
         }
 
-        // só aparece em dia de pesagem: fotografar os pesados no pasto
-        if (perfil.pesagem && pesadosHoje > 0) {
+        // só aparece em dia de pesagem e enquanto falta foto de algum pesado de hoje
+        if (perfil.pesagem && pesadosHoje > 0 && fotografadosHoje < pesadosHoje) {
             item {
                 CardAtalhoLargo(
                     titulo = "Fotografar pesados de hoje",
